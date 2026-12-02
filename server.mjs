@@ -1,0 +1,127 @@
+// MoodyBoards: a Lightroom-style library and Midjourney-style moodboards for everything Denzell makes.
+// One process serves the page (/), the JSON API (/api), local media (/file, /thumb), print pages for the
+// reMarkable (/print) and an MCP endpoint for agents (/mcp). Node standard library only.
+import http from "node:http";
+import { createReadStream, existsSync, statSync, readFileSync } from "node:fs";
+import { join, extname, resolve, basename } from "node:path";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import * as D from "./db.mjs";
+import { reindex } from "./indexer.mjs";
+import { handleMcp } from "./mcp.mjs";
+import { renderPrint, exportBoard } from "./print.mjs";
+
+const run = promisify(execFile);
+const PORT = Number(process.env.PORT || 5230);
+const PUBLIC = resolve(import.meta.dirname, "public");
+const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml",
+  ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".mp4": "video/mp4",
+  ".mov": "video/quicktime", ".webm": "video/webm", ".m4v": "video/mp4", ".mp3": "audio/mpeg", ".wav": "audio/wav",
+  ".m4a": "audio/mp4", ".flac": "audio/flac", ".pdf": "application/pdf", ".json": "application/json" };
+
+const json = (res, code, body) => { res.writeHead(code, { "content-type": "application/json" }); res.end(JSON.stringify(body)); };
+const readBody = (req) => new Promise((ok, bad) => {
+  let s = ""; req.on("data", (c) => { s += c; if (s.length > 5e6) req.destroy(); });
+  req.on("end", () => { try { ok(s ? JSON.parse(s) : {}); } catch (e) { bad(e); } });
+});
+
+function sendFile(req, res, p) {
+  if (!p || !existsSync(p)) { res.writeHead(404); return res.end(); }
+  const size = statSync(p).size, type = MIME[extname(p).toLowerCase()] || "application/octet-stream";
+  const m = /bytes=(\d*)-(\d*)/.exec(req.headers.range || "");
+  if (m) {
+    const start = m[1] ? Number(m[1]) : size - Number(m[2]), end = m[1] && m[2] ? Number(m[2]) : size - 1;
+    res.writeHead(206, { "content-type": type, "content-range": `bytes ${start}-${end}/${size}`, "accept-ranges": "bytes", "content-length": end - start + 1 });
+    return createReadStream(p, { start, end }).pipe(res);
+  }
+  res.writeHead(200, { "content-type": type, "content-length": size, "accept-ranges": "bytes", "cache-control": "max-age=3600" });
+  createReadStream(p).pipe(res);
+}
+
+// Thumbnails are made on first request with ffmpeg and cached by item id.
+const pending = new Map();
+async function thumb(item) {
+  const out = join(D.THUMB_DIR, item.id + ".jpg");
+  if (existsSync(out)) return out;
+  if (!item.path || !existsSync(item.path)) return null;
+  if (!pending.has(item.id)) {
+    const args = item.kind === "video"
+      ? ["-y", "-loglevel", "error", "-ss", "1.5", "-i", item.path, "-frames:v", "1", "-vf", "scale=640:-2", "-q:v", "4", out]
+      : ["-y", "-loglevel", "error", "-i", item.path, "-frames:v", "1", "-vf", "scale='min(640,iw)':-2", "-q:v", "4", out];
+    pending.set(item.id, run("ffmpeg", args, { timeout: 30000 }).catch(() =>
+      item.kind === "video" ? run("ffmpeg", ["-y", "-loglevel", "error", "-i", item.path, "-frames:v", "1", "-vf", "scale=640:-2", "-q:v", "4", out]) : null
+    ).catch(() => null).finally(() => pending.delete(item.id)));
+  }
+  await pending.get(item.id);
+  return existsSync(out) ? out : null;
+}
+
+async function api(req, res, url) {
+  const parts = url.pathname.split("/").filter(Boolean).slice(1); // after "api"
+  const q = Object.fromEntries(url.searchParams);
+  const body = ["POST", "PATCH", "PUT", "DELETE"].includes(req.method) ? await readBody(req) : {};
+  const [a, b, c] = parts;
+  if (a === "items" && !b && req.method === "GET") return json(res, 200, D.searchItems(q));
+  if (a === "items" && b === "seen" && req.method === "POST") { // mark a batch as seen (Inbox)
+    const up = D.db.prepare("UPDATE items SET seen = 1 WHERE id = ?"); (body.ids || []).forEach((id) => up.run(id));
+    return json(res, 200, { ok: true });
+  }
+  if (a === "items" && b && req.method === "GET") { const it = D.getItem(b); return it ? json(res, 200, it) : json(res, 404, { error: "not found" }); }
+  if (a === "items" && b && req.method === "PATCH") return json(res, 200, D.updateItem(b, body));
+  if (a === "facets") return json(res, 200, D.facets());
+  if (a === "timeline") {
+    const rows = D.db.prepare(`SELECT strftime('%Y-%W', created_at / 1000, 'unixepoch', 'localtime') wk, min(created_at) start, kind, count(*) n
+      FROM items WHERE missing = 0 AND flag >= 0 GROUP BY wk, kind ORDER BY wk DESC`).all();
+    return json(res, 200, rows);
+  }
+  if (a === "reindex" && req.method === "POST") return json(res, 200, reindex(() => {}));
+  if (a === "boards" && !b && req.method === "GET") return json(res, 200, D.listBoards());
+  if (a === "boards" && !b && req.method === "POST") return json(res, 201, D.createBoard(body.name, body.description));
+  if (a === "boards" && b) {
+    const board = D.findBoard(decodeURIComponent(b));
+    if (!board) return json(res, 404, { error: "no such board" });
+    if (!c && req.method === "GET") return json(res, 200, { ...board, items: D.boardItems(board.id) });
+    if (!c && req.method === "PATCH") return json(res, 200, D.updateBoard(board.id, body));
+    if (!c && req.method === "DELETE") { D.deleteBoard(board.id); return json(res, 200, { ok: true }); }
+    if (c === "items" && req.method === "POST") return json(res, 200, { added: D.addToBoard(board.id, body.ids || [], body.caption || "") });
+    if (c === "items" && req.method === "DELETE") { D.removeFromBoard(board.id, body.ids || []); return json(res, 200, { ok: true }); }
+    if (c === "order" && req.method === "PUT") { D.reorderBoard(board.id, body.ids || []); return json(res, 200, { ok: true }); }
+    if (c === "caption" && req.method === "PUT") { D.setCaption(board.id, body.id, body.caption || ""); return json(res, 200, { ok: true }); }
+    if (c === "export" && req.method === "POST") return json(res, 200, await exportBoard(board.id, { send: !!body.send, port: PORT }));
+  }
+  json(res, 404, { error: "unknown route" });
+}
+
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, "http://x");
+  try {
+    if (url.pathname === "/mcp") return await handleMcp(req, res, { port: PORT });
+    if (url.pathname.startsWith("/api/")) return await api(req, res, url);
+    const [, head, id] = url.pathname.split("/");
+    if (head === "file" || head === "audio") {
+      const it = D.getItem(id);
+      return sendFile(req, res, head === "audio" ? it?.audio : it?.path);
+    }
+    if (head === "thumb") {
+      const it = D.getItem(id);
+      if (!it) { res.writeHead(404); return res.end(); }
+      if (it.thumb_url && !it.path) { res.writeHead(302, { location: it.thumb_url }); return res.end(); }
+      return sendFile(req, res, await thumb(it));
+    }
+    if (head === "print") { res.writeHead(200, { "content-type": "text/html; charset=utf-8" }); return res.end(renderPrint(decodeURIComponent(id))); }
+    if (head === "exports") return sendFile(req, res, join(D.EXPORT_DIR, basename(decodeURIComponent(id))));
+    let p = resolve(PUBLIC, "." + url.pathname);
+    if (!p.startsWith(PUBLIC)) { res.writeHead(403); return res.end(); }
+    if (!extname(p)) p = join(PUBLIC, "index.html");
+    sendFile(req, res, p);
+  } catch (e) {
+    console.error(e);
+    if (!res.headersSent) json(res, 500, { error: String(e.message || e) });
+  }
+});
+
+server.listen(PORT, "127.0.0.1", () => {
+  console.log(`MoodyBoards on http://127.0.0.1:${PORT}`);
+  reindex();
+  setInterval(() => { try { reindex(() => {}); } catch (e) { console.error(e); } }, 15 * 60 * 1000);
+});

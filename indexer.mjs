@@ -1,0 +1,176 @@
+// Scans the places Denzell's work lands and records each finished thing as an item.
+// Scanners only add or refresh; ratings, flags, notes and boards are never touched.
+import { readdirSync, statSync, readFileSync, existsSync } from "node:fs";
+import { join, basename, dirname, relative, extname } from "node:path";
+import { homedir } from "node:os";
+import { DatabaseSync } from "node:sqlite";
+import { db, upsertItem, hid } from "./db.mjs";
+
+const HOME = homedir();
+export const MUSIC_LAB = process.env.MUSIC_LAB || join(HOME, "work/cdxker/music-lab");
+const PICTURE_DIRS = [join(HOME, "Pictures/Jan 2026- For Book")];
+const POETRY_D1 = join(HOME, ".local/state/poetry-studio/v3/d1/miniflare-D1DatabaseObject");
+const POETRY_USER = "73732d51-14c2-46bf-aa83-bafb986b51db";
+
+const SKIP_DIRS = new Set(["node_modules", ".git", "cache", ".cache", "frames", "parts", "render-fast", "qa", "_qa",
+  "inspo-frames", "remotion-assets-dir", "gpu", "engine", "_site", "dist", "stems", "oneshots", "sfx", "preview",
+  "shots_clone", "_shots_clone", "shots_mp4", "h3", "h3v", "h3s", "h264", "clips", "clips-hd", "seedance", "raw", "tmp"]);
+const VIDEO_DIRS = new Set(["build", "delivery", "outputs", "out", "renders", "email", "featured", "full", "edit", "teasers", "final", "video", "vid", "release"]);
+const IMAGE_DIRS = new Set(["plates", "stills", "refs", "inspo", "mj", "covers", "cover", "art", "final", "src", "source", "posters", "images", "featured", "delivery", "keyframes"]);
+const FRAME_NAME = /^(frame|f|img|out|shot|still|t|p)?[_-]?\d{2,}\.(png|jpe?g|webp)$/i;
+const AUDIO_DIRS = new Set(["out", "outputs", "final", "delivery", "mix", "master", "masters", "email", "renders", "build", "release", "song"]);
+const VIDEO_EXT = new Set([".mp4", ".mov", ".webm", ".m4v"]);
+const IMAGE_EXT = new Set([".png", ".jpg", ".jpeg", ".webp"]);
+const AUDIO_EXT = new Set([".mp3", ".wav", ".m4a", ".flac"]);
+
+function* walk(dir, depth = 0) {
+  let ents;
+  try { ents = readdirSync(dir, { withFileTypes: true }); } catch { return; }
+  for (const e of ents) {
+    const p = join(dir, e.name);
+    if (e.isDirectory()) { if (!SKIP_DIRS.has(e.name) && depth < 8) yield* walk(p, depth + 1); }
+    else if (e.isFile()) yield p;
+  }
+}
+
+const pretty = (s) => s.replace(/[-_]+/g, " ").replace(/\s+/g, " ").trim();
+const projectOf = (p, root) => relative(root, p).split("/")[0];
+
+export function scanMusicLab(log = console.log) {
+  const seen = new Set();
+  let videos = 0, images = 0, songs = 0;
+  const audioByClip = new Map();
+  const vidKeys = new Set();
+  const finals = []; // standalone audio mixes (extend chains, masters) that aren't a single Suno clip
+  for (const p of walk(MUSIC_LAB)) {
+    const ext = extname(p).toLowerCase(), dir = basename(dirname(p)), project = projectOf(p, MUSIC_LAB);
+    if (project.startsWith("_") || project === "album") continue;
+    if (AUDIO_EXT.has(ext)) {
+      const m = basename(p).match(/([0-9a-f]{8})(?:-[0-9a-f]{4})?/);
+      if (m && !/stem|preview|vocal|instrumental/i.test(p)) {
+        const prev = audioByClip.get(m[1]);
+        if (!prev || (ext === ".mp3" && extname(prev) !== ".mp3")) audioByClip.set(m[1], p);
+      }
+      if (AUDIO_DIRS.has(dir) && !/stem|preview|vocals?\b|instrumental|acapella|beat-only/i.test(basename(p))) finals.push(p);
+      continue;
+    }
+    let st; try { st = statSync(p); } catch { continue; }
+    const isRoot = dirname(p) === join(MUSIC_LAB, project);
+    if (VIDEO_EXT.has(ext) && (VIDEO_DIRS.has(dir) || isRoot) && st.size > 150_000) {
+      const key = basename(p) + ":" + st.size;
+      if (vidKeys.has(key)) continue; // same render copied into email/ and delivery/
+      vidKeys.add(key);
+      const id = upsertItem({ id: hid("file:" + p), kind: "video", title: pretty(basename(p, ext)), path: p, project, source: "music-lab",
+        created_at: st.mtimeMs, meta: { bytes: st.size, dir: relative(MUSIC_LAB, dirname(p)) } });
+      seen.add(id); videos++;
+    } else if (IMAGE_EXT.has(ext) && (IMAGE_DIRS.has(dir) || isRoot) && !FRAME_NAME.test(basename(p)) && st.size > 40_000) {
+      const id = upsertItem({ id: hid("file:" + p), kind: "image", title: pretty(basename(p, ext)), path: p, project, source: "music-lab",
+        created_at: st.mtimeMs, meta: { bytes: st.size, dir: relative(MUSIC_LAB, dirname(p)) } });
+      seen.add(id); images++;
+    }
+  }
+  // Songs: every Suno clip recorded in a project's clips.json.
+  for (const project of readdirSync(MUSIC_LAB)) {
+    const f = join(MUSIC_LAB, project, "clips.json");
+    if (!existsSync(f)) continue;
+    let data; try { data = JSON.parse(readFileSync(f, "utf8")); } catch { continue; }
+    for (const g of data.generations || []) {
+      let lyrics = null;
+      if (g.draft) { try { lyrics = readFileSync(join(MUSIC_LAB, project, g.draft), "utf8"); } catch {} }
+      const draftV = g.draft ? (basename(g.draft).match(/v\d+[a-z]?/i) || [""])[0] : "";
+      (g.clips || []).forEach((clip, i) => {
+        const id = upsertItem({
+          id: hid("suno:" + clip), kind: "song",
+          title: `${pretty(g.song || project)}${draftV ? " · " + draftV : ""}${(g.clips.length > 1) ? " · " + String.fromCharCode(97 + i) : ""}`,
+          url: `https://suno.com/song/${clip}`, thumb_url: `https://cdn2.suno.ai/image_${clip}.jpeg`,
+          audio: audioByClip.get(clip.slice(0, 8)) || null, project, source: "music-lab", body: lyrics,
+          created_at: g.submitted_at ? Date.parse(g.submitted_at) : statSync(f).mtimeMs,
+          meta: { clip, style: g.style, model: g.model, draft: g.draft, song: g.song },
+        });
+        seen.add(id); songs++;
+      });
+    }
+  }
+  // Final mixes: one item per name (mp3 preferred over wav), skipping files that are just a known clip's download.
+  const clipFiles = new Set(audioByClip.values());
+  const byName = new Map();
+  for (const p of finals) {
+    if (clipFiles.has(p)) continue;
+    let st; try { st = statSync(p); } catch { continue; }
+    if (st.size < 300_000) continue;
+    const key = dirname(p) + "/" + basename(p, extname(p));
+    const prev = byName.get(key);
+    if (!prev || extname(p).toLowerCase() === ".mp3") byName.set(key, { p, st });
+  }
+  let audio = 0;
+  for (const { p, st } of byName.values()) {
+    const project = projectOf(p, MUSIC_LAB);
+    if (project.startsWith("_") || project === "album") continue;
+    const id = upsertItem({ id: hid("file:" + p), kind: "audio", title: pretty(basename(p, extname(p))), path: p, audio: p, project, source: "music-lab",
+      created_at: st.mtimeMs, meta: { bytes: st.size, dir: relative(MUSIC_LAB, dirname(p)) } });
+    seen.add(id); audio++;
+  }
+  log(`music-lab: ${songs} songs, ${videos} videos, ${images} images, ${audio} audio mixes`);
+  return seen;
+}
+
+export function scanPictures(log = console.log) {
+  const seen = new Set(); let n = 0;
+  for (const root of PICTURE_DIRS) {
+    for (const p of walk(root)) {
+      const ext = extname(p).toLowerCase();
+      if (!IMAGE_EXT.has(ext) && !VIDEO_EXT.has(ext)) continue;
+      const st = statSync(p);
+      const id = upsertItem({ id: hid("file:" + p), kind: VIDEO_EXT.has(ext) ? "video" : "image", title: pretty(basename(p, ext)), path: p,
+        project: basename(root), source: "pictures", created_at: st.mtimeMs, meta: { bytes: st.size } });
+      seen.add(id); n++;
+    }
+  }
+  log(`pictures: ${n}`);
+  return seen;
+}
+
+export function scanPoetry(log = console.log) {
+  const seen = new Set();
+  let file;
+  try { file = readdirSync(POETRY_D1).filter((f) => f.endsWith(".sqlite")).map((f) => join(POETRY_D1, f)).sort((a, b) => statSync(b).size - statSync(a).size)[0]; } catch {}
+  if (!file) { log("poetry: database not found"); return seen; }
+  const pdb = new DatabaseSync(file, { readOnly: true });
+  const rows = pdb.prepare(`SELECT id, kind, title, body, note, slug, created_at, updated_at, parent_id FROM entries
+    WHERE user_id = ? AND deleted_at IS NULL AND kind IN ('poem', 'page') AND length(body) > 40 AND id NOT LIKE '%:%'`).all(POETRY_USER);
+  const titles = new Map(pdb.prepare("SELECT id, title FROM entries WHERE user_id = ? AND kind IN ('notebook','folder','wall','page')").all(POETRY_USER).map((r) => [r.id, r.title]));
+  for (const r of rows) {
+    const firstLine = r.body.split("\n").find((l) => l.trim()) || "";
+    const id = upsertItem({ id: hid("poem:" + r.id), kind: "poem", title: r.title || firstLine.slice(0, 60), body: r.body,
+      url: `http://poetry.localhost/?open=${r.id}`, project: titles.get(r.parent_id) || "Poetry Studio", source: "poetry",
+      created_at: r.created_at, meta: { entry: r.id, kind: r.kind, updated_at: r.updated_at } });
+    seen.add(id);
+  }
+  pdb.close();
+  log(`poetry: ${rows.length}`);
+  return seen;
+}
+
+export function reindex(log = console.log) {
+  const t = Date.now();
+  const first = db.prepare("SELECT count(*) n FROM items").get().n === 0;
+  const seen = new Set([...scanMusicLab(log), ...scanPictures(log), ...scanPoetry(log)]);
+  // Anything a scanner used to find but no longer does is marked missing (moved or deleted), never dropped.
+  const scanned = db.prepare("SELECT id FROM items WHERE source != 'manual' AND missing = 0").all();
+  const mark = db.prepare("UPDATE items SET missing = 1 WHERE id = ?");
+  let missing = 0;
+  for (const { id } of scanned) if (!seen.has(id)) { mark.run(id); missing++; }
+  // Manual items: check their file still exists.
+  for (const r of db.prepare("SELECT id, path FROM items WHERE source = 'manual' AND path IS NOT NULL").all()) {
+    db.prepare("UPDATE items SET missing = ? WHERE id = ?").run(existsSync(r.path) ? 0 : 1, r.id);
+  }
+  if (first) {
+    // On the very first import, only the last two weeks land in the Inbox; the rest is the archive to rediscover.
+    db.prepare("UPDATE items SET seen = 1 WHERE created_at < ?").run(Date.now() - 14 * 864e5);
+  }
+  const res = { found: seen.size, missing, ms: Date.now() - t };
+  log(`reindex: ${JSON.stringify(res)}`);
+  return res;
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) reindex();

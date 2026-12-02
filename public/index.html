@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MoodyBoards</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect x='2' y='2' width='12' height='16' rx='2' fill='%23d9b26a'/><rect x='18' y='2' width='12' height='10' rx='2' fill='%23888'/><rect x='2' y='22' width='12' height='8' rx='2' fill='%23888'/><rect x='18' y='16' width='12' height='14' rx='2' fill='%23ccc'/></svg>">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="#library">MoodyBoards</a>
+  <nav class="modules">
+    <a href="#library" data-mod="library">Library</a>
+    <a href="#timeline" data-mod="timeline">Timeline</a>
+    <a href="#boards" data-mod="boards">Boards</a>
+  </nav>
+  <input id="search" type="search" placeholder="Search titles, lyrics, poems, tags…" autocomplete="off">
+  <label class="size" title="Thumbnail size"><input id="size" type="range" min="120" max="420" value="200"></label>
+  <button id="reindex" class="ghost" title="Rescan music-lab, Pictures and Poetry Studio">Rescan</button>
+</header>
+
+<div class="shell">
+  <aside class="left" id="left">
+    <div class="group">
+      <h3>Library</h3>
+      <a class="nav" data-view="all">All work <span data-count="total"></span></a>
+      <a class="nav" data-view="inbox">Inbox <span data-count="unseen"></span></a>
+      <a class="nav" data-view="picks">Picks <span data-count="picks"></span></a>
+      <a class="nav" data-view="rediscover">Rediscover</a>
+      <a class="nav" data-view="rejected">Rejected</a>
+    </div>
+    <div class="group">
+      <h3>Kind</h3>
+      <div id="kinds"></div>
+    </div>
+    <div class="group">
+      <h3>Boards <button id="newBoard" class="mini" title="New board">+</button></h3>
+      <div id="boardNav"></div>
+      <p class="hint">● marks the target board. Press <kbd>B</kbd> to add or remove the selection.</p>
+    </div>
+    <div class="group">
+      <h3>Projects</h3>
+      <input id="projectFilter" type="search" placeholder="Filter projects">
+      <div id="projects"></div>
+    </div>
+    <div class="group" id="tagGroup">
+      <h3>Tags</h3>
+      <div id="tags" class="tagcloud"></div>
+    </div>
+  </aside>
+
+  <main id="main">
+    <section id="library" class="module">
+      <div class="filterbar">
+        <div class="crumbs" id="crumbs"></div>
+        <div class="filters">
+          <span class="lbl">Rating</span>
+          <span class="starsel" id="minRating"></span>
+          <select id="sort">
+            <option value="new">Newest</option><option value="old">Oldest</option>
+            <option value="rating">Rating</option><option value="added">Recently added</option><option value="random">Shuffle</option>
+          </select>
+          <button id="markSeen" class="ghost hidden">Mark all as seen</button>
+        </div>
+      </div>
+      <div id="grid" class="grid"></div>
+      <div id="more" class="more"></div>
+    </section>
+
+    <section id="timeline" class="module hidden"><div id="weeks"></div></section>
+
+    <section id="boards" class="module hidden">
+      <div class="boards-head"><h1>Boards</h1><button id="newBoard2">New board</button></div>
+      <div id="boardGrid" class="boardgrid"></div>
+    </section>
+
+    <section id="board" class="module hidden">
+      <div class="board-head">
+        <div>
+          <input id="boardName" class="bname" spellcheck="false">
+          <textarea id="boardDesc" class="bdesc" rows="1" placeholder="What this board is about"></textarea>
+        </div>
+        <div class="board-actions">
+          <button id="boardTarget" class="ghost">Set as target</button>
+          <button id="boardPdf" class="ghost">PDF</button>
+          <button id="boardSend">Send to reMarkable</button>
+          <button id="boardDelete" class="ghost danger">Delete</button>
+        </div>
+      </div>
+      <p id="boardStatus" class="status"></p>
+      <div id="boardItems" class="masonry"></div>
+      <p class="empty hidden" id="boardEmpty">This board is empty. Select work in the Library and press <kbd>B</kbd> after making this the target board, or ask an agent to fill it.</p>
+    </section>
+  </main>
+
+  <aside class="right" id="right">
+    <div id="detail" class="detail"><p class="empty">Select something to see it here.</p></div>
+  </aside>
+</div>
+
+<div id="loupe" class="loupe hidden" tabindex="-1">
+  <button class="close" id="loupeClose" aria-label="Close">×</button>
+  <button class="nav prev" id="loupePrev" aria-label="Previous">‹</button>
+  <div class="stage" id="loupeStage"></div>
+  <button class="nav next" id="loupeNext" aria-label="Next">›</button>
+  <div class="loupebar" id="loupeBar"></div>
+</div>
+
+<div id="toast" class="toast"></div>
+<script type="module" src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,142 @@
+// MCP over Streamable HTTP (JSON responses only). Lets Claude, Codex and other agents search the
+// library, file new creations into the Inbox, and build boards. Agents never set a Pick or a rating:
+// those are Denzell's choices.
+import { existsSync, statSync, readFileSync } from "node:fs";
+import { resolve, extname, basename } from "node:path";
+import * as D from "./db.mjs";
+import { reindex } from "./indexer.mjs";
+import { exportBoard } from "./print.mjs";
+
+const KIND_BY_EXT = { ".mp4": "video", ".mov": "video", ".webm": "video", ".m4v": "video", ".png": "image", ".jpg": "image",
+  ".jpeg": "image", ".webp": "image", ".mp3": "audio", ".wav": "audio", ".m4a": "audio", ".flac": "audio", ".txt": "poem", ".md": "poem" };
+
+const slim = (it, port) => ({
+  id: it.id, kind: it.kind, title: it.title, project: it.project, created: new Date(it.created_at).toISOString().slice(0, 10),
+  rating: it.rating, pick: it.flag === 1, rejected: it.flag === -1, tags: it.tags, path: it.path || undefined, url: it.url || undefined,
+  thread: it.thread || undefined, view: `http://moody.localhost/#item/${it.id}`,
+  excerpt: it.body ? it.body.slice(0, 160) : undefined,
+});
+
+const TOOLS = [
+  { name: "search_items", description: "Search Denzell's library of creations (song clips, videos, images, poems, audio). All filters optional. Returns newest first unless sort is given.",
+    inputSchema: { type: "object", properties: {
+      query: { type: "string", description: "Words matched against title, project, lyrics/poem text, tags, notes, file path" },
+      kind: { type: "string", description: "song | video | image | poem | audio (comma-separate several)" },
+      project: { type: "string" }, tag: { type: "string" }, min_rating: { type: "integer" },
+      picks_only: { type: "boolean" }, unseen_only: { type: "boolean", description: "Only items still in the Inbox" },
+      board: { type: "string", description: "Board id or name" },
+      since: { type: "string", description: "ISO date" }, until: { type: "string", description: "ISO date" },
+      sort: { type: "string", enum: ["new", "old", "rating", "added", "random"] }, limit: { type: "integer", default: 30 } } } },
+  { name: "get_item", description: "Full record for one item, including full poem/lyrics text and which boards it is on.",
+    inputSchema: { type: "object", required: ["id"], properties: { id: { type: "string" } } } },
+  { name: "add_item", description: "File something you just made for Denzell into MoodyBoards so he can find it again later. Use for every finished video, image, song file, or poem you hand him. It lands in his Inbox. Pass the thread link of the conversation that made it.",
+    inputSchema: { type: "object", properties: {
+      path: { type: "string", description: "Absolute local file path (video, image, audio, or .txt/.md poem)" },
+      url: { type: "string", description: "Remote link instead of a file, e.g. https://suno.com/song/<id>" },
+      kind: { type: "string", enum: ["song", "video", "image", "poem", "audio"] },
+      title: { type: "string" }, project: { type: "string" }, body: { type: "string", description: "Poem or lyrics text" },
+      note: { type: "string", description: "One line on what it is and why it was made" },
+      thread: { type: "string", description: "Link to the agent thread that produced it" },
+      tags: { type: "array", items: { type: "string" } },
+      board: { type: "string", description: "Also add it to this board (created if missing)" } } } },
+  { name: "annotate_item", description: "Add tags or a note to an item. Cannot set ratings or Picks; only Denzell does that.",
+    inputSchema: { type: "object", required: ["id"], properties: { id: { type: "string" }, tags: { type: "array", items: { type: "string" } },
+      note: { type: "string" }, thread: { type: "string" } } } },
+  { name: "list_boards", description: "List moodboards with item counts.", inputSchema: { type: "object", properties: {} } },
+  { name: "get_board", description: "One board and its items in order.", inputSchema: { type: "object", required: ["board"], properties: { board: { type: "string", description: "id or name" } } } },
+  { name: "create_board", description: "Create a moodboard (returns the existing one if the name is taken).",
+    inputSchema: { type: "object", required: ["name"], properties: { name: { type: "string" }, description: { type: "string" } } } },
+  { name: "add_to_board", description: "Add items to a board (created if missing), optionally with a caption.",
+    inputSchema: { type: "object", required: ["board", "ids"], properties: { board: { type: "string" }, ids: { type: "array", items: { type: "string" } }, caption: { type: "string" } } } },
+  { name: "remove_from_board", description: "Remove items from a board. The items stay in the library.",
+    inputSchema: { type: "object", required: ["board", "ids"], properties: { board: { type: "string" }, ids: { type: "array", items: { type: "string" } } } } },
+  { name: "export_board", description: "Render a board as an e-ink PDF sized for the reMarkable. With send=true, also uploads it to the reMarkable cloud (folder /MoodyBoards).",
+    inputSchema: { type: "object", required: ["board"], properties: { board: { type: "string" }, send: { type: "boolean" } } } },
+  { name: "reindex", description: "Rescan music-lab, Pictures and Poetry Studio for new creations now (also runs every 15 minutes).", inputSchema: { type: "object", properties: {} } },
+];
+
+function addItem(a) {
+  if (!a.path && !a.url && !a.body) throw new Error("give path, url or body");
+  let path = a.path ? resolve(a.path) : null;
+  if (path && !existsSync(path)) throw new Error("file not found: " + path);
+  const ext = path ? extname(path).toLowerCase() : "";
+  const kind = a.kind || KIND_BY_EXT[ext] || (a.url?.includes("suno.com") ? "song" : a.body ? "poem" : null);
+  if (!kind) throw new Error("could not tell the kind; pass kind");
+  let body = a.body;
+  if (path && kind === "poem" && !body) body = readFileSync(path, "utf8");
+  if (kind === "poem" && path && [".txt", ".md"].includes(ext)) path = null; // poem text lives in body
+  const clip = a.url?.match(/suno\.com\/song\/([0-9a-f-]{36})/)?.[1];
+  const id = clip ? D.hid("suno:" + clip) : D.hid(path ? "file:" + path : "manual:" + (a.url || body));
+  const existing = D.getItem(id);
+  D.upsertItem({
+    id, kind, title: a.title || existing?.title || (path ? basename(path, ext).replace(/[-_]+/g, " ") : (body || a.url).split("\n")[0].slice(0, 60)),
+    path: path || existing?.path, url: a.url || existing?.url, audio: kind === "audio" ? path : existing?.audio,
+    thumb_url: clip ? `https://cdn2.suno.ai/image_${clip}.jpeg` : existing?.thumb_url, project: a.project || existing?.project,
+    source: existing?.source || "manual", body: body ?? existing?.body, meta: existing?.meta, thread: a.thread,
+    created_at: existing?.created_at || (path ? statSync(path).mtimeMs : Date.now()),
+  });
+  const patch = {};
+  if (a.thread) patch.thread = a.thread;
+  if (a.note) patch.note = existing?.note ? existing.note + "\n" + a.note : a.note;
+  if (a.tags) patch.tags = [...new Set([...(existing?.tags || []), ...a.tags])];
+  if (!existing) patch.seen = 0;
+  D.updateItem(id, patch);
+  if (a.board) D.addToBoard(D.createBoard(a.board).id, [id]);
+  return D.getItem(id);
+}
+
+async function callTool(name, a = {}, ctx) {
+  const port = ctx.port;
+  switch (name) {
+    case "search_items": {
+      const r = D.searchItems({ query: a.query, kind: a.kind, project: a.project, tag: a.tag, min_rating: a.min_rating,
+        flag: a.picks_only ? 1 : undefined, unseen: a.unseen_only, board: a.board ? D.findBoard(a.board)?.id || "none" : undefined,
+        since: a.since ? Date.parse(a.since) : undefined, until: a.until ? Date.parse(a.until) : undefined, sort: a.sort, limit: a.limit || 30 });
+      return { total: r.total, items: r.items.map((i) => slim(i, port)) };
+    }
+    case "get_item": { const it = D.getItem(a.id); if (!it) throw new Error("no such item"); return { ...slim(it, port), body: it.body, note: it.note, boards: it.boards, meta: it.meta, audio: it.audio || undefined }; }
+    case "add_item": return slim(addItem(a), port);
+    case "annotate_item": {
+      const it = D.getItem(a.id); if (!it) throw new Error("no such item");
+      return slim(D.updateItem(a.id, { tags: a.tags ? [...new Set([...it.tags, ...a.tags])] : undefined,
+        note: a.note ? (it.note ? it.note + "\n" + a.note : a.note) : undefined, thread: a.thread }), port);
+    }
+    case "list_boards": return D.listBoards().map((b) => ({ id: b.id, name: b.name, description: b.description, count: b.count, view: `http://moody.localhost/#board/${b.id}` }));
+    case "get_board": {
+      const b = D.findBoard(a.board); if (!b) throw new Error("no such board");
+      return { ...b, view: `http://moody.localhost/#board/${b.id}`, items: D.boardItems(b.id).map((i) => ({ ...slim(i, port), caption: i.caption })) };
+    }
+    case "create_board": return D.createBoard(a.name, a.description || "");
+    case "add_to_board": { const b = D.createBoard(a.board); return { board: b.name, added: D.addToBoard(b.id, a.ids, a.caption || "") }; }
+    case "remove_from_board": { const b = D.findBoard(a.board); if (!b) throw new Error("no such board"); D.removeFromBoard(b.id, a.ids); return { ok: true }; }
+    case "export_board": { const b = D.findBoard(a.board); if (!b) throw new Error("no such board"); return await exportBoard(b.id, { send: !!a.send, port }); }
+    case "reindex": return reindex(() => {});
+  }
+  throw new Error("unknown tool " + name);
+}
+
+export async function handleMcp(req, res, ctx) {
+  if (req.method !== "POST") { res.writeHead(405, { allow: "POST" }); return res.end(); }
+  let raw = ""; for await (const c of req) raw += c;
+  let msg; try { msg = JSON.parse(raw); } catch { res.writeHead(400); return res.end(); }
+  const one = async (m) => {
+    if (m.id === undefined) return null; // notification
+    const ok = (result) => ({ jsonrpc: "2.0", id: m.id, result });
+    if (m.method === "initialize") return ok({ protocolVersion: m.params?.protocolVersion || "2025-06-18", capabilities: { tools: {} },
+      serverInfo: { name: "moodyboards", version: "0.1.0" },
+      instructions: "MoodyBoards is Denzell's library of everything he and his agents make. When you finish a video, image, song or poem for him, call add_item with its path or link and the thread link. Ratings and Picks are his alone." });
+    if (m.method === "ping") return ok({});
+    if (m.method === "tools/list") return ok({ tools: TOOLS });
+    if (m.method === "tools/call") {
+      try {
+        const out = await callTool(m.params.name, m.params.arguments, ctx);
+        return ok({ content: [{ type: "text", text: JSON.stringify(out, null, 1) }] });
+      } catch (e) { return ok({ isError: true, content: [{ type: "text", text: String(e.message || e) }] }); }
+    }
+    return { jsonrpc: "2.0", id: m.id, error: { code: -32601, message: "method not found" } };
+  };
+  const out = Array.isArray(msg) ? (await Promise.all(msg.map(one))).filter(Boolean) : await one(msg);
+  if (!out || (Array.isArray(out) && !out.length)) { res.writeHead(202); return res.end(); }
+  res.writeHead(200, { "content-type": "application/json" });
+  res.end(JSON.stringify(out));
+}
