@@ -4,110 +4,126 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MoodyBoards</title>
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect x='2' y='2' width='12' height='16' rx='2' fill='%23d9b26a'/><rect x='18' y='2' width='12' height='10' rx='2' fill='%23888'/><rect x='2' y='22' width='12' height='8' rx='2' fill='%23888'/><rect x='18' y='16' width='12' height='14' rx='2' fill='%23ccc'/></svg>">
-<link rel="stylesheet" href="/style.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect x='3' y='3' width='11' height='15' rx='3' fill='%23e4572e'/><rect x='18' y='3' width='11' height='9' rx='3' fill='%23f2b8a6'/><rect x='3' y='21' width='11' height='8' rx='3' fill='%23f2b8a6'/><rect x='18' y='15' width='11' height='14' rx='3' fill='%23e4572e'/></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap">
+<link rel="stylesheet" href="/style.css?v=7">
+<script>try { const t = localStorage.getItem("moody:theme"); if (t) document.documentElement.dataset.theme = JSON.parse(t); } catch {}</script>
 </head>
 <body>
-<header class="top">
-  <a class="brand" href="#library">MoodyBoards</a>
-  <nav class="modules">
-    <a href="#library" data-mod="library">Library</a>
-    <a href="#timeline" data-mod="timeline">Timeline</a>
-    <a href="#boards" data-mod="boards">Boards</a>
+<aside class="side" id="side">
+  <a class="brand" href="#explore">MoodyBoards</a>
+  <nav>
+    <a class="nav" data-route="explore" href="#explore"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></svg>Explore</a>
+    <a class="nav" data-route="organize" href="#organize"><svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="17" height="17" rx="2.5"/><path d="M3.5 9.5h17M3.5 14.5h17M9.5 3.5v17M14.5 3.5v17"/></svg>Organize</a>
+    <a class="nav" data-route="timeline" href="#timeline"><svg viewBox="0 0 24 24"><path d="M5 4.5h14M5 19.5h14"/><rect x="4" y="8" width="7" height="8" rx="1.5"/><path d="M14 9h6M14 12h6M14 15h4"/></svg>Timeline</a>
+    <div class="sect">Curate</div>
+    <a class="nav" data-route="inbox" href="#inbox"><svg viewBox="0 0 24 24"><path d="M3.5 13.5 6 5.5h12l2.5 8v5h-17z"/><path d="M3.5 13.5h5l1 2h5l1-2h5"/></svg>Inbox <span class="count" data-count="unseen"></span></a>
+    <a class="nav" data-route="picks" href="#picks"><svg viewBox="0 0 24 24"><path d="M6 20.5V4.5M6 5h11l-2.5 4L17 13H6"/></svg>Picks <span class="count" data-count="picks"></span></a>
+    <a class="nav" data-route="rediscover" href="#rediscover"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 0 1 13.7-5.6L20 8.5M20 4.5v4h-4M20 12a8 8 0 0 1-13.7 5.6L4 15.5M4 19.5v-4h4"/></svg>Rediscover</a>
+    <a class="nav" data-route="boards" href="#boards"><svg viewBox="0 0 24 24"><rect x="7.5" y="3.5" width="13" height="15" rx="2"/><path d="M4.5 7v11.5a2 2 0 0 0 2 2H16"/></svg>Moodboards</a>
+    <div class="sect">Boards</div>
+    <div id="boardNav" class="boardnav"></div>
   </nav>
-  <input id="search" type="search" placeholder="Search titles, lyrics, poems, tags…" autocomplete="off">
-  <label class="size" title="Thumbnail size"><input id="size" type="range" min="120" max="420" value="200"></label>
-  <button id="reindex" class="ghost" title="Rescan music-lab, Pictures and Poetry Studio">Rescan</button>
-</header>
+  <div class="foot">
+    <button class="nav" id="reindex"><svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4.5V11h-6.5"/></svg>Rescan</button>
+    <button class="nav" id="theme"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></svg><span id="themeLabel">Dark Mode</span></button>
+    <button class="nav" id="keysBtn"><svg viewBox="0 0 24 24"><rect x="2.5" y="6.5" width="19" height="11" rx="2"/><path d="M6 10h.01M9 10h.01M12 10h.01M15 10h.01M18 10h.01M7 14h10"/></svg>Shortcuts</button>
+  </div>
+</aside>
 
-<div class="shell">
-  <aside class="left" id="left">
-    <div class="group">
-      <h3>Library</h3>
-      <a class="nav" data-view="all">All work <span data-count="total"></span></a>
-      <a class="nav" data-view="inbox">Inbox <span data-count="unseen"></span></a>
-      <a class="nav" data-view="picks">Picks <span data-count="picks"></span></a>
-      <a class="nav" data-view="rediscover">Rediscover</a>
-      <a class="nav" data-view="rejected">Rejected</a>
+<div class="page">
+  <header class="bar">
+    <div class="searchbox">
+      <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+      <input id="search" type="search" placeholder="What are you looking for?" autocomplete="off" spellcheck="false">
+      <span class="chips" id="chips"></span>
+      <button id="filterBtn" class="iconbtn" title="Filters"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></button>
     </div>
-    <div class="group">
-      <h3>Kind</h3>
-      <div id="kinds"></div>
+    <div class="sizebox" title="Thumbnail size">
+      <svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg>
+      <input id="size" type="range" min="160" max="480" value="290">
     </div>
-    <div class="group">
-      <h3>Boards <button id="newBoard" class="mini" title="New board">+</button></h3>
-      <div id="boardNav"></div>
-      <p class="hint">● marks the target board. Press <kbd>B</kbd> to add or remove the selection.</p>
-    </div>
-    <div class="group">
-      <h3>Projects</h3>
-      <input id="projectFilter" type="search" placeholder="Filter projects">
-      <div id="projects"></div>
-    </div>
-    <div class="group" id="tagGroup">
-      <h3>Tags</h3>
-      <div id="tags" class="tagcloud"></div>
-    </div>
-  </aside>
+  </header>
+
+  <section id="filters" class="filters hidden">
+    <div class="fcard"><h4>Kind</h4><div class="seg" id="fKind"></div></div>
+    <div class="fcard"><h4>Rating at least</h4><div class="seg" id="fRating"></div></div>
+    <div class="fcard"><h4>Color label</h4><div class="seg" id="fColor"></div></div>
+    <div class="fcard"><h4>Project</h4><input id="projectFilter" type="search" placeholder="Filter projects"><div id="projects" class="plist"></div></div>
+    <div class="fcard"><h4>Tags</h4><div id="tags" class="seg wrap"></div></div>
+  </section>
 
   <main id="main">
-    <section id="library" class="module">
-      <div class="filterbar">
-        <div class="crumbs" id="crumbs"></div>
-        <div class="filters">
-          <span class="lbl">Rating</span>
-          <span class="starsel" id="minRating"></span>
-          <select id="sort">
-            <option value="new">Newest</option><option value="old">Oldest</option>
-            <option value="rating">Rating</option><option value="added">Recently added</option><option value="random">Shuffle</option>
-          </select>
-          <button id="markSeen" class="ghost hidden">Mark all as seen</button>
-        </div>
-      </div>
-      <div id="grid" class="grid"></div>
+    <!-- Explore / Inbox / Picks / Rediscover: masonry -->
+    <section id="v-explore" class="view">
+      <div class="tabs" id="tabs"></div>
+      <div id="masonry" class="masonry"></div>
       <div id="more" class="more"></div>
     </section>
 
-    <section id="timeline" class="module hidden"><div id="weeks"></div></section>
+    <!-- Organize: Lightroom grid for culling -->
+    <section id="v-organize" class="view hidden">
+      <div class="orgbar"><span id="orgCount" class="muted"></span><span class="muted keyhint"><kbd>1</kbd>–<kbd>5</kbd> rate · <kbd>P</kbd> pick · <kbd>X</kbd> reject · <kbd>B</kbd> board · <kbd>Enter</kbd> open</span>
+        <select id="sort"><option value="new">Newest</option><option value="old">Oldest</option><option value="rating">Rating</option><option value="added">Recently added</option><option value="random">Shuffle</option></select></div>
+      <div id="grid" class="grid"></div>
+      <div id="moreGrid" class="more"></div>
+    </section>
 
-    <section id="boards" class="module hidden">
-      <div class="boards-head"><h1>Boards</h1><button id="newBoard2">New board</button></div>
+    <!-- Timeline: day groups with the words beside them -->
+    <section id="v-timeline" class="view hidden"><div id="days"></div><div id="moreDays" class="more"></div></section>
+
+    <!-- Moodboards -->
+    <section id="v-boards" class="view hidden">
+      <div class="phead"><h1>Moodboards</h1><button class="primary" id="newBoard">New moodboard</button></div>
+      <p class="lede">A moodboard gathers work around one feeling. Make one the target, then press <kbd>B</kbd> on anything to add it.</p>
       <div id="boardGrid" class="boardgrid"></div>
     </section>
 
-    <section id="board" class="module hidden">
-      <div class="board-head">
-        <div>
+    <section id="v-board" class="view hidden">
+      <div class="bpanel">
+        <div class="bmain">
           <input id="boardName" class="bname" spellcheck="false">
-          <textarea id="boardDesc" class="bdesc" rows="1" placeholder="What this board is about"></textarea>
+          <textarea id="boardDesc" class="bdesc" rows="2" placeholder="What this board feels like"></textarea>
+          <div class="bstrip" id="bstrip"></div>
         </div>
-        <div class="board-actions">
-          <button id="boardTarget" class="ghost">Set as target</button>
-          <button id="boardPdf" class="ghost">PDF</button>
-          <button id="boardSend">Send to reMarkable</button>
-          <button id="boardDelete" class="ghost danger">Delete</button>
+        <div class="bside">
+          <div class="arow"><span>Target</span><button class="act" id="boardTarget">Set as target</button></div>
+          <div class="arow"><span>Export</span><button class="act" id="boardPdf">PDF</button><button class="act" id="boardSend">reMarkable</button></div>
+          <div class="arow"><span>Board</span><button class="act danger" id="boardDelete">Delete</button></div>
+          <p id="boardStatus" class="status"></p>
         </div>
       </div>
-      <p id="boardStatus" class="status"></p>
-      <div id="boardItems" class="masonry"></div>
-      <p class="empty hidden" id="boardEmpty">This board is empty. Select work in the Library and press <kbd>B</kbd> after making this the target board, or ask an agent to fill it.</p>
+      <div id="boardItems" class="masonry board"></div>
+      <p class="lede hidden" id="boardEmpty">Nothing here yet. Set this as the target board, then press <kbd>B</kbd> on work in Explore or Organize. Agents can fill it too.</p>
     </section>
   </main>
-
-  <aside class="right" id="right">
-    <div id="detail" class="detail"><p class="empty">Select something to see it here.</p></div>
-  </aside>
 </div>
 
-<div id="loupe" class="loupe hidden" tabindex="-1">
-  <button class="close" id="loupeClose" aria-label="Close">×</button>
-  <button class="nav prev" id="loupePrev" aria-label="Previous">‹</button>
-  <div class="stage" id="loupeStage"></div>
-  <button class="nav next" id="loupeNext" aria-label="Next">›</button>
-  <div class="loupebar" id="loupeBar"></div>
+<!-- Detail view -->
+<div id="detail" class="detail hidden" tabindex="-1">
+  <div class="dstage" id="dstage"></div>
+  <button class="dclose" id="dclose" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  <aside class="dpanel" id="dpanel"></aside>
+  <div class="dfilm" id="dfilm"></div>
 </div>
 
+<div id="keys" class="modal hidden"><div class="mcard">
+  <h3>Shortcuts</h3>
+  <dl>
+    <dt><kbd>1</kbd>–<kbd>5</kbd></dt><dd>Rate (<kbd>0</kbd> clears)</dd>
+    <dt><kbd>P</kbd> <kbd>X</kbd> <kbd>U</kbd></dt><dd>Pick, reject, clear flag</dd>
+    <dt><kbd>6</kbd>–<kbd>9</kbd></dt><dd>Red, yellow, green, blue label</dd>
+    <dt><kbd>B</kbd></dt><dd>Add to or remove from the target board</dd>
+    <dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Move</dd>
+    <dt><kbd>Enter</kbd> <kbd>Space</kbd></dt><dd>Open large</dd>
+    <dt><kbd>Esc</kbd></dt><dd>Close</dd>
+    <dt><kbd>/</kbd></dt><dd>Search</dd>
+    <dt>Shift / Ctrl click</dt><dd>Select several in Organize</dd>
+  </dl>
+  <button class="act" id="keysClose">Close</button>
+</div></div>
 <div id="toast" class="toast"></div>
-<script type="module" src="/app.js"></script>
+<script type="module" src="/app.js?v=7"></script>
 </body>
 </html>
