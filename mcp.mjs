@@ -7,6 +7,7 @@ import * as D from "./db.mjs";
 import { reindex } from "./indexer.mjs";
 import { exportBoard } from "./print.mjs";
 
+// "email" items come only from the mail sync (mail.mjs), never from a file extension.
 const KIND_BY_EXT = { ".mp4": "video", ".mov": "video", ".webm": "video", ".m4v": "video", ".png": "image", ".jpg": "image",
   ".jpeg": "image", ".webp": "image", ".mp3": "audio", ".wav": "audio", ".m4a": "audio", ".flac": "audio", ".txt": "poem", ".md": "poem" };
 
@@ -18,16 +19,16 @@ const slim = (it, port) => ({
 });
 
 const TOOLS = [
-  { name: "search_items", description: "Search Denzell's library of creations (song clips, videos, images, poems, audio). All filters optional. Returns newest first unless sort is given.",
+  { name: "search_items", description: "Search Denzell's library of creations (song clips, videos, images, poems, audio, and the emails his agents sent him with their work). All filters optional. Returns newest first unless sort is given.",
     inputSchema: { type: "object", properties: {
       query: { type: "string", description: "Words matched against title, project, lyrics/poem text, tags, notes, file path" },
-      kind: { type: "string", description: "song | video | image | poem | audio (comma-separate several)" },
+      kind: { type: "string", description: "song | video | image | poem | audio | email (comma-separate several). email = an agent's delivery email; its body is the plaintext message" },
       project: { type: "string" }, tag: { type: "string" }, min_rating: { type: "integer" },
       picks_only: { type: "boolean" }, unseen_only: { type: "boolean", description: "Only items still in the Inbox" },
       board: { type: "string", description: "Board id or name" },
       since: { type: "string", description: "ISO date" }, until: { type: "string", description: "ISO date" },
       sort: { type: "string", enum: ["new", "old", "rating", "added", "random"] }, limit: { type: "integer", default: 30 } } } },
-  { name: "get_item", description: "Full record for one item, including full poem/lyrics text and which boards it is on.",
+  { name: "get_item", description: "Full record for one item, including full poem/lyrics/email text and which boards it is on.",
     inputSchema: { type: "object", required: ["id"], properties: { id: { type: "string" } } } },
   { name: "add_item", description: "File something you just made for Denzell into MoodyBoards so he can find it again later. Use for every finished video, image, song file, or poem you hand him. It lands in his Inbox. Pass the thread link of the conversation that made it.",
     inputSchema: { type: "object", properties: {
@@ -52,7 +53,7 @@ const TOOLS = [
     inputSchema: { type: "object", required: ["board", "ids"], properties: { board: { type: "string" }, ids: { type: "array", items: { type: "string" } } } } },
   { name: "export_board", description: "Render a board as an e-ink PDF sized for the reMarkable. With send=true, also uploads it to the reMarkable cloud (folder /MoodyBoards).",
     inputSchema: { type: "object", required: ["board"], properties: { board: { type: "string" }, send: { type: "boolean" } } } },
-  { name: "reindex", description: "Rescan music-lab, Pictures and Poetry Studio for new creations now (also runs every 15 minutes).", inputSchema: { type: "object", properties: {} } },
+  { name: "reindex", description: "Rescan music-lab, Pictures and Poetry Studio for new creations now, then fetch new agent emails in the background (also runs every 15 minutes).", inputSchema: { type: "object", properties: {} } },
 ];
 
 function addItem(a) {

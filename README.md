@@ -5,12 +5,12 @@ http://moody.localhost is one place to see, rate and gather everything made in m
 ## Run
 
 ```sh
-node --no-warnings server.mjs     # 127.0.0.1:5230; PORT, MUSIC_LAB, MOODY_DATA override
+set -a; source ~/.env >/dev/null 2>&1; set +a; node --no-warnings server.mjs     # 127.0.0.1:5230; PORT, MUSIC_LAB, MOODY_DATA override
 ```
 
-The server runs in the Herdr workspace `moodyboards`, pane 1. Caddy serves `caddy/moody` at moody.localhost and moody.nightbrew; to install it, run `caddy/install.sh` from the root pane. It uses Node's standard library only, with no install or build step.
+Loading `~/.env` gives the server the `IMAP_*` variables the email sync needs. Without them everything else still works and the mail step is skipped. The server runs in the Herdr workspace `moodyboards`, pane 1; restart it with `herdr pane send-keys w63:p1 ctrl+c; herdr pane run w63:p1 "clear; set -a; source ~/.env >/dev/null 2>&1; set +a; node --no-warnings server.mjs"`. Caddy serves `caddy/moody` at moody.localhost and moody.nightbrew; to install it, run `caddy/install.sh` from the root pane. It uses Node's standard library only, with no install or build step.
 
-Data lives in `~/.local/share/moodyboards/`: `moody.db` (SQLite), `thumbs/` (ffmpeg thumbnails, made on first view) and `exports/` (board PDFs). It's kept outside the repo, so rebuilding the app never loses ratings or boards.
+Data lives in `~/.local/share/moodyboards/`: `moody.db` (SQLite), `thumbs/` (ffmpeg thumbnails, made on first view), `exports/` (board PDFs) and `mail/` (saved email attachments, one folder per email). It's kept outside the repo, so rebuilding the app never loses ratings or boards.
 
 ## What gets indexed (indexer.mjs)
 
@@ -22,7 +22,22 @@ A rescan runs on start, every 15 minutes, and when you click **Rescan**. Scanner
 - **Audio**: final mixes in `out`, `outputs`, `final`, … that aren't a single clip, such as extend chains and masters. Stems and previews are skipped.
 - **Poems**: Poetry Studio poems and pages with text. These are read from the local D1 SQLite in read-only mode and link to `poetry.localhost/?open=<id>`.
 
+- **Emails**: what agents email him, see below.
+
 When a file moves or is deleted, its item is marked missing and hidden, never deleted.
+
+## Email (mail.mjs, mail_fetch.py)
+
+Agents email their work to me@cdxker.com: song links, videos, film deliveries and daily poem digests. After each rescan, `mail_fetch.py` reads Fastmail over IMAP in a child process, so the server never waits on it. Credentials come from `IMAP_HOST`, `IMAP_PORT`, `IMAP_USER` and `IMAP_PASSWORD` in `~/.env` and are never logged.
+
+- **Read only.** Folders are opened with EXAMINE and messages are fetched with `BODY.PEEK`. Nothing is marked read, moved, flagged, deleted or sent.
+- **Where.** INBOX and the Music, Poems, Recordings, Rotations and Harbor folders, From me@cdxker.com only. `INBOX/Agent in mail` is skipped because it holds his own instructions to agents.
+- **What's kept.** Agent deliveries addressed to me@ (songs, videos, poem digests, poem critiques, notebook transcriptions, playlists and artist research) and his own poem submissions to poems@. These are skipped: anything To agent@ (his instructions), `Fwd:` forwards, `Ack:` replies, Poetry calls listings, tests, job and engineering mail (PRs, deploys, Mintlify, Harbor), errands, receipts and vendors, personal, wellbeing and finance analyses, letters to real people, and notes he typed in webmail. The rules are `SKIP_RULES` and `INCLUDE_RULES` in `mail_fetch.py`. Each sync with new mail writes counts and examples to `mail/last-sync.json` and prints them in the server log.
+- **Items.** Each kept message becomes an `email` item: the title is the subject, the body is the plaintext with quoted replies removed (capped at 40k characters), and the date is the Date header. Its url is `http://moody.localhost/email/<id>`, a readable page with clickable links, attachments and linked clips. `meta` holds `message_id`, `folder`, `from`, `to`, `category`, `attachments` (names), `attachment_items` (name, id, bytes), `songs` (Suno clips linked), `videos` (R2 and other video links) and `links`. The id is `hid("email:" + Message-ID)`.
+- **Project.** If the email links Suno clips the library knows, it takes their project. Otherwise the subject is matched against music-lab folder names plus a few aliases (`ALIASES` in `mail.mjs`), and if that fails it falls back to the category: Poem digest, Agent digest, Music Lab digest, Notebook transcriptions, Playlists, Research, Poem submissions or Agent mail. Every sync re-files emails whose guess has changed.
+- **Clips.** Every song an email links to gets the tag `emailed`. Tags are only ever added, so his own tags stay.
+- **Attachments.** Audio, video and image attachments over 20 KB are saved to `mail/<email id>/`. Each one becomes its own item, with the same project as the email and the email's page as its thread. If an attachment has the same name and size as a file already in the library, it isn't saved again, and the email links to the existing item instead.
+- **Incremental.** The `mail_sync` table stores the UIDVALIDITY and highest UID for each folder, so a rescan only fetches new mail and a sync with nothing new takes about 5 seconds. The first run backfills everything. Mail older than 14 days is marked seen, so only the last two weeks land in the Inbox. To backfill again, delete the folder's row from `mail_sync`. Email items aren't marked missing when a later scan doesn't see them, but attachment files are checked like manual items.
 
 ## Words
 
@@ -36,10 +51,10 @@ These follow `music-lab/GLOSSARY.md`. A **Clip** is one Suno result. A **Pick** 
 
 Endpoint: `POST http://moody.localhost/mcp` (Streamable HTTP, JSON responses). It's registered in Claude Code (`claude mcp add --transport http --scope user moodyboards …`) and in Codex (`~/.codex/config.toml`).
 
-Tools: `search_items`, `get_item`, `add_item`, `annotate_item`, `list_boards`, `get_board`, `create_board`, `add_to_board`, `remove_from_board`, `export_board`, `reindex`. Call `add_item` with a path or link and the thread link, and the finished work lands in the Inbox with a link back to the conversation that made it.
+`search_items` takes `kind: "email"` for agent delivery emails. Tools: `search_items`, `get_item`, `add_item`, `annotate_item`, `list_boards`, `get_board`, `create_board`, `add_to_board`, `remove_from_board`, `export_board`, `reindex`. Call `add_item` with a path or link and the thread link, and the finished work lands in the Inbox with a link back to the conversation that made it.
 
 ## reMarkable
 
-A board exports to a grayscale PDF sized for the reMarkable screen. Each image or video frame gets a full-width page, poems and lyrics are printed in full, and every item shows its link. **PDF** saves it to `exports/`, and **Send to reMarkable** also uploads it to `/MoodyBoards` on the tablet through [rmapi](https://github.com/ddvk/rmapi), installed at `~/go/bin/rmapi`.
+A board exports to a grayscale PDF sized for the reMarkable screen. Each image or video frame gets a full-width page, poems, lyrics and email bodies are printed in full, and every item shows its link. **PDF** saves it to `exports/`, and **Send to reMarkable** also uploads it to `/MoodyBoards` on the tablet through [rmapi](https://github.com/ddvk/rmapi), installed at `~/go/bin/rmapi`.
 
 To pair once: get a code from https://my.remarkable.com/device/desktop/connect, then run `~/go/bin/rmapi` and paste the code. The token is saved to `~/.config/rmapi/`.

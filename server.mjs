@@ -10,6 +10,7 @@ import * as D from "./db.mjs";
 import { reindex } from "./indexer.mjs";
 import { handleMcp } from "./mcp.mjs";
 import { renderPrint, exportBoard } from "./print.mjs";
+import { renderEmail } from "./mail.mjs";
 
 const run = promisify(execFile);
 const PORT = Number(process.env.PORT || 5230);
@@ -107,6 +108,11 @@ const server = http.createServer(async (req, res) => {
       if (!it) { res.writeHead(404); return res.end(); }
       if (it.thumb_url && !it.path) { res.writeHead(302, { location: it.thumb_url }); return res.end(); }
       return sendFile(req, res, await thumb(it));
+    }
+    if (head === "email") {
+      const html = renderEmail(id);
+      res.writeHead(html ? 200 : 404, { "content-type": "text/html; charset=utf-8" });
+      return res.end(html || "<h1>No such email</h1>");
     }
     if (head === "print") { res.writeHead(200, { "content-type": "text/html; charset=utf-8" }); return res.end(renderPrint(decodeURIComponent(id))); }
     if (head === "exports") return sendFile(req, res, join(D.EXPORT_DIR, basename(decodeURIComponent(id))));

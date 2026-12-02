@@ -10,7 +10,7 @@ import * as D from "./db.mjs";
 const run = promisify(execFile);
 const esc = (s = "") => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const day = (ms) => new Date(ms).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
-const KIND = { song: "Clip", video: "Video", image: "Image", poem: "Poem", audio: "Audio" };
+const KIND = { song: "Clip", video: "Video", image: "Image", poem: "Poem", audio: "Audio", email: "Email" };
 
 export function renderPrint(ref) {
   const b = D.findBoard(ref);
@@ -20,7 +20,7 @@ export function renderPrint(ref) {
     const head = `<div class="k">${KIND[it.kind] || it.kind}${it.project ? " · " + esc(it.project) : ""} · ${day(it.created_at)}${it.flag === 1 ? " · Pick" : ""}${it.rating ? " · " + "★".repeat(it.rating) : ""}</div>
       <h2>${esc(it.title)}</h2>${it.caption ? `<p class="cap">${esc(it.caption)}</p>` : ""}${it.note ? `<p class="note">${esc(it.note)}</p>` : ""}`;
     const link = it.url ? `<div class="url">${esc(it.url)}</div>` : it.path ? `<div class="url">${esc(it.path.replace(homedir(), "~"))}</div>` : "";
-    if (it.kind === "poem") return `<section class="poem">${head}<pre>${esc(it.body || "")}</pre>${link}</section>`;
+    if (it.kind === "poem" || it.kind === "email") return `<section class="poem">${head}<pre>${esc(it.body || "")}</pre>${link}</section>`;
     if (it.kind === "song") return `<section class="song">${head}${it.meta?.style ? `<div class="style">${esc(it.meta.style)}</div>` : ""}
       <img class="cover" src="/thumb/${it.id}">${it.body ? `<pre>${esc(it.body)}</pre>` : ""}${link}</section>`;
     if (it.kind === "audio") return `<section>${head}<p class="note">♪ Audio mix, play it at moody.localhost</p>${link}</section>`;
@@ -55,7 +55,7 @@ export async function exportBoard(boardId, { send = false, port }) {
   const b = D.findBoard(boardId);
   const items = D.boardItems(b.id);
   // Warm thumbnails so Chrome doesn't print before ffmpeg finishes.
-  await Promise.all(items.filter((i) => i.kind !== "poem").map((i) => fetch(`http://127.0.0.1:${port}/thumb/${i.id}`).then((r) => r.arrayBuffer()).catch(() => {})));
+  await Promise.all(items.filter((i) => i.kind !== "poem" && i.kind !== "email").map((i) => fetch(`http://127.0.0.1:${port}/thumb/${i.id}`).then((r) => r.arrayBuffer()).catch(() => {})));
   const file = b.name.replace(/[^\w .-]+/g, "").trim() + ".pdf";
   const out = join(D.EXPORT_DIR, file);
   let err;

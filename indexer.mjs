@@ -5,6 +5,7 @@ import { join, basename, dirname, relative, extname } from "node:path";
 import { homedir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { db, upsertItem, hid } from "./db.mjs";
+import { syncMail } from "./mail.mjs";
 
 const HOME = homedir();
 export const MUSIC_LAB = process.env.MUSIC_LAB || join(HOME, "work/cdxker/music-lab");
@@ -156,20 +157,23 @@ export function reindex(log = console.log) {
   const first = db.prepare("SELECT count(*) n FROM items").get().n === 0;
   const seen = new Set([...scanMusicLab(log), ...scanPictures(log), ...scanPoetry(log)]);
   // Anything a scanner used to find but no longer does is marked missing (moved or deleted), never dropped.
-  const scanned = db.prepare("SELECT id FROM items WHERE source != 'manual' AND missing = 0").all();
+  // Email items are synced incrementally (only new mail is fetched), so they are never swept here.
+  const scanned = db.prepare("SELECT id FROM items WHERE source NOT IN ('manual', 'email') AND missing = 0").all();
   const mark = db.prepare("UPDATE items SET missing = 1 WHERE id = ?");
   let missing = 0;
   for (const { id } of scanned) if (!seen.has(id)) { mark.run(id); missing++; }
-  // Manual items: check their file still exists.
-  for (const r of db.prepare("SELECT id, path FROM items WHERE source = 'manual' AND path IS NOT NULL").all()) {
+  // Manual items and saved email attachments: check their file still exists.
+  for (const r of db.prepare("SELECT id, path FROM items WHERE source IN ('manual', 'email') AND path IS NOT NULL").all()) {
     db.prepare("UPDATE items SET missing = ? WHERE id = ?").run(existsSync(r.path) ? 0 : 1, r.id);
   }
   if (first) {
     // On the very first import, only the last two weeks land in the Inbox; the rest is the archive to rediscover.
     db.prepare("UPDATE items SET seen = 1 WHERE created_at < ?").run(Date.now() - 14 * 864e5);
   }
-  const res = { found: seen.size, missing, ms: Date.now() - t };
+  const res = { found: seen.size, missing, ms: Date.now() - t, mail: "syncing in the background" };
   log(`reindex: ${JSON.stringify(res)}`);
+  // Mail runs in a child process after the file scan; a failure is logged and never breaks the rescan.
+  syncMail(log);
   return res;
 }
 
