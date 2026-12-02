@@ -1,4 +1,4 @@
-# MoodyBoards (server.mjs in Herdr workspace "moodyboards" on :5230).
+# MoodyBoards (systemd user unit moodyboards.service on :5230).
 http://moody.localhost, http://moody.nightbrew {
 	reverse_proxy localhost:5230
 }

@@ -8,7 +8,7 @@ http://moody.localhost is one place to see, rate and gather everything made in m
 set -a; source ~/.env >/dev/null 2>&1; set +a; node --no-warnings server.mjs     # 127.0.0.1:5230; PORT, MUSIC_LAB, MOODY_DATA override
 ```
 
-Loading `~/.env` gives the server the `IMAP_*` variables the email sync needs. Without them everything else still works and the mail step is skipped. The server runs in the Herdr workspace `moodyboards`, pane 1; restart it with `herdr pane send-keys w63:p1 ctrl+c; herdr pane run w63:p1 "clear; set -a; source ~/.env >/dev/null 2>&1; set +a; node --no-warnings server.mjs"`. Caddy serves `caddy/moody` at moody.localhost and moody.nightbrew; to install it, run `caddy/install.sh` from the root pane. It uses Node's standard library only, with no install or build step.
+It runs as the systemd user unit `moodyboards.service` (unit file in `systemd/`, installed to `~/.config/systemd/user/`), so it starts on boot and restarts if it crashes. The unit loads `~/.env` for the `IMAP_*` variables the email sync needs; without them everything else still works. Restart with `systemctl --user restart moodyboards`, read logs with `journalctl --user -u moodyboards -f`. Caddy serves `caddy/moody` at moody.localhost and moody.nightbrew; to install it, run `caddy/install.sh` from the root pane. It uses Node's standard library only, with no install or build step.
 
 Data lives in `~/.local/share/moodyboards/`: `moody.db` (SQLite), `thumbs/` (ffmpeg thumbnails, made on first view), `exports/` (board PDFs) and `mail/` (saved email attachments, one folder per email). It's kept outside the repo, so rebuilding the app never loses ratings or boards.
 

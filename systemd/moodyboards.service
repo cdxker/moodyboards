@@ -1,0 +1,16 @@
+[Unit]
+Description=MoodyBoards (moody.localhost) on :5230
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/work/cdxker/moodyboards
+Environment=PORT=5230
+Environment=PATH=%h/go/bin:/usr/local/bin:/usr/bin
+# ~/.env uses "export" lines, so load it through a shell for the IMAP_* variables.
+ExecStart=/bin/zsh -c 'set -a; source $HOME/.env >/dev/null 2>&1; set +a; exec /home/cdxker/.local/share/pi-node/node-v22.22.3-linux-x64/bin/node --no-warnings server.mjs'
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target
