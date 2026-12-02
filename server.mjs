@@ -26,7 +26,9 @@ const readBody = (req) => new Promise((ok, bad) => {
   req.on("end", () => { try { ok(s ? JSON.parse(s) : {}); } catch (e) { bad(e); } });
 });
 
-function sendFile(req, res, p) {
+// Media (/file, /thumb, /audio, /exports) is cached for an hour; the app's own files in public/ are revalidated
+// on every load so page changes show up right away.
+function sendFile(req, res, p, cache = "max-age=3600") {
   if (!p || !existsSync(p)) { res.writeHead(404); return res.end(); }
   const size = statSync(p).size, type = MIME[extname(p).toLowerCase()] || "application/octet-stream";
   const m = /bytes=(\d*)-(\d*)/.exec(req.headers.range || "");
@@ -35,7 +37,7 @@ function sendFile(req, res, p) {
     res.writeHead(206, { "content-type": type, "content-range": `bytes ${start}-${end}/${size}`, "accept-ranges": "bytes", "content-length": end - start + 1 });
     return createReadStream(p, { start, end }).pipe(res);
   }
-  res.writeHead(200, { "content-type": type, "content-length": size, "accept-ranges": "bytes", "cache-control": "max-age=3600" });
+  res.writeHead(200, { "content-type": type, "content-length": size, "accept-ranges": "bytes", "cache-control": cache });
   createReadStream(p).pipe(res);
 }
 
@@ -107,6 +109,8 @@ const server = http.createServer(async (req, res) => {
       const it = D.getItem(id);
       if (!it) { res.writeHead(404); return res.end(); }
       if (it.thumb_url && !it.path) { res.writeHead(302, { location: it.thumb_url }); return res.end(); }
+      // Audio and emails without a cover have no picture to pull a frame from; skip ffmpeg.
+      if (it.kind === "audio" || it.kind === "email") { res.writeHead(404); return res.end(); }
       return sendFile(req, res, await thumb(it));
     }
     if (head === "email") {
@@ -119,7 +123,7 @@ const server = http.createServer(async (req, res) => {
     let p = resolve(PUBLIC, "." + url.pathname);
     if (!p.startsWith(PUBLIC)) { res.writeHead(403); return res.end(); }
     if (!extname(p)) p = join(PUBLIC, "index.html");
-    sendFile(req, res, p);
+    sendFile(req, res, p, "no-cache");
   } catch (e) {
     console.error(e);
     if (!res.headersSent) json(res, 500, { error: String(e.message || e) });

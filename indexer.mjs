@@ -1,6 +1,7 @@
 // Scans the places Denzell's work lands and records each finished thing as an item.
 // Scanners only add or refresh; ratings, flags, notes and boards are never touched.
 import { readdirSync, statSync, readFileSync, existsSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { join, basename, dirname, relative, extname } from "node:path";
 import { homedir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
@@ -9,7 +10,7 @@ import { syncMail } from "./mail.mjs";
 
 const HOME = homedir();
 export const MUSIC_LAB = process.env.MUSIC_LAB || join(HOME, "work/cdxker/music-lab");
-const PICTURE_DIRS = [join(HOME, "Pictures/Jan 2026- For Book")];
+const PICTURE_DIRS = [join(HOME, "Pictures/Jan 2026- For Book"), join(HOME, "Pictures/Midjourney")];
 const POETRY_D1 = join(HOME, ".local/state/poetry-studio/v3/d1/miniflare-D1DatabaseObject");
 const POETRY_USER = "73732d51-14c2-46bf-aa83-bafb986b51db";
 
@@ -29,23 +30,41 @@ function* walk(dir, depth = 0) {
   try { ents = readdirSync(dir, { withFileTypes: true }); } catch { return; }
   for (const e of ents) {
     const p = join(dir, e.name);
-    if (e.isDirectory()) { if (!SKIP_DIRS.has(e.name) && depth < 8) yield* walk(p, depth + 1); }
+    if (e.isDirectory()) { if (!e.name.startsWith(".") && !SKIP_DIRS.has(e.name) && depth < 8) yield* walk(p, depth + 1); }
     else if (e.isFile()) yield p;
   }
 }
 
-const pretty = (s) => s.replace(/[-_]+/g, " ").replace(/\s+/g, " ").trim();
+const mjTitle = (s) => s.replace(/^https?s?\.mj\.run[\w-]{6,12}_/, "").replace(/_[0-9a-f]{8}-[0-9a-f-]{27}_\d$/, "");
+const pretty = (s) => mjTitle(s).replace(/[-_]+/g, " ").replace(/\s+/g, " ").trim();
 const projectOf = (p, root) => relative(root, p).split("/")[0];
+const skipProject = (project) => project.startsWith("_") || project.startsWith(".") || project === "album";
+
+// A .webm can be a screen recording or a voice memo with no picture. ffprobe tells them apart; the answer is
+// cached by path and mtime so a rescan only probes new or changed files.
+db.exec("CREATE TABLE IF NOT EXISTS probe_cache (path TEXT PRIMARY KEY, mtime INTEGER NOT NULL, has_video INTEGER NOT NULL)");
+const probeGet = db.prepare("SELECT has_video FROM probe_cache WHERE path = ? AND mtime = ?");
+const probeSet = db.prepare("INSERT OR REPLACE INTO probe_cache (path, mtime, has_video) VALUES (?, ?, ?)");
+function hasVideoStream(p, mtimeMs) {
+  const mtime = Math.round(mtimeMs), hit = probeGet.get(p, mtime);
+  if (hit) return !!hit.has_video;
+  let out;
+  try { out = execFileSync("ffprobe", ["-v", "error", "-select_streams", "v", "-show_entries", "stream=codec_type", "-of", "csv=p=0", p], { encoding: "utf8", timeout: 15000 }); }
+  catch { return true; } // unknown: keep treating it as video and probe again next scan
+  const has = /video/.test(out);
+  probeSet.run(p, mtime, has ? 1 : 0);
+  return has;
+}
 
 export function scanMusicLab(log = console.log) {
   const seen = new Set();
-  let videos = 0, images = 0, songs = 0;
+  let videos = 0, images = 0, songs = 0, webmAudio = 0;
   const audioByClip = new Map();
   const vidKeys = new Set();
   const finals = []; // standalone audio mixes (extend chains, masters) that aren't a single Suno clip
   for (const p of walk(MUSIC_LAB)) {
     const ext = extname(p).toLowerCase(), dir = basename(dirname(p)), project = projectOf(p, MUSIC_LAB);
-    if (project.startsWith("_") || project === "album") continue;
+    if (skipProject(project)) continue;
     if (AUDIO_EXT.has(ext)) {
       const m = basename(p).match(/([0-9a-f]{8})(?:-[0-9a-f]{4})?/);
       if (m && !/stem|preview|vocal|instrumental/i.test(p)) {
@@ -61,6 +80,11 @@ export function scanMusicLab(log = console.log) {
       const key = basename(p) + ":" + st.size;
       if (vidKeys.has(key)) continue; // same render copied into email/ and delivery/
       vidKeys.add(key);
+      if (ext === ".webm" && !hasVideoStream(p, st.mtimeMs)) { // voice recording: index as audio
+        const id = upsertItem({ id: hid("file:" + p), kind: "audio", title: pretty(basename(p, ext)), path: p, audio: p, project, source: "music-lab",
+          created_at: st.mtimeMs, meta: { bytes: st.size, dir: relative(MUSIC_LAB, dirname(p)) } });
+        seen.add(id); webmAudio++; continue;
+      }
       const id = upsertItem({ id: hid("file:" + p), kind: "video", title: pretty(basename(p, ext)), path: p, project, source: "music-lab",
         created_at: st.mtimeMs, meta: { bytes: st.size, dir: relative(MUSIC_LAB, dirname(p)) } });
       seen.add(id); videos++;
@@ -72,6 +96,7 @@ export function scanMusicLab(log = console.log) {
   }
   // Songs: every Suno clip recorded in a project's clips.json.
   for (const project of readdirSync(MUSIC_LAB)) {
+    if (skipProject(project)) continue;
     const f = join(MUSIC_LAB, project, "clips.json");
     if (!existsSync(f)) continue;
     let data; try { data = JSON.parse(readFileSync(f, "utf8")); } catch { continue; }
@@ -106,12 +131,12 @@ export function scanMusicLab(log = console.log) {
   let audio = 0;
   for (const { p, st } of byName.values()) {
     const project = projectOf(p, MUSIC_LAB);
-    if (project.startsWith("_") || project === "album") continue;
+    if (skipProject(project)) continue;
     const id = upsertItem({ id: hid("file:" + p), kind: "audio", title: pretty(basename(p, extname(p))), path: p, audio: p, project, source: "music-lab",
       created_at: st.mtimeMs, meta: { bytes: st.size, dir: relative(MUSIC_LAB, dirname(p)) } });
     seen.add(id); audio++;
   }
-  log(`music-lab: ${songs} songs, ${videos} videos, ${images} images, ${audio} audio mixes`);
+  log(`music-lab: ${songs} songs, ${videos} videos, ${images} images, ${audio} audio mixes, ${webmAudio} audio-only webm`);
   return seen;
 }
 
@@ -137,18 +162,33 @@ export function scanPoetry(log = console.log) {
   try { file = readdirSync(POETRY_D1).filter((f) => f.endsWith(".sqlite")).map((f) => join(POETRY_D1, f)).sort((a, b) => statSync(b).size - statSync(a).size)[0]; } catch {}
   if (!file) { log("poetry: database not found"); return seen; }
   const pdb = new DatabaseSync(file, { readOnly: true });
-  const rows = pdb.prepare(`SELECT id, kind, title, body, note, slug, created_at, updated_at, parent_id FROM entries
+  // Version snapshots live under a "<entry id>:versions" parent; they are revisions of a page, not separate poems.
+  const rows = pdb.prepare(`SELECT id, kind, title, body, note, slug, created_at, updated_at, parent_id,
+    coalesce(parent_id LIKE '%:versions', 0) AS is_version FROM entries
     WHERE user_id = ? AND deleted_at IS NULL AND kind IN ('poem', 'page') AND length(body) > 40 AND id NOT LIKE '%:%'`).all(POETRY_USER);
   const titles = new Map(pdb.prepare("SELECT id, title FROM entries WHERE user_id = ? AND kind IN ('notebook','folder','wall','page')").all(POETRY_USER).map((r) => [r.id, r.title]));
+  // Copies with the same text: keep the most recently updated one. A version or copy he already rated, flagged,
+  // noted, tagged or put on a board is kept too, so nothing he set disappears.
+  const norm = (b) => b.replace(/\s+/g, " ").trim().toLowerCase();
+  const best = new Map();
+  for (const r of rows) { if (r.is_version) continue; const k = norm(r.body), b = best.get(k); if (!b || r.updated_at > b.updated_at) best.set(k, r); }
+  const hasUserData = db.prepare(`SELECT 1 FROM items i WHERE i.id = ? AND (i.rating > 0 OR i.flag != 0 OR i.color IS NOT NULL
+    OR i.note != '' OR i.tags != '' OR EXISTS (SELECT 1 FROM board_items WHERE item_id = i.id))`);
+  let dupes = 0, kept = 0;
   for (const r of rows) {
+    const itemId = hid("poem:" + r.id);
+    if (r.is_version || best.get(norm(r.body)) !== r) {
+      if (!hasUserData.get(itemId)) { dupes++; continue; }
+      kept++; log(`poetry: kept ${r.is_version ? "version" : "duplicate"} ${r.id} (${itemId}) because it has ratings, notes, tags or boards`);
+    }
     const firstLine = r.body.split("\n").find((l) => l.trim()) || "";
-    const id = upsertItem({ id: hid("poem:" + r.id), kind: "poem", title: r.title || firstLine.slice(0, 60), body: r.body,
+    const id = upsertItem({ id: itemId, kind: "poem", title: r.title || firstLine.slice(0, 60), body: r.body,
       url: `http://poetry.localhost/?open=${r.id}`, project: titles.get(r.parent_id) || "Poetry Studio", source: "poetry",
       created_at: r.created_at, meta: { entry: r.id, kind: r.kind, updated_at: r.updated_at } });
     seen.add(id);
   }
   pdb.close();
-  log(`poetry: ${rows.length}`);
+  log(`poetry: ${seen.size} (${dupes} versions and duplicate copies hidden${kept ? `, ${kept} kept for their user data` : ""})`);
   return seen;
 }
 

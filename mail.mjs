@@ -219,12 +219,12 @@ export function renderEmail(id) {
   const date = new Date(it.created_at).toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
   const att = (m.attachment_items || []).map((a) => {
     const size = a.bytes ? ` <span class="dim">${(a.bytes / 1048576).toFixed(a.bytes > 1048576 ? 1 : 2)} MB</span>` : "";
-    return a.id ? `<li><a href="${VIEW}/#item/${a.id}">${esc(a.name)}</a>${size}${a.duplicate ? ' <span class="dim">(already in library)</span>' : ""}</li>`
+    return a.id ? `<li><a href="${VIEW}/#item/${a.id}" target="_top">${esc(a.name)}</a>${size}${a.duplicate ? ' <span class="dim">(already in library)</span>' : ""}</li>`
       : `<li>${esc(a.name)}${size} <span class="dim">(not saved)</span></li>`;
   }).join("");
   const songs = (m.songs || []).map((s) => {
     const song = D.getItem(s.id);
-    return `<li>${song ? `<a href="${VIEW}/#item/${s.id}">${esc(song.title)}</a> · ` : ""}<a href="https://suno.com/song/${esc(s.clip)}" target="_blank" rel="noopener noreferrer">suno.com/song/${esc(s.clip.slice(0, 8))}</a></li>`;
+    return `<li>${song ? `<a href="${VIEW}/#item/${s.id}" target="_top">${esc(song.title)}</a> · ` : ""}<a href="https://suno.com/song/${esc(s.clip)}" target="_blank" rel="noopener noreferrer">suno.com/song/${esc(s.clip.slice(0, 8))}</a></li>`;
   }).join("");
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(it.title)}</title><style>
@@ -241,7 +241,7 @@ h2 { font-size: .8rem; text-transform: uppercase; letter-spacing: .06em; color: 
 ul { padding-left: 20px; margin: 0; } li { margin: 3px 0; }
 .back { font-size: .85rem; display: inline-block; margin-bottom: 18px; }
 </style></head><body><main>
-<a class="back" href="${VIEW}/#item/${esc(it.id)}">← MoodyBoards</a>
+<a class="back" href="${VIEW}/#item/${esc(it.id)}" target="_top">← MoodyBoards</a>
 <h1>${esc(it.title)}</h1>
 <div class="head"><div><b>${esc(date)}</b></div><div>To: ${esc(m.to || "")}${m.cc ? ` · Cc: ${esc(m.cc)}` : ""}</div>
 <div>${esc(it.project || "")}${m.category ? ` · ${esc(m.category)}` : ""}${m.folder ? ` · ${esc(m.folder)}` : ""}</div></div>
