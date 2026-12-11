@@ -43,12 +43,14 @@ const TOOLS = [
   { name: "annotate_item", description: "Add tags or a note to an item. Cannot like or dislike; only Denzell does that.",
     inputSchema: { type: "object", required: ["id"], properties: { id: { type: "string" }, tags: { type: "array", items: { type: "string" } },
       note: { type: "string" }, thread: { type: "string" } } } },
-  { name: "list_boards", description: "List moodboards with item counts.", inputSchema: { type: "object", properties: {} } },
+  { name: "list_boards", description: "List moodboards as a tree. Boards nest: a project board (like Out of This Skin) holds section boards (Theme, Characters / Drummer, Room, Storyboard, Resources). Each board has parent, path, count (saved directly) and total (including the boards inside it).", inputSchema: { type: "object", properties: {} } },
   { name: "get_selection", description: "Images Denzell selected and shared as a link (moody.nightbrew/s/<id> or moody.localhost/s/<id>), usually examples of what he likes. Returns each item with its file path. Pass the whole link or the id.", inputSchema: { type: "object", required: ["link"], properties: { link: { type: "string" } } } },
-  { name: "get_board", description: "One board and its items in order.", inputSchema: { type: "object", required: ["board"], properties: { board: { type: "string", description: "id or name" } } } },
-  { name: "create_board", description: "Create a moodboard (returns the existing one if the name is taken).",
-    inputSchema: { type: "object", required: ["name"], properties: { name: { type: "string" }, description: { type: "string" } } } },
-  { name: "add_to_board", description: "Add items to a board (created if missing), optionally with a caption.",
+  { name: "get_board", description: "One board, the boards inside it, and its items in order. deep=true also returns the items on every board inside it, each once, with the first section it was found in.", inputSchema: { type: "object", required: ["board"], properties: { board: { type: "string", description: "id, name, or a path like \"Out of This Skin / Characters / Siren\"" }, deep: { type: "boolean" } } } },
+  { name: "create_board", description: "Create a moodboard, optionally inside another board as a section (returns the existing one if that name is taken there).",
+    inputSchema: { type: "object", required: ["name"], properties: { name: { type: "string" }, description: { type: "string" }, parent: { type: "string", description: "Board to put it inside: id, name or path" } } } },
+  { name: "move_board", description: "Put a board inside another board (a section of it), or back at the top level with parent omitted. Its items and the boards inside it come along.",
+    inputSchema: { type: "object", required: ["board"], properties: { board: { type: "string" }, parent: { type: "string" }, position: { type: "number", description: "0-based place among its new siblings; default last" } } } },
+  { name: "add_to_board", description: "Add items to a board, optionally with a caption. The board can be a path like \"Out of This Skin / Storyboard\"; missing boards along the path are created.",
     inputSchema: { type: "object", required: ["board", "ids"], properties: { board: { type: "string" }, ids: { type: "array", items: { type: "string" } }, caption: { type: "string" } } } },
   { name: "remove_from_board", description: "Remove items from a board. The items stay in the library.",
     inputSchema: { type: "object", required: ["board", "ids"], properties: { board: { type: "string" }, ids: { type: "array", items: { type: "string" } } } } },
@@ -83,7 +85,7 @@ function addItem(a) {
   if (a.tags) patch.tags = [...new Set([...(existing?.tags || []), ...a.tags])];
   if (!existing) patch.seen = 0;
   D.updateItem(id, patch);
-  if (a.board) D.addToBoard(D.createBoard(a.board).id, [id]);
+  if (a.board) D.addToBoard(D.ensureBoard(a.board).id, [id]);
   return D.getItem(id);
 }
 
@@ -103,17 +105,21 @@ async function callTool(name, a = {}, ctx) {
       return slim(D.updateItem(a.id, { tags: a.tags ? [...new Set([...it.tags, ...a.tags])] : undefined,
         note: a.note ? (it.note ? it.note + "\n" + a.note : a.note) : undefined, thread: a.thread }), port);
     }
-    case "list_boards": return D.listBoards().map((b) => ({ id: b.id, name: b.name, description: b.description, count: b.count, view: `http://moody.localhost/#board/${b.id}` }));
+    case "list_boards": return D.listBoards().map((b) => ({ id: b.id, name: b.name, path: [...b.path, b.name].join(" / "), parent: b.parent_id || null, description: b.description, count: b.count, total: b.total, view: `http://moody.localhost/#board/${b.id}` }));
     case "get_selection": {
       const s = D.getSelection(a.link); if (!s) throw new Error("no such selection");
       return { id: s.id, view: `http://moody.localhost/s/${s.id}`, items: s.items.map((i) => slim(i, port)) };
     }
     case "get_board": {
       const b = D.findBoard(a.board); if (!b) throw new Error("no such board");
-      return { ...b, view: `http://moody.localhost/#board/${b.id}`, items: D.boardItems(b.id).map((i) => ({ ...slim(i, port), caption: i.caption })) };
+      const meta = D.listBoards().find((x) => x.id === b.id), names = new Map(D.listBoards().map((x) => [x.id, x.name]));
+      return { id: b.id, name: b.name, description: b.description, path: [...meta.path, b.name].join(" / "), parent: b.parent_id || null,
+        sections: meta.children.map((id) => ({ id, name: names.get(id) })), view: `http://moody.localhost/#board/${b.id}`,
+        items: (a.deep ? D.deepItems(b.id, { unique: true }) : D.boardItems(b.id)).map((i) => ({ ...slim(i, port), caption: i.caption, ...(a.deep ? { section: names.get(i.section) } : {}) })) };
     }
-    case "create_board": return D.createBoard(a.name, a.description || "");
-    case "add_to_board": { const b = D.createBoard(a.board); return { board: b.name, added: D.addToBoard(b.id, a.ids, a.caption || "") }; }
+    case "create_board": return D.createBoard(a.name, a.description || "", a.parent || null);
+    case "move_board": return D.moveBoard(a.board, a.parent || null, a.position);
+    case "add_to_board": { const b = D.ensureBoard(a.board); return { board: b.name, added: D.addToBoard(b.id, a.ids, a.caption || "") }; }
     case "remove_from_board": { const b = D.findBoard(a.board); if (!b) throw new Error("no such board"); D.removeFromBoard(b.id, a.ids); return { ok: true }; }
     case "export_board": { const b = D.findBoard(a.board); if (!b) throw new Error("no such board"); return await exportBoard(b.id, { send: !!a.send, port }); }
     case "reindex": return reindex(() => {});
@@ -130,7 +136,7 @@ export async function handleMcp(req, res, ctx) {
     const ok = (result) => ({ jsonrpc: "2.0", id: m.id, result });
     if (m.method === "initialize") return ok({ protocolVersion: m.params?.protocolVersion || "2025-06-18", capabilities: { tools: {} },
       serverInfo: { name: "moodyboards", version: "0.1.0" },
-      instructions: "MoodyBoards is Denzell's library of everything he and his agents make. When you finish a video, image, song or poem for him, call add_item with its path or link and the thread link. Likes and dislikes are his alone. A link with /s/<id> is a selection of examples he picked: read it with get_selection." });
+      instructions: "MoodyBoards is Denzell's library of everything he and his agents make. When you finish a video, image, song or poem for him, call add_item with its path or link and the thread link. Likes and dislikes are his alone. A link with /s/<id> is a selection of examples he picked: read it with get_selection. Boards nest into projects and sections (e.g. \"Out of This Skin / Characters / Siren\"): file new work into the right section with a path, and check list_boards before making a new top-level board." });
     if (m.method === "ping") return ok({});
     if (m.method === "tools/list") return ok({ tools: TOOLS });
     if (m.method === "tools/call") {

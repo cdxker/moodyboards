@@ -63,6 +63,16 @@ CREATE TABLE IF NOT EXISTS selections (
 PRAGMA foreign_keys = ON;
 `);
 
+// Boards nest: a project board holds section boards, which can hold more. parent_id NULL = top level.
+const boardCols = db.prepare("PRAGMA table_info(boards)").all().map((c) => c.name);
+if (!boardCols.includes("parent_id")) db.exec("ALTER TABLE boards ADD COLUMN parent_id TEXT");
+if (!boardCols.includes("position")) db.exec("ALTER TABLE boards ADD COLUMN position REAL NOT NULL DEFAULT 0");
+// Old names a board answered to before a rename, so scripts and agents that file by name keep landing on it.
+if (!boardCols.includes("aliases")) db.exec("ALTER TABLE boards ADD COLUMN aliases TEXT NOT NULL DEFAULT '[]'");
+
+// A mistake in the request (400), not a server fault.
+const bad = (msg) => Object.assign(new Error(msg), { status: 400 });
+
 export const hid = (s) => createHash("sha1").update(s).digest("hex").slice(0, 16);
 
 const USER_FIELDS = ["rating", "flag", "color", "tags", "note", "seen"];
@@ -159,14 +169,70 @@ export function facets() {
 }
 
 // Boards (Midjourney-style moodboards, Lightroom-style collections).
+// Every board, parents before children, siblings by position. count = items saved directly on the board;
+// total = distinct items on it and every board inside it; path = the names of the boards above it.
 export function listBoards() {
-  return db.prepare(`SELECT b.*, (SELECT count(*) FROM board_items WHERE board_id = b.id) AS count,
+  const rows = db.prepare(`SELECT b.*, (SELECT count(*) FROM board_items WHERE board_id = b.id) AS count,
     COALESCE(b.cover, (SELECT item_id FROM board_items WHERE board_id = b.id ORDER BY position LIMIT 1)) AS cover_id
-    FROM boards b ORDER BY b.updated_at DESC`).all();
+    FROM boards b ORDER BY b.position, b.created_at`).all();
+  const byId = new Map(rows.map((b) => [b.id, b]));
+  for (const b of rows) if (b.parent_id && !byId.has(b.parent_id)) b.parent_id = null; // orphan → top level
+  const out = [];
+  const walk = (parent, depth, path) => {
+    for (const b of rows.filter((x) => (x.parent_id || null) === parent)) {
+      b.depth = depth; b.path = path;
+      b.children = rows.filter((x) => x.parent_id === b.id).map((x) => x.id);
+      out.push(b); walk(b.id, depth + 1, [...path, b.name]);
+    }
+  };
+  walk(null, 0, []);
+  const totals = db.prepare(`WITH RECURSIVE t(root, id) AS (SELECT id, id FROM boards UNION ALL SELECT t.root, b.id FROM boards b JOIN t ON b.parent_id = t.id)
+    SELECT t.root, count(DISTINCT bi.item_id) n FROM t JOIN board_items bi ON bi.board_id = t.id GROUP BY t.root`).all();
+  const tot = new Map(totals.map((x) => [x.root, x.n]));
+  for (const b of out) { b.total = tot.get(b.id) || 0; if (!b.cover_id) b.cover_id = descendantCover(b.id); }
+  return out;
 }
+function descendantCover(id) {
+  return db.prepare(`WITH RECURSIVE t(id) AS (SELECT id FROM boards WHERE parent_id = ? UNION ALL SELECT b.id FROM boards b JOIN t ON b.parent_id = t.id)
+    SELECT bi.item_id FROM board_items bi JOIN t ON t.id = bi.board_id ORDER BY bi.position LIMIT 1`).get(id)?.item_id || null;
+}
+// The board and every board inside it, in tree order.
+export function subtree(id) {
+  const all = listBoards(), out = [];
+  const walk = (bid) => { const b = all.find((x) => x.id === bid); if (!b) return; out.push(b); b.children.forEach(walk); };
+  walk(id);
+  return out;
+}
+// A path is board names joined by " / " (spaces around the slash), e.g. "Out of This Skin / Characters / Siren".
+// A bare "/" stays part of a name ("AC/DC refs").
+const PATH_SEP = /\s+\/\s+/;
+const ALIAS = "EXISTS (SELECT 1 FROM json_each(boards.aliases) WHERE lower(value) = lower(?))";
+// One step down: a board under parent (null = top level) called name, or that used to be called name.
+const childNamed = (parent, name) => db.prepare(`SELECT * FROM boards WHERE parent_id IS ? AND (lower(name) = lower(?) OR ${ALIAS}) ORDER BY lower(name) = lower(?) DESC`).get(parent, name, name, name);
+// ref = an id, a name, an old name (alias), or a path. A plain name prefers a top-level board, then an old name,
+// then a section, but only if exactly one section anywhere has that name ("Theme" in two projects is ambiguous).
 export function findBoard(ref) {
   if (!ref) return null;
-  return db.prepare("SELECT * FROM boards WHERE id = ? OR lower(name) = lower(?)").get(ref, ref) || null;
+  ref = String(ref).trim();
+  const hit = db.prepare("SELECT * FROM boards WHERE id = ?").get(ref) || childNamed(null, ref)
+    || db.prepare(`SELECT * FROM boards WHERE ${ALIAS}`).get(ref);
+  if (hit) return hit;
+  if (PATH_SEP.test(ref)) {
+    const [first, ...rest] = ref.split(PATH_SEP).filter(Boolean);
+    let cur = findBoard(first);
+    for (const name of rest) { if (!cur) return null; cur = childNamed(cur.id, name); }
+    return cur || null;
+  }
+  const nested = db.prepare("SELECT * FROM boards WHERE lower(name) = lower(?)").all(ref);
+  return nested.length === 1 ? nested[0] : null;
+}
+// Find a board by id, name or path, creating any missing boards along a "Project / Section / Board" path.
+export function ensureBoard(ref, description = "") {
+  const found = findBoard(ref); if (found) return found;
+  const names = String(ref).split(PATH_SEP).map((x) => x.trim()).filter(Boolean);
+  let cur = null;
+  names.forEach((name, i) => { cur = createBoard(name, i === names.length - 1 ? description : "", cur?.id ?? null); });
+  return cur;
 }
 // Selections: a short link to a handful of items, for showing an agent examples. Not a board.
 export function createSelection(ids) {
@@ -182,20 +248,50 @@ export function getSelection(id) {
   return { id: r.id, created_at: r.created_at, items: JSON.parse(r.ids).map(getItem).filter(Boolean) };
 }
 
-export function createBoard(name, description = "") {
-  const existing = findBoard(name);
+// With a parent, the name only has to be unique inside that parent ("Drummer" can live in two projects).
+export function createBoard(name, description = "", parent = null) {
+  name = String(name || "").trim(); if (!name) throw bad("name required");
+  const p = parent ? findBoard(parent) : null;
+  if (parent && !p) throw bad("no such parent board");
+  if (!p && PATH_SEP.test(name)) return ensureBoard(name, description); // "Project / Section" given as a name
+  // Only boards at the same level count as taken: a new top-level "Storyboard" is not Out of This Skin's section.
+  const existing = childNamed(p?.id ?? null, name) || (!p && db.prepare(`SELECT * FROM boards WHERE ${ALIAS}`).get(name));
   if (existing) return existing;
-  const id = hid("board:" + name + ":" + Date.now()), now = Date.now();
-  db.prepare("INSERT INTO boards (id, name, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?)").run(id, name, description, now, now);
+  const id = hid("board:" + name + ":" + Date.now() + Math.random()), now = Date.now();
+  const pos = db.prepare("SELECT coalesce(max(position), 0) + 1 m FROM boards WHERE parent_id IS ?").get(p?.id ?? null).m;
+  db.prepare("INSERT INTO boards (id, name, description, parent_id, position, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)").run(id, name, description, p?.id ?? null, pos, now, now);
   return findBoard(id);
+}
+// Put a board inside another (or at the top level with parent null). position = index among the new siblings.
+export function moveBoard(id, parent, position) {
+  const b = findBoard(id); if (!b) throw bad("no such board");
+  const p = parent ? findBoard(parent) : null;
+  if (parent && !p) throw bad("no such parent board");
+  if (p && subtree(b.id).some((x) => x.id === p.id)) throw bad("a board cannot go inside itself");
+  const sibs = db.prepare("SELECT id FROM boards WHERE parent_id IS ? AND id != ? ORDER BY position, created_at").all(p?.id ?? null, b.id).map((x) => x.id);
+  const at = position == null ? sibs.length : Math.max(0, Math.min(sibs.length, Number(position)));
+  sibs.splice(at, 0, b.id);
+  const up = db.prepare("UPDATE boards SET position = ? WHERE id = ?");
+  sibs.forEach((sid, i) => up.run(i + 1, sid));
+  db.prepare("UPDATE boards SET parent_id = ?, updated_at = ? WHERE id = ?").run(p?.id ?? null, Date.now(), b.id);
+  return findBoard(b.id);
 }
 export function updateBoard(id, patch) {
   const b = findBoard(id); if (!b) return null;
+  if (patch.name && patch.name !== b.name) {
+    const al = new Set(JSON.parse(b.aliases || "[]")); al.add(b.name); al.delete(patch.name);
+    db.prepare("UPDATE boards SET aliases = ? WHERE id = ?").run(JSON.stringify([...al]), b.id);
+  }
   db.prepare("UPDATE boards SET name = ?, description = ?, cover = ?, updated_at = ? WHERE id = ?")
     .run(patch.name ?? b.name, patch.description ?? b.description, patch.cover !== undefined ? patch.cover : b.cover, Date.now(), b.id);
   return findBoard(b.id);
 }
+// Deleting a board keeps the boards inside it: they move up to its parent.
 export function deleteBoard(id) {
+  const b = findBoard(id); if (!b) return;
+  // its sections take its place among its siblings, in their own order
+  const at = db.prepare("SELECT id FROM boards WHERE parent_id IS ? ORDER BY position, created_at").all(b.parent_id ?? null).findIndex((x) => x.id === b.id);
+  db.prepare("SELECT id FROM boards WHERE parent_id = ? ORDER BY position, created_at").all(b.id).forEach((c, i) => moveBoard(c.id, b.parent_id ?? null, at + 1 + i));
   db.prepare("DELETE FROM board_items WHERE board_id = ?").run(id);
   db.prepare("DELETE FROM boards WHERE id = ?").run(id);
 }
@@ -221,5 +317,21 @@ export function setCaption(boardId, itemId, caption) {
 }
 export function boardItems(boardId) {
   return db.prepare(`SELECT i.*, bi.caption, bi.position FROM board_items bi JOIN items i ON i.id = bi.item_id
-    WHERE bi.board_id = ? ORDER BY bi.position`).all(boardId).map((r) => ({ ...r, meta: r.meta ? JSON.parse(r.meta) : null, tags: r.tags ? r.tags.split(",") : [] }));
+    WHERE bi.board_id = ? ORDER BY bi.position`).all(boardId).map((r) => ({ ...r, section: boardId, meta: r.meta ? JSON.parse(r.meta) : null, tags: r.tags ? r.tags.split(",") : [] }));
+}
+// Items on the board and on every board inside it, in tree order. section = the board it was found on.
+// An item saved in two sections appears once per section (a project reads like its sections); every copy lists
+// all the boards in this subtree that hold it (in_boards). With unique=true, each item appears once.
+export function deepItems(boardId, { unique = false } = {}) {
+  const out = [], where = new Map();
+  for (const b of subtree(boardId)) for (const it of boardItems(b.id)) {
+    if (!where.has(it.id)) where.set(it.id, []);
+    if (unique && where.get(it.id).length) { where.get(it.id).push(b.id); continue; }
+    where.get(it.id).push(b.id); out.push(it);
+  }
+  for (const it of out) it.in_boards = where.get(it.id);
+  return out;
+}
+export function removeFromSubtree(boardId, itemIds) {
+  for (const b of subtree(boardId)) removeFromBoard(b.id, itemIds);
 }

@@ -81,15 +81,21 @@ async function api(req, res, url) {
   }
   if (a === "reindex" && req.method === "POST") return json(res, 200, reindex(() => {}));
   if (a === "boards" && !b && req.method === "GET") return json(res, 200, D.listBoards());
-  if (a === "boards" && !b && req.method === "POST") return json(res, 201, D.createBoard(body.name, body.description));
+  if (a === "boards" && !b && req.method === "POST") return json(res, 201, D.createBoard(body.name, body.description, body.parent || null));
   if (a === "boards" && b) {
     const board = D.findBoard(decodeURIComponent(b));
     if (!board) return json(res, 404, { error: "no such board" });
-    if (!c && req.method === "GET") return json(res, 200, { ...board, items: D.boardItems(board.id) });
-    if (!c && req.method === "PATCH") return json(res, 200, D.updateBoard(board.id, body));
+    if (!c && req.method === "GET") { // ?deep=1: also the items on every board inside it
+      const meta = D.listBoards().find((x) => x.id === board.id);
+      return json(res, 200, { ...meta, items: q.deep ? D.deepItems(board.id) : D.boardItems(board.id) });
+    }
+    if (!c && req.method === "PATCH") {
+      if ("parent" in body || "position" in body) D.moveBoard(board.id, "parent" in body ? body.parent : board.parent_id, body.position);
+      return json(res, 200, D.updateBoard(board.id, body));
+    }
     if (!c && req.method === "DELETE") { D.deleteBoard(board.id); return json(res, 200, { ok: true }); }
     if (c === "items" && req.method === "POST") return json(res, 200, { added: D.addToBoard(board.id, body.ids || [], body.caption || "") });
-    if (c === "items" && req.method === "DELETE") { D.removeFromBoard(board.id, body.ids || []); return json(res, 200, { ok: true }); }
+    if (c === "items" && req.method === "DELETE") { (body.deep ? D.removeFromSubtree : D.removeFromBoard)(board.id, body.ids || []); return json(res, 200, { ok: true }); }
     if (c === "order" && req.method === "PUT") { D.reorderBoard(board.id, body.ids || []); return json(res, 200, { ok: true }); }
     if (c === "caption" && req.method === "PUT") { D.setCaption(board.id, body.id, body.caption || ""); return json(res, 200, { ok: true }); }
     if (c === "export" && req.method === "POST") return json(res, 200, await exportBoard(board.id, { send: !!body.send, port: PORT }));
@@ -139,7 +145,7 @@ const server = http.createServer(async (req, res) => {
     sendFile(req, res, p, "no-cache");
   } catch (e) {
     console.error(e);
-    if (!res.headersSent) json(res, 500, { error: String(e.message || e) });
+    if (!res.headersSent) json(res, e.status || 500, { error: String(e.message || e) });
   }
 });
 

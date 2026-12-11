@@ -15,7 +15,7 @@ const KIND = { song: "Clip", video: "Video", image: "Image", poem: "Poem", audio
 export function renderPrint(ref) {
   const b = D.findBoard(ref);
   if (!b) return "<h1>No such board</h1>";
-  const items = D.boardItems(b.id);
+  const items = D.deepItems(b.id, { unique: true }); // a project prints everything in its sections
   const cards = items.map((it) => {
     const head = `<div class="k">${KIND[it.kind] || it.kind}${it.project ? " · " + esc(it.project) : ""} · ${day(it.created_at)}${it.flag === 1 ? " · Pick" : ""}${it.rating ? " · " + "★".repeat(it.rating) : ""}</div>
       <h2>${esc(it.title)}</h2>${it.caption ? `<p class="cap">${esc(it.caption)}</p>` : ""}${it.note ? `<p class="note">${esc(it.note)}</p>` : ""}`;
@@ -53,10 +53,11 @@ const RMAPI = [join(homedir(), "go/bin/rmapi"), "/usr/bin/rmapi", join(homedir()
 
 export async function exportBoard(boardId, { send = false, port }) {
   const b = D.findBoard(boardId);
-  const items = D.boardItems(b.id);
+  const items = D.deepItems(b.id, { unique: true }); // a project prints everything in its sections
   // Warm thumbnails so Chrome doesn't print before ffmpeg finishes.
   await Promise.all(items.filter((i) => i.kind !== "poem" && i.kind !== "email").map((i) => fetch(`http://127.0.0.1:${port}/thumb/${i.id}`).then((r) => r.arrayBuffer()).catch(() => {})));
-  const file = b.name.replace(/[^\w .-]+/g, "").trim() + ".pdf";
+  const meta = D.listBoards().find((x) => x.id === b.id);
+  const file = [...(meta?.path || []), b.name].join(" - ").replace(/[^\w .-]+/g, "").trim() + ".pdf"; // sections named Theme in two projects get two files
   const out = join(D.EXPORT_DIR, file);
   let err;
   for (const bin of CHROME) {

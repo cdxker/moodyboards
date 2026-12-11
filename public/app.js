@@ -1,6 +1,6 @@
 // MoodyBoards page: one gallery (Organize = the whole library, and every board), the Moodboards
 // list, and a detail view. Every gallery has the same tiles, toolbar (filter, sort) and selection bar.
-import { ICON } from "/icons.js?v=12";
+import { ICON } from "/icons.js?v=14";
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s = "") => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -20,8 +20,13 @@ const S = {
   route: "organize", f: { kind: null, project: null, tag: null, query: "" },
   items: [], total: 0, offset: 0, sel: new Set(), anchor: null, focus: null,
   sort: store.get("sort", "new"), bsort: store.get("bsort", "board"), likedOnly: store.get("likedOnly", false), shuffleSeed: 1,
-  boards: [], target: store.get("target", null), facets: null, board: null, detail: null,
+  boards: [], target: store.get("target", null), facets: null, board: null, detail: null, open: new Set(store.get("openBoards", [])),
 };
+// A tile's key: on a project an image saved in two sections shows twice, once per section, so selection, focus
+// and the detail view track "section:id"; everywhere else the key is just the item id.
+const keyOf = (it) => it.key || it.id;
+const idOf = (key) => String(key).split(":").pop();
+const selIds = () => [...new Set([...S.sel].map(idOf))];
 const toast = (msg) => { const t = $("#toast"); t.textContent = msg; t.classList.add("on"); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("on"), 1900); };
 const ago = (ms) => {
   const d = (Date.now() - ms) / 1000;
@@ -63,6 +68,9 @@ function miniHTML(it, chars = 120) {
 }
 // Save bar (board name + Save) is used in the detail panel.
 const boardName = (id) => S.boards.find((b) => b.id === id)?.name;
+const boardById = (id) => S.boards.find((b) => b.id === id);
+const boardPath = (id) => { const b = boardById(id); return b ? [...b.path, b.name].join(" / ") : ""; };
+const hasSections = () => S.route === "board" && boardData?.children?.length > 0;
 function saveBar(it) {
   const tb = S.target && boardName(S.target) ? S.target : null;
   const saved = tb && (it.board_ids || []).includes(tb);
@@ -71,14 +79,15 @@ function saveBar(it) {
 }
 // The one tile, used by every gallery: a select circle, a heart, and the title (a caption field on boards).
 function tileHTML(it) {
-  const onBoard = S.route === "board", on = S.sel.has(it.id);
+  const onBoard = S.route === "board", key = keyOf(it), on = S.sel.has(key);
+  const capBoard = onBoard ? it.section || S.board : null;
   const inner = it.kind === "video" ? `<video src="/file/${it.id}" poster="/thumb/${it.id}" muted loop playsinline preload="none"></video>` : media(it);
-  const drag = onBoard && S.bsort === "board";
+  const drag = onBoard && S.bsort === "board" && !hasSections();
   const kind = it.kind !== "image" ? `<em>${kindName(it.kind)}</em>` : "";
-  return `<div class="tile ${on ? "picked" : ""} ${S.focus === it.id ? "sel" : ""}" ${drag ? `draggable="true"` : ""} data-id="${it.id}">${inner}
-    <button class="mbtn check start ${on ? "on" : ""}" data-tsel="${it.id}" title="Select (X)" aria-pressed="${on}">${on ? ICON.check : ""}</button>
+  return `<div class="tile ${on ? "picked" : ""} ${S.focus === key ? "sel" : ""}" ${drag ? `draggable="true"` : ""} data-id="${it.id}" data-key="${key}">${inner}
+    <button class="mbtn check start ${on ? "on" : ""}" data-tsel="${key}" title="Select (X)" aria-pressed="${on}">${on ? ICON.check : ""}</button>
     <button class="mbtn like end ${it.flag === 1 ? "on" : ""}" data-qlike="${it.id}" title="Like (L)" aria-pressed="${it.flag === 1}">${ICON.heart}</button>
-    <div class="cap">${onBoard ? `<input data-cap="${it.id}" value="${esc(it.caption || "")}" placeholder="${esc(it.title || "Untitled")}">` : `<span>${esc(it.title || "Untitled")}</span>`}${kind}</div></div>`;
+    <div class="cap">${onBoard ? `<input data-cap="${it.id}" data-capb="${capBoard}" value="${esc(it.caption || "")}" placeholder="${esc(it.title || "Untitled")}">` : `<span>${esc(it.title || "Untitled")}</span>`}${kind}</div></div>`;
 }
 
 // ---------- the gallery ----------
@@ -97,23 +106,37 @@ function renderGalbar() {
     ${sort === "random" ? `<button class="btn" id="reshuffle">${ICON.shuffle}<span>Shuffle again</span></button>` : ""}`;
 }
 function renderSel() {
-  const n = S.sel.size, bar = $("#selBar");
+  const n = selIds().length, bar = $("#selBar");
   $("#gallery").classList.toggle("selecting", n > 0);
   bar.classList.toggle("hidden", !n);
-  if (n) bar.innerHTML = `<b>${n} selected</b><button class="btn sm" data-bact="like">${ICON.heart}Like</button><button class="btn sm" data-bact="save">${ICON.board}Save to board</button><button class="btn sm" data-bact="link" title="Copy one link to these items for an agent">${ICON.ext}Copy link</button>${S.route === "board" ? `<button class="btn sm danger" data-bact="remove">Remove from board</button>` : ""}<button class="btn sm ghost" data-bact="all">Select all</button><button class="btn sm on" data-bact="clear">Done</button>`;
+  if (n) bar.innerHTML = `<b>${n} selected</b><button class="btn sm" data-bact="like">${ICON.heart}Like</button><button class="btn sm" data-bact="save">${ICON.board}Save to board</button><button class="btn sm" data-bact="link" title="Copy one link to these items for an agent">${ICON.ext}Copy link</button>${S.route === "board" ? `<button class="btn sm" data-bact="move" title="Take these off this board and put them on another, or into a section">${ICON.board}Move to…</button><button class="btn sm danger" data-bact="remove">Remove from board</button>` : ""}<button class="btn sm ghost" data-bact="all">Select all</button><button class="btn sm on" data-bact="clear">Done</button>`;
 }
 function emptyText() {
   if (S.f.query || S.f.kind || S.f.project || S.f.tag || S.likedOnly) return "Nothing matches. Turn off Liked or clear a filter chip in the search bar.";
-  if (S.route === "board") return "Nothing saved here yet. In Organize, tap the circle on anything, then Save to board. Agents can fill it too.";
+  if (S.route === "board") return boardData?.children?.length ? "Nothing in these sections yet. In Organize, tap the circle on anything, then Save to board and pick a section." : "Nothing saved here yet. In Organize, tap the circle on anything, then Save to board. Agents can fill it too.";
   return "Nothing here yet.";
 }
 function paintGallery() {
   renderGalbar();
-  for (const id of [...S.sel]) if (!S.items.some((i) => i.id === id)) S.sel.delete(id);
-  $("#gallery").innerHTML = S.items.map(tileHTML).join("");
+  const keys = new Set(S.items.map(keyOf)); for (const k of [...S.sel]) if (!keys.has(k)) S.sel.delete(k);
+  $("#gallery").innerHTML = hasSections() && S.bsort === "board" ? groupedHTML() : S.items.map(tileHTML).join("");
   $("#galEmpty").textContent = emptyText();
   $("#galEmpty").classList.toggle("hidden", S.items.length > 0);
   renderSel();
+}
+// A board with sections, in board order: a header before each section's items, so a project reads top to bottom.
+function groupedHTML() {
+  const counts = new Map(); for (const it of S.items) counts.set(it.section, (counts.get(it.section) || 0) + 1);
+  let last = null, html = "";
+  for (const it of S.items) {
+    if (it.section !== last) {
+      last = it.section;
+      const b = boardById(it.section), rel = b ? b.path.slice(boardData.path.length + 1).concat(it.section === S.board ? [] : [b.name]) : [];
+      html += `<div class="ghead"><a href="#board/${it.section}">${rel.length ? rel.map((n, i) => i < rel.length - 1 ? `<span class="up">${esc(n)}</span>` : `<b>${esc(n)}</b>`).join(`<span class="sep">/</span>`) : `<b>On ${esc(boardData.name)}</b>`}</a><span class="n">${counts.get(it.section)}</span></div>`;
+    }
+    html += tileHTML(it);
+  }
+  return html;
 }
 async function renderOrganize(append = false) {
   $("#bhead").classList.add("hidden");
@@ -151,15 +174,24 @@ async function renderSelection(id) {
   $("#more").innerHTML = "";
 }
 async function renderBoard(id) {
-  boardData = await api("/boards/" + id); S.board = boardData.id;
+  boardData = await api("/boards/" + id + "?deep=1"); S.board = boardData.id;
   $("#bhead").classList.remove("hidden");
   $("#boardName").value = boardData.name; $("#boardDesc").value = boardData.description;
+  await loadBoards(); // fresh tree: an agent may have added or moved sections since the last paint
+  const anc = []; for (let b = boardById(boardData.parent_id); b; b = boardById(b.parent_id)) anc.unshift(b);
+  $("#bcrumb").innerHTML = anc.length ? anc.map((b) => `<a href="#board/${b.id}">${esc(b.name)}</a>`).join(`<span class="sep">/</span>`) + `<span class="sep">/</span>` : "";
+  $("#bcrumb").classList.toggle("hidden", !anc.length);
+  const kids = boardData.children.map(boardById).filter(Boolean);
+  $("#bsections").innerHTML = (kids.length ? `<span class="lbl">Sections</span>` : "") + kids.map((b) => `<a class="chip sect" href="#board/${b.id}">${esc(b.name)}<span class="count">${b.total}</span></a>`).join("")
+    + `<button class="btn sm ghost" id="addSection">${ICON.plus}<span>${kids.length ? "Section" : "Add a section"}</span></button>`;
   $("#boardStatus").textContent = "";
-  for (const it of boardData.items) it.board_ids = it.board_ids || [boardData.id];
-  S.items = boardView(boardData.items); S.total = S.items.length;
+  for (const it of boardData.items) { it.board_ids = it.in_boards || [it.section]; it.key = it.section + ":" + it.id; }
+  // Board order on a project keeps each section whole (an image saved in two sections shows in both); other sorts show it once.
+  S.items = boardView(boardData.items);
+  if (!(hasSections() && S.bsort === "board")) { const seen = new Set(); S.items = S.items.filter((x) => !seen.has(x.id) && seen.add(x.id)); }
+  S.total = new Set(S.items.map((x) => x.id)).size;
   paintGallery();
   $("#more").innerHTML = "";
-  loadBoards();
 }
 
 function collage(items) {
@@ -168,15 +200,18 @@ function collage(items) {
 }
 async function renderBoards() {
   await loadBoards();
-  const full = await Promise.all(S.boards.map((b) => api("/boards/" + b.id)));
+  const top = S.boards.filter((b) => !b.parent_id);
+  const full = await Promise.all(top.map((b) => api("/boards/" + b.id + "?deep=1")));
   $("#boardGrid").innerHTML = full.map((b) => `<div class="bcard" data-board="${b.id}">${collage(b.items)}
-    <div class="bm"><b>${esc(b.name)}</b><span>${b.items.length} saved · ${ago(b.updated_at)}</span></div>${b.description ? `<div class="desc">${esc(b.description)}</div>` : ""}</div>`).join("");
+    <div class="bm"><b>${esc(b.name)}</b><span>${b.total} saved${b.children.length ? ` · ${b.children.length} ${b.children.length === 1 ? "section" : "sections"}` : ""} · ${ago(b.updated_at)}</span></div>
+    ${b.children.length ? `<div class="bsecs">${b.children.map((id) => `<a class="chip" href="#board/${id}">${esc(boardName(id))}</a>`).join("")}</div>` : b.description ? `<div class="desc">${esc(b.description)}</div>` : ""}</div>`).join("");
 }
 
 // ---------- detail ----------
-async function openDetail(id) {
+async function openDetail(id, key) {
   if (!id) return;
-  S.detail = id; S.focus = id;
+  key = key || (S.detailKey && idOf(S.detailKey) === id ? S.detailKey : keyOf(S.items.find((x) => x.id === id) || { id }));
+  S.detail = id; S.detailKey = key; S.focus = key;
   const it = await api("/items/" + id);
   if (S.detail !== id) return;
   detailBoards = it.boards.map((b) => b.id);
@@ -217,31 +252,31 @@ async function openDetail(id) {
       ${it.path ? `<div class="path">${esc(it.path)}</div>` : ""}
     </div>`;
   // filmstrip of neighbours
-  const idx = S.items.findIndex((x) => x.id === id);
+  const idx = S.items.findIndex((x) => keyOf(x) === key);
   const lo = Math.max(0, idx - 12), near = S.items.slice(lo, idx + 13);
-  $("#dfilm").innerHTML = near.map((n) => `<button data-film="${n.id}" class="${n.id === id ? "on" : ""}">${miniHTML(n, 90)}</button>`).join("");
+  $("#dfilm").innerHTML = near.map((n) => `<button data-film="${keyOf(n)}" class="${keyOf(n) === key ? "on" : ""}">${miniHTML(n, 90)}</button>`).join("");
   $("#dfilm .on")?.scrollIntoView({ block: "center" });
   if (location.hash !== "#item/" + id) history.replaceState(null, "", location.hash.startsWith("#item/") ? "#item/" + id : location.hash);
 }
 function closeDetail() { if (!S.detail) return; S.detail = null; $("#detail").classList.add("hidden"); $("#dstage").innerHTML = ""; if (location.hash.startsWith("#item/")) history.replaceState(null, "", S.route === "selection" ? location.pathname : "#" + S.route + (S.route === "board" ? "/" + S.board : "")); refreshMarks(); }
-function stepDetail(d) { const i = S.items.findIndex((x) => x.id === S.detail); const n = S.items[i + d]; if (n) openDetail(n.id); }
+function stepDetail(d) { const i = S.items.findIndex((x) => keyOf(x) === S.detailKey); const n = S.items[i + d]; if (n) openDetail(n.id, keyOf(n)); }
 
 // ---------- edits ----------
-const targetIds = () => S.detail ? [S.detail] : S.sel.size ? [...S.sel] : S.focus ? [S.focus] : [];
+const targetIds = () => S.detail ? [S.detail] : S.sel.size ? selIds() : S.focus ? [idOf(S.focus)] : [];
 async function patch(ids, body) {
   if (!ids.length) return;
   await Promise.all(ids.map((id) => api("/items/" + id, { method: "PATCH", body })));
-  for (const id of ids) { const it = S.items.find((x) => x.id === id); if (it) Object.assign(it, body); }
-  if (S.detail) openDetail(S.detail);
+  for (const it of S.items) if (ids.includes(it.id)) Object.assign(it, body); // every copy on a project
+  if (S.detail) openDetail(S.detail, S.detailKey);
   if ("flag" in body && (body.flag === -1 || (S.likedOnly && body.flag === 0)) && !S.detail) { // gone from this view
-    S.items = S.items.filter((x) => !ids.includes(x.id)); ids.forEach((id) => S.sel.delete(id)); S.total = Math.max(0, S.total - ids.length); paintGallery();
+    S.items = S.items.filter((x) => !ids.includes(x.id)); for (const k of [...S.sel]) if (ids.includes(idOf(k))) S.sel.delete(k); S.total = Math.max(0, S.total - ids.length); paintGallery();
   } else refreshMarks();
   if ("flag" in body) loadFacets();
   const what = "flag" in body ? ({ 1: "Liked", "-1": "Disliked, hidden from your library", 0: "Cleared" })[body.flag] : null;
   if (what) toast(ids.length > 1 ? `${what} · ${ids.length} items` : what);
 }
 function refreshMarks() {
-  for (const el of $$("#gallery .tile")) { const it = S.items.find((x) => x.id === el.dataset.id); if (it) { const n = document.createElement("div"); n.innerHTML = tileHTML(it); el.replaceWith(n.firstElementChild); } }
+  for (const el of $$("#gallery .tile")) { const it = S.items.find((x) => keyOf(x) === el.dataset.key); if (it) { const n = document.createElement("div"); n.innerHTML = tileHTML(it); el.replaceWith(n.firstElementChild); } }
   $("#gallery").classList.toggle("selecting", S.sel.size > 0);
 }
 // Save, like Pinterest: the Save button uses the last board you saved to; the board name opens the picker.
@@ -254,9 +289,9 @@ async function saveTo(boardId, ids, { toggle = false } = {}) {
     remove = ids.every((id) => have.has(id));
   }
   await api(`/boards/${boardId}/items`, { method: remove ? "DELETE" : "POST", body: { ids } });
-  for (const id of ids) { const it = S.items.find((x) => x.id === id); if (it) { const set = new Set(it.board_ids || []); remove ? set.delete(boardId) : set.add(boardId); it.board_ids = [...set]; } }
+  for (const it of S.items) if (ids.includes(it.id)) { const set = new Set(it.board_ids || []); remove ? set.delete(boardId) : set.add(boardId); it.board_ids = [...set]; }
   setTarget(boardId);
-  await loadBoards(); refreshMarks(); if (S.detail) openDetail(S.detail);
+  await loadBoards(); refreshMarks(); if (S.detail) openDetail(S.detail, S.detailKey);
   toast(`${remove ? "Removed from" : "Saved to"} ${boardName(boardId) || "board"}${ids.length > 1 ? ` · ${ids.length} items` : ""}`);
 }
 async function quickSave(ids) {
@@ -264,12 +299,13 @@ async function quickSave(ids) {
   openPicker(null, ids);
 }
 // Board picker popover
-let pickerIds = [];
-function openPicker(anchor, ids) {
-  pickerIds = ids;
+let pickerIds = [], pickerMode = "save";
+const PICK_TITLE = { save: "Save to board", move: "Move to board", nest: "Put this board inside" };
+function openPicker(anchor, ids, mode = "save") {
+  pickerIds = ids; pickerMode = mode;
   const pk = $("#picker");
-  pk.innerHTML = `<div class="pkh">Save to board</div><input class="field sm" id="pkSearch" placeholder="Search boards" autocomplete="off"><div class="pklist" id="pkList"></div>
-    <button class="pkrow pknew" data-pknew><span class="pkcov">${ICON.plus}</span><span class="pkname">Create board</span></button>`;
+  pk.innerHTML = `<div class="pkh">${PICK_TITLE[mode]}</div><input class="field sm" id="pkSearch" placeholder="Search boards" autocomplete="off"><div class="pklist" id="pkList"></div>
+    ${mode === "nest" ? `<button class="pkrow pknew" data-pktop><span class="pkcov">${ICON.grid}</span><span class="pkname">Top level, not inside anything</span></button>` : `<button class="pkrow pknew" data-pknew><span class="pkcov">${ICON.plus}</span><span class="pkname">Create board</span></button>`}`;
   renderPickerList("");
   pk.classList.remove("hidden");
   const r = anchor ? anchor.getBoundingClientRect() : { left: innerWidth / 2 - 150, bottom: innerHeight / 3, top: innerHeight / 3 };
@@ -281,9 +317,33 @@ function openPicker(anchor, ids) {
 }
 function renderPickerList(q) {
   const ids = new Set(pickerIds.length === 1 ? (S.detail === pickerIds[0] ? detailBoards : S.items.find((x) => x.id === pickerIds[0])?.board_ids || []) : []);
-  const list = S.boards.filter((b) => b.name.toLowerCase().includes(q.toLowerCase()));
-  $("#pkList").innerHTML = list.map((b) => `<button class="pkrow" data-pkboard="${b.id}"><span class="pkcov">${b.cover_id ? `<img src="/thumb/${b.cover_id}" alt="" onerror="this.remove()">` : ""}</span><span class="pkname">${esc(b.name)}</span>${ids.has(b.id) ? `<span class="pksaved">Saved</span>` : `<span class="btn sm primary">Save</span>`}</button>`).join("")
+  const ql = q.toLowerCase();
+  const skip = pickerMode === "nest" ? new Set(subtreeIds(pickerIds[0])) : new Set();
+  const list = S.boards.filter((b) => !skip.has(b.id) && (!ql || boardPath(b.id).toLowerCase().includes(ql)));
+  const verb = { save: "Save", move: "Move", nest: "Put here" }[pickerMode];
+  $("#pkList").innerHTML = list.map((b) => `<button class="pkrow" data-pkboard="${b.id}" style="padding-left:${q ? 4 : 4 + b.depth * 16}px"><span class="pkcov">${b.cover_id ? `<img src="/thumb/${b.cover_id}" alt="" onerror="this.remove()">` : ""}</span><span class="pkname">${q && b.path.length ? `<span class="pkpath">${esc(b.path.join(" / "))} / </span>` : ""}${esc(b.name)}</span>${pickerMode === "save" && ids.has(b.id) ? `<span class="pksaved">Saved</span>` : `<span class="btn sm primary">${verb}</span>`}</button>`).join("")
     || `<p class="muted" style="font-size:13px;padding:8px 10px">No board called that yet.</p>`;
+}
+const subtreeIds = (id) => { const out = []; const walk = (bid) => { out.push(bid); (boardById(bid)?.children || []).forEach(walk); }; walk(id); return out; };
+// Move items: take them off this board (and its sections), then save them to the chosen board.
+// Take the selected tiles off the section each one sits in (only that copy: the same image in another section stays).
+async function removeSelected() {
+  const bySec = new Map();
+  for (const k of S.sel) { const sec = k.includes(":") ? k.split(":")[0] : S.board; if (!bySec.has(sec)) bySec.set(sec, []); bySec.get(sec).push(idOf(k)); }
+  for (const [sec, ids] of bySec) await api(`/boards/${sec}/items`, { method: "DELETE", body: { ids } });
+  return [...bySec.keys()];
+}
+async function moveItems(target, ids) {
+  const from = await removeSelected();
+  await api(`/boards/${target}/items`, { method: "POST", body: { ids } });
+  S.sel.clear(); toast(`Moved ${ids.length} from ${from.length === 1 ? boardName(from[0]) : from.length + " sections"} to ${boardPath(target)}`);
+  return renderBoard(S.board);
+}
+async function nestBoard(id, parent) {
+  try { await api("/boards/" + id, { method: "PATCH", body: { parent } }); } catch (err) { return toast(err.message); }
+  if (parent) { S.open.add(parent); store.set("openBoards", [...S.open]); }
+  await loadBoards(); toast(parent ? `Moved into ${boardPath(parent)}` : "Moved to the top level");
+  if (S.route === "board") renderBoard(S.board); else if (S.route === "boards") renderBoards();
 }
 function closePicker() { $("#picker").classList.add("hidden"); pickerIds = []; }
 let detailBoards = [];
@@ -297,7 +357,14 @@ async function loadFacets() {
 async function loadBoards() {
   S.boards = await api("/boards");
   if (S.target && !S.boards.some((b) => b.id === S.target)) { S.target = null; store.set("target", null); }
-  $("#boardNav").innerHTML = S.boards.map((b) => `<a class="nav ${S.route === "board" && S.board === b.id ? "on" : ""}" href="#board/${b.id}"><span class="dot ${S.target === b.id ? "target" : ""}" title="${S.target === b.id ? "Last board you saved to (B saves here)" : ""}"></span><span class="bn">${esc(b.name)}</span><span class="n">${b.count}</span></a>`).join("")
+  // ancestors of the open board stay expanded
+  if (S.route === "board" && S.board !== S.openedFor) { // opening a board shows its sections in the tree, once (you can fold it again)
+    S.openedFor = S.board;
+    for (let b = boardById(S.board); b; b = boardById(b.parent_id)) if (b.children.length) S.open.add(b.id);
+    store.set("openBoards", [...S.open]);
+  }
+  const shown = S.boards.filter((b) => { for (let p = boardById(b.parent_id); p; p = boardById(p.parent_id)) if (!S.open.has(p.id)) return false; return true; });
+  $("#boardNav").innerHTML = shown.map((b) => `<a class="nav ${S.route === "board" && S.board === b.id ? "on" : ""}" href="#board/${b.id}" draggable="true" data-bnav="${b.id}" style="--depth:${b.depth}">${b.children.length ? `<button class="caret ${S.open.has(b.id) ? "open" : ""}" data-btoggle="${b.id}" aria-label="${S.open.has(b.id) ? "Collapse" : "Expand"}">${ICON.caret}</button>` : `<span class="dot ${S.target === b.id ? "target" : ""}" title="${S.target === b.id ? "Last board you saved to (B saves here)" : ""}"></span>`}<span class="bn" title="${esc(boardPath(b.id))}">${esc(b.name)}</span><span class="n">${b.total}</span></a>`).join("")
     || `<p class="muted" style="font-size:12.5px;padding:0 12px">None yet</p>`;
 }
 function renderFilters() {
@@ -344,8 +411,10 @@ async function route() {
 document.addEventListener("click", async (e) => {
   const t = e.target, c = (s) => t.closest(s);
   if (c("#picker")) {
-    if (c("[data-pkboard]")) { const ids = pickerIds; closePicker(); return saveTo(c("[data-pkboard]").dataset.pkboard, ids); }
-    if (c("[data-pknew]")) { const ids = pickerIds; const name = prompt("Name the new board", $("#pkSearch")?.value || ""); if (!name) return; closePicker(); const b = await api("/boards", { method: "POST", body: { name } }); await loadBoards(); return saveTo(b.id, ids); }
+    if (c("[data-pkboard]")) { const ids = pickerIds, mode = pickerMode, bid = c("[data-pkboard]").dataset.pkboard; closePicker();
+      if (mode === "move") return moveItems(bid, ids); if (mode === "nest") return nestBoard(ids[0], bid); return saveTo(bid, ids); }
+    if (c("[data-pktop]")) { const ids = pickerIds; closePicker(); return nestBoard(ids[0], null); }
+    if (c("[data-pknew]")) { const ids = pickerIds, mode = pickerMode; const name = prompt("Name the new board", $("#pkSearch")?.value || ""); if (!name) return; closePicker(); const b = await api("/boards", { method: "POST", body: { name } }); await loadBoards(); return mode === "move" ? moveItems(b.id, ids) : saveTo(b.id, ids); }
     return;
   }
   if (!$("#picker").classList.contains("hidden")) { closePicker(); if (!c("[data-bpick]")) return; }
@@ -353,22 +422,26 @@ document.addEventListener("click", async (e) => {
   if (c("[data-qsave]")) { e.stopPropagation(); return quickSave([c("[data-qsave]").dataset.qsave]); }
   if (c("[data-qlike]") || c("[data-qdislike]")) { e.stopPropagation(); const el = c("[data-qlike]") || c("[data-qdislike]"); const id = el.dataset.qlike || el.dataset.qdislike; const f = el.dataset.qlike ? 1 : -1; const it = S.items.find((x) => x.id === id); return patch([id], { flag: it?.flag === f ? 0 : f }); }
   if (c("[data-tsel]")) { e.stopPropagation(); return toggleSel(c("[data-tsel]").dataset.tsel, e.shiftKey); }
-  if (c("#gallery.selecting .tile") && !c("input,.cap input,[data-qlike]")) return toggleSel(c(".tile").dataset.id, e.shiftKey);
+  if (c("#gallery.selecting .tile") && !c("input,.cap input,[data-qlike]")) return toggleSel(c(".tile").dataset.key, e.shiftKey);
   if (c("[data-bact]")) {
-    const a = c("[data-bact]").dataset.bact, ids = [...S.sel];
+    const a = c("[data-bact]").dataset.bact, ids = selIds();
     if (a === "clear") { S.sel.clear(); refreshMarks(); return renderSel(); }
-    if (a === "all") { S.items.forEach((x) => S.sel.add(x.id)); refreshMarks(); return renderSel(); }
+    if (a === "all") { S.items.forEach((x) => S.sel.add(keyOf(x))); refreshMarks(); return renderSel(); }
     if (a === "like") return patch(ids, { flag: 1 });
     if (a === "save") return openPicker(c("[data-bact]"), ids);
     if (a === "link") return copySelection(ids);
-    if (a === "remove") { await api(`/boards/${S.board}/items`, { method: "DELETE", body: { ids } }); S.sel.clear(); toast(`Removed ${ids.length} from ${boardData.name}`); return renderBoard(S.board); }
+    if (a === "move") return openPicker(c("[data-bact]"), ids, "move");
+    if (a === "remove") { const from = await removeSelected(); S.sel.clear(); toast(`Removed ${ids.length} from ${from.length === 1 ? boardName(from[0]) : from.length + " sections"}`); return renderBoard(S.board); }
   }
+  if (c("[data-btoggle]")) { e.preventDefault(); e.stopPropagation(); const id = c("[data-btoggle]").dataset.btoggle; S.open.has(id) ? S.open.delete(id) : S.open.add(id); store.set("openBoards", [...S.open]); return loadBoards(); }
+  if (c("#addSection")) { const name = prompt(`Name the new section inside “${boardData.name}”`); if (!name) return; await api("/boards", { method: "POST", body: { name, parent: S.board } }); S.open.add(S.board); store.set("openBoards", [...S.open]); await loadBoards(); return renderBoard(S.board); }
+  if (c("#boardMove")) return openPicker(c("#boardMove"), [S.board], "nest");
   if (c("#copySelLink")) return copyText(location.origin + location.pathname).then(() => toast("Link copied"));
   if (c("#likedOnly")) { S.likedOnly = !S.likedOnly; store.set("likedOnly", S.likedOnly); $("#main").scrollTop = 0; return render(); }
   if (c("#filterBtn")) { $("#filters").classList.toggle("hidden"); renderFilters(); return renderGalbar(); }
   if (c("#reshuffle")) { S.shuffleSeed++; $("#main").scrollTop = 0; return render(); }
-  if (c(".tile") && !c("input,video[controls],audio")) { S.focus = c(".tile").dataset.id; return openDetail(S.focus); }
-  if (c("[data-film]")) return openDetail(c("[data-film]").dataset.film);
+  if (c(".tile") && !c("input,video[controls],audio")) { S.focus = c(".tile").dataset.key; return openDetail(c(".tile").dataset.id, S.focus); }
+  if (c("[data-film]")) { const k = c("[data-film]").dataset.film; return openDetail(idOf(k), k); }
   if (c("#dclose")) return closeDetail();
   if (c("[data-dflag]")) { const f = Number(c("[data-dflag]").dataset.dflag); const it = await api("/items/" + S.detail); return patch([S.detail], { flag: it.flag === f ? 0 : f }); }
   if (c("[data-untag]")) { const it = await api("/items/" + S.detail); await patch([S.detail], { tags: it.tags.filter((x) => x !== c("[data-untag]").dataset.untag) }); return loadFacets(); }
@@ -379,9 +452,10 @@ document.addEventListener("click", async (e) => {
   if (c("[data-ftag]")) { const g = c("[data-ftag]").dataset.ftag; return setFilter("tag", S.f.tag === g ? null : g); }
   if (c("[data-unf]")) { const k = c("[data-unf]").dataset.unf; return setFilter(k, null); }
   if (c("#loadMore")) return renderOrganize(true);
+  if (c(".bcard a")) return;
   if (c(".bcard")) { location.hash = "board/" + c(".bcard").dataset.board; return; }
   if (c("#newBoard")) { const name = prompt("Name the new board"); if (!name) return; const b = await api("/boards", { method: "POST", body: { name } }); setTarget(b.id); location.hash = "board/" + b.id; return; }
-  if (c("#boardDelete")) { if (!confirm(`Delete “${boardData.name}”? The work stays in your library.`)) return; await api("/boards/" + S.board, { method: "DELETE" }); location.hash = "boards"; return; }
+  if (c("#boardDelete")) { if (!confirm(`Delete “${boardData.name}”? The work stays in your library${boardData.children.length ? ", and its sections move up a level" : ""}.`)) return; await api("/boards/" + S.board, { method: "DELETE" }); location.hash = "boards"; return; }
   if (c("#boardPdf") || c("#boardSend")) {
     const send = !!c("#boardSend");
     $("#boardStatus").textContent = send ? "Making the PDF and sending it to the reMarkable…" : "Making the PDF…";
@@ -399,15 +473,15 @@ document.addEventListener("click", async (e) => {
   if (c("#keysBtn")) return $("#keys").classList.remove("hidden");
   if (c("#keysClose") || t.id === "keys") return $("#keys").classList.add("hidden");
 });
-function toggleSel(id, range) {
-  const ids = S.items.map((x) => x.id);
-  if (range && S.anchor && ids.includes(S.anchor)) { const [a, b] = [ids.indexOf(S.anchor), ids.indexOf(id)].sort((x, y) => x - y); ids.slice(a, b + 1).forEach((x) => S.sel.add(x)); }
-  else { S.sel.has(id) ? S.sel.delete(id) : S.sel.add(id); S.anchor = id; }
+function toggleSel(key, range) {
+  const keys = S.items.map(keyOf);
+  if (range && S.anchor && keys.includes(S.anchor)) { const [a, b] = [keys.indexOf(S.anchor), keys.indexOf(key)].sort((x, y) => x - y); keys.slice(a, b + 1).forEach((x) => S.sel.add(x)); }
+  else { S.sel.has(key) ? S.sel.delete(key) : S.sel.add(key); S.anchor = key; }
   refreshMarks(); renderSel();
 }
 document.addEventListener("change", (e) => {
   if (e.target.id === "sort") { if (S.route === "board" || S.route === "selection") { S.bsort = e.target.value; store.set("bsort", S.bsort); } else { S.sort = e.target.value; store.set("sort", S.sort); } $("#main").scrollTop = 0; render(); }
-  if (e.target.dataset.cap) api(`/boards/${S.board}/caption`, { method: "PUT", body: { id: e.target.dataset.cap, caption: e.target.value } });
+  if (e.target.dataset.cap) api(`/boards/${e.target.dataset.capb || S.board}/caption`, { method: "PUT", body: { id: e.target.dataset.cap, caption: e.target.value } });
 });
 document.addEventListener("focusout", (e) => { if (e.target.id === "noteIn" && S.detail) api("/items/" + S.detail, { method: "PATCH", body: { note: e.target.value } }); });
 $("#boardName").addEventListener("change", async (e) => { await api("/boards/" + S.board, { method: "PATCH", body: { name: e.target.value } }); loadBoards(); });
@@ -427,18 +501,26 @@ $("#gallery").addEventListener("dragover", (e) => { if (!dragId) return; e.preve
 $("#gallery").addEventListener("drop", async (e) => {
   if (!dragId) return; e.preventDefault(); const over = e.target.closest(".tile"); $$("#gallery .tile").forEach((x) => x.classList.remove("over", "dragging"));
   if (!over || over.dataset.id === dragId) { dragId = null; return; }
-  const all = boardData.items.map((i) => i.id), from = all.indexOf(dragId);
+  const all = boardData.items.filter((i) => i.section === S.board).map((i) => i.id), from = all.indexOf(dragId);
   const ids = all.filter((i) => i !== dragId), to = ids.indexOf(over.dataset.id);
   ids.splice(from < all.indexOf(over.dataset.id) ? to + 1 : to, 0, dragId); // land where the target was
   dragId = null; await api(`/boards/${S.board}/order`, { method: "PUT", body: { ids } }); renderBoard(S.board);
 });
 $("#gallery").addEventListener("dragend", () => { dragId = null; $$("#gallery .tile").forEach((x) => x.classList.remove("over", "dragging")); });
 
+let dragBoard = null;
+$("#side").addEventListener("dragstart", (e) => { const a = e.target.closest?.("[data-bnav]"); if (!a) return; dragBoard = a.dataset.bnav; e.dataTransfer.effectAllowed = "move"; a.classList.add("dragging"); });
+$("#side").addEventListener("dragover", (e) => { if (!dragBoard) return; const a = e.target.closest("[data-bnav]") || e.target.closest("#boardsTop"); if (!a || subtreeIds(dragBoard).includes(a.dataset.bnav)) return; e.preventDefault(); $$("#side .over").forEach((x) => x.classList.remove("over")); a.classList.add("over"); });
+$("#side").addEventListener("dragleave", (e) => e.target.closest?.(".over")?.classList.remove("over"));
+$("#side").addEventListener("drop", (e) => { if (!dragBoard) return; e.preventDefault(); const a = e.target.closest("[data-bnav]"), id = dragBoard; dragBoard = null; $$("#side .over, #side .dragging").forEach((x) => x.classList.remove("over", "dragging"));
+  if (a && a.dataset.bnav !== id) return nestBoard(id, a.dataset.bnav); if (e.target.closest("#boardsTop")) return nestBoard(id, null); });
+$("#side").addEventListener("dragend", () => { dragBoard = null; $$("#side .over, #side .dragging").forEach((x) => x.classList.remove("over", "dragging")); });
+
 function moveFocus(d) {
-  const ids = S.items.map((x) => x.id); if (!ids.length) return;
-  let i = ids.indexOf(S.focus); i = i < 0 ? 0 : Math.max(0, Math.min(ids.length - 1, i + d));
-  S.focus = ids[i];
-  $$("#gallery .tile.sel").forEach((el) => el.classList.remove("sel")); const el = $(`#gallery .tile[data-id="${S.focus}"]`); el?.classList.add("sel"); el?.scrollIntoView({ block: "nearest" });
+  const keys = S.items.map(keyOf); if (!keys.length) return;
+  let i = keys.indexOf(S.focus); i = i < 0 ? 0 : Math.max(0, Math.min(keys.length - 1, i + d));
+  S.focus = keys[i];
+  $$("#gallery .tile.sel").forEach((el) => el.classList.remove("sel")); const el = $(`#gallery .tile[data-key="${S.focus}"]`); el?.classList.add("sel"); el?.scrollIntoView({ block: "nearest" });
 }
 document.addEventListener("keydown", async (e) => {
   if (e.target.closest?.("input,textarea,select")) {
@@ -450,7 +532,7 @@ document.addEventListener("keydown", async (e) => {
   }
   if (!$("#picker").classList.contains("hidden") && e.key === "Escape") return closePicker();
   if (!$("#keys").classList.contains("hidden")) { if (e.key === "Escape") $("#keys").classList.add("hidden"); return; }
-  if (e.metaKey || e.ctrlKey || e.altKey) { if (e.key === "a" && VIEW[S.route] === "v-gallery" && !S.detail) { e.preventDefault(); S.items.forEach((x) => S.sel.add(x.id)); refreshMarks(); renderSel(); } return; }
+  if (e.metaKey || e.ctrlKey || e.altKey) { if (e.key === "a" && VIEW[S.route] === "v-gallery" && !S.detail) { e.preventDefault(); S.items.forEach((x) => S.sel.add(keyOf(x))); refreshMarks(); renderSel(); } return; }
   const k = e.key, ids = targetIds();
   if (k === "/") { e.preventDefault(); return $("#search").focus(); }
   if (k === "?") return $("#keys").classList.remove("hidden");
@@ -473,7 +555,7 @@ document.addEventListener("keydown", async (e) => {
   if (k === "ArrowLeft") { e.preventDefault(); return moveFocus(-1); }
   if (k === "ArrowDown") { e.preventDefault(); return moveFocus(1); }
   if (k === "ArrowUp") { e.preventDefault(); return moveFocus(-1); }
-  if ((k === "Enter" || k === " " || lower === "e") && S.focus) { e.preventDefault(); return openDetail(S.focus); }
+  if ((k === "Enter" || k === " " || lower === "e") && S.focus) { e.preventDefault(); return openDetail(idOf(S.focus), S.focus); }
   if (k === "Escape") { if (S.sel.size) { S.sel.clear(); refreshMarks(); return renderSel(); } $("#filters").classList.add("hidden"); renderFilters(); if (VIEW[S.route] === "v-gallery") renderGalbar(); }
 });
 window.addEventListener("hashchange", route);
