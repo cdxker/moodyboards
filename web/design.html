@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MoodyBoards design system</title>
-<meta name="color-scheme" content="dark light">
-<meta name="claude:search" content="The MoodyBoards design system: near-black, monochrome gallery chrome with complete tokens and live previews of the sidebar, single-row project header, gallery grid, moodboard covers and component parts, dark by default with a light mode.">
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect x='3' y='3' width='11' height='15' rx='3' fill='%23f4f4f5'/><rect x='18' y='3' width='11' height='9' rx='3' fill='%2352525b'/><rect x='3' y='21' width='11' height='8' rx='3' fill='%2352525b'/><rect x='18' y='15' width='11' height='14' rx='3' fill='%23f4f4f5'/></svg>">
-<!-- Dark by default, light if you chose it (T), set before first paint so the page never flashes. -->
-<script>(function () { var h = document.documentElement; h.dataset.theme = "dark"; try { if (localStorage.getItem("moody:ds-mode") === "light") h.dataset.theme = "light"; } catch (e) {} })();</script>
+<meta name="color-scheme" content="light dark">
+<meta name="claude:search" content="The MoodyBoards design system: archival, Are.na-like minimalism with paper and ink, stepped grays, 1px rules, square corners and wide gutters; tokens and live previews of the sidebar, breadcrumb project header, block gallery, channel-block moodboard covers and parts. Light by default, dark on T.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect x='3.5' y='3.5' width='11' height='14' fill='none' stroke='%23111' stroke-width='2'/><rect x='17.5' y='3.5' width='11' height='9' fill='%23111'/><rect x='3.5' y='20.5' width='11' height='8' fill='%23111'/><rect x='17.5' y='15.5' width='11' height='13' fill='none' stroke='%23111' stroke-width='2'/></svg>"><rect x='3' y='3' width='11' height='15' rx='3' fill='%23f4f4f5'/><rect x='18' y='3' width='11' height='9' rx='3' fill='%2352525b'/><rect x='3' y='21' width='11' height='8' rx='3' fill='%2352525b'/><rect x='18' y='15' width='11' height='14' rx='3' fill='%23f4f4f5'/></svg>">
+<!-- Light by default, dark if you chose it (T), set before first paint so the page never flashes. -->
+<script>(function () { var h = document.documentElement; h.dataset.theme = "light"; try { if (localStorage.getItem("moody:ds-theme") === "dark") h.dataset.theme = "dark"; } catch (e) {} })();</script>
 </head>
 <body>
 <div id="root"></div>
