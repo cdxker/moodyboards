@@ -7,16 +7,14 @@
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect x='3' y='3' width='11' height='15' rx='3' fill='%23e4572e'/><rect x='18' y='3' width='11' height='9' rx='3' fill='%23f2b8a6'/><rect x='3' y='21' width='11' height='8' rx='3' fill='%23f2b8a6'/><rect x='18' y='15' width='11' height='14' rx='3' fill='%23e4572e'/></svg>">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap">
-<link rel="stylesheet" href="/style.css?v=9">
+<link rel="stylesheet" href="/style.css?v=10">
 <script>try { const t = localStorage.getItem("moody:theme"); if (t) document.documentElement.dataset.theme = JSON.parse(t); if (localStorage.getItem("moody:sideHidden") === "true") document.documentElement.classList.add("noside"); } catch {}</script>
 </head>
 <body>
 <aside class="side" id="side">
-  <a class="brand" href="#explore">MoodyBoards</a>
+  <a class="brand" href="#organize">MoodyBoards</a>
   <nav>
-    <a class="nav" data-route="explore" href="#explore"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></svg>Explore</a>
     <a class="nav" data-route="organize" href="#organize"><svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="17" height="17" rx="2.5"/><path d="M3.5 9.5h17M3.5 14.5h17M9.5 3.5v17M14.5 3.5v17"/></svg>Organize</a>
-    <a class="nav" data-route="timeline" href="#timeline"><svg viewBox="0 0 24 24"><path d="M5 4.5h14M5 19.5h14"/><rect x="4" y="8" width="7" height="8" rx="1.5"/><path d="M14 9h6M14 12h6M14 15h4"/></svg>Timeline</a>
     <a class="nav" data-route="boards" href="#boards"><svg viewBox="0 0 24 24"><rect x="7.5" y="3.5" width="13" height="15" rx="2"/><path d="M4.5 7v11.5a2 2 0 0 0 2 2H16"/></svg>Moodboards</a>
     <div class="sect">Boards</div>
     <div id="boardNav" class="boardnav"></div>
@@ -35,7 +33,6 @@
       <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
       <input id="search" type="search" placeholder="What are you looking for?" autocomplete="off" spellcheck="false">
       <span class="chips" id="chips"></span>
-      <button id="filterBtn" class="iconbtn" title="Filters"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></button>
     </div>
     <div class="sizebox" title="Thumbnail size">
       <svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg>
@@ -50,37 +47,12 @@
   </section>
 
   <main id="main">
-    <!-- Explore / Inbox / Liked / Rediscover: masonry -->
-    <section id="v-explore" class="view">
-      <div class="tabs" id="tabs"></div>
-      <div id="masonry" class="masonry"></div>
-      <div id="more" class="more"></div>
-    </section>
-
-    <!-- Organize: Lightroom grid for culling -->
-    <section id="v-organize" class="view hidden">
-      <div class="orgbar"><span id="orgCount" class="muted"></span><span class="muted keyhint"><kbd>L</kbd> like · <kbd>D</kbd> dislike · <kbd>B</kbd> save · <kbd>S</kbd> choose board · <kbd>Enter</kbd> open</span>
-        <select id="sort"><option value="new">Newest</option><option value="old">Oldest</option><option value="added">Recently added</option><option value="random">Shuffle</option></select></div>
-      <div id="grid" class="grid"></div>
-      <div id="moreGrid" class="more"></div>
-    </section>
-
-    <!-- Timeline: day groups with the words beside them -->
-    <section id="v-timeline" class="view hidden"><div id="days"></div><div id="moreDays" class="more"></div></section>
-
-    <!-- Moodboards -->
-    <section id="v-boards" class="view hidden">
-      <div class="phead"><h1>Moodboards</h1><button class="primary" id="newBoard">Create board</button></div>
-      <p class="lede">A board gathers work around one feeling. Hover anything and press Save, or pick a board from the name beside it.</p>
-      <div id="boardGrid" class="boardgrid"></div>
-    </section>
-
-    <section id="v-board" class="view hidden">
-      <div class="bpanel">
+    <!-- The one gallery: Organize (your whole library) and every board use it -->
+    <section id="v-gallery" class="view">
+      <div id="bhead" class="bpanel hidden">
         <div class="bmain">
           <input id="boardName" class="bname" spellcheck="false">
           <textarea id="boardDesc" class="bdesc" rows="2" placeholder="What this board feels like"></textarea>
-          <div class="bstrip" id="bstrip"></div>
         </div>
         <div class="bside">
           <div class="arow"><span>Export</span><button class="act" id="boardPdf">PDF</button><button class="act" id="boardSend">reMarkable</button></div>
@@ -88,11 +60,20 @@
           <p id="boardStatus" class="status"></p>
         </div>
       </div>
-      <div class="btools"><button class="pillbtn hidden" id="boardOrder">Board order</button><button class="pillbtn" id="boardShuffle"><svg viewBox="0 0 24 24"><path d="M4 7h3.5c4.5 0 4.5 10 9 10H20M4 17h3.5c1.7 0 2.7-1.4 3.5-3M14.5 8.5c.7-.9 1.4-1.5 2-1.5H20M17.5 4.5 20 7l-2.5 2.5M17.5 14.5 20 17l-2.5 2.5"/></svg><span>Shuffle</span></button></div>
-      <div id="bselBar" class="bselbar hidden"></div>
-      <div id="boardItems" class="masonry board"></div>
-      <p class="lede hidden" id="boardEmpty">Nothing saved here yet. Hover anything in Explore, choose this board from the name on the left, and press Save. Agents can fill it too.</p>
+      <div class="galbar" id="galbar"></div>
+      <div id="selBar" class="bselbar hidden"></div>
+      <div id="gallery" class="masonry gallery"></div>
+      <p class="lede hidden" id="galEmpty"></p>
+      <div id="more" class="more"></div>
     </section>
+
+    <!-- Moodboards -->
+    <section id="v-boards" class="view hidden">
+      <div class="phead"><h1>Moodboards</h1><button class="primary" id="newBoard">Create board</button></div>
+      <p class="lede">A board gathers work around one feeling. In Organize, tap the circle on anything, then Save to board.</p>
+      <div id="boardGrid" class="boardgrid"></div>
+    </section>
+
   </main>
 </div>
 
@@ -117,11 +98,13 @@
     <dt><kbd>Enter</kbd> <kbd>Space</kbd></dt><dd>Open large</dd>
     <dt><kbd>Esc</kbd></dt><dd>Close</dd>
     <dt><kbd>/</kbd></dt><dd>Search</dd>
-    <dt>Shift / Ctrl click</dt><dd>Select several in Organize</dd>
+    <dt><kbd>X</kbd></dt><dd>Select or unselect</dd>
+    <dt>Shift click circle</dt><dd>Select a run</dd>
+    <dt><kbd>Ctrl</kbd> <kbd>A</kbd></dt><dd>Select all</dd>
   </dl>
   <button class="act" id="keysClose">Close</button>
 </div></div>
 <div id="toast" class="toast"></div>
-<script type="module" src="/app.js?v=9"></script>
+<script type="module" src="/app.js?v=10"></script>
 </body>
 </html>

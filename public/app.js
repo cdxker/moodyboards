@@ -1,5 +1,5 @@
-// MoodyBoards page: Explore (masonry), Organize (Lightroom grid), Timeline (day groups with words),
-// Moodboards, and a detail view with actions. Same Lightroom keys everywhere.
+// MoodyBoards page: one gallery (Organize = the whole library, and every board), the Moodboards
+// list, and a detail view. Every gallery has the same tiles, toolbar (filter, sort) and selection bar.
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s = "") => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -28,9 +28,10 @@ const ICON = {
 };
 
 const S = {
-  route: "explore", tab: store.get("tab", "recent"), f: { kind: null, project: null, tag: null, query: "" },
-  items: [], total: 0, offset: 0, sel: new Set(), anchor: null, focus: null, sort: "new",
-  bsel: new Set(), boards: [], target: store.get("target", null), facets: null, board: null, detail: null,
+  route: "organize", f: { kind: null, project: null, tag: null, query: "" },
+  items: [], total: 0, offset: 0, sel: new Set(), anchor: null, focus: null,
+  sort: store.get("sort", "new"), bsort: store.get("bsort", "board"), likedOnly: store.get("likedOnly", false), shuffleSeed: 1,
+  boards: [], target: store.get("target", null), facets: null, board: null, detail: null,
 };
 const toast = (msg) => { const t = $("#toast"); t.textContent = msg; t.classList.add("on"); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("on"), 1900); };
 const ago = (ms) => {
@@ -38,12 +39,6 @@ const ago = (ms) => {
   if (d < 3600) return Math.max(1, Math.round(d / 60)) + "m"; if (d < 86400) return Math.round(d / 3600) + "h";
   if (d < 86400 * 30) return Math.round(d / 86400) + "d"; return new Date(ms).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 };
-const dayLabel = (ms) => {
-  const d = new Date(ms), t = new Date(); const y = new Date(); y.setDate(t.getDate() - 1);
-  if (d.toDateString() === t.toDateString()) return "Today"; if (d.toDateString() === y.toDateString()) return "Yesterday";
-  return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
-};
-
 // ---------- queries ----------
 function params(extra = {}) {
   const p = new URLSearchParams({ limit: PAGE });
@@ -53,17 +48,10 @@ function params(extra = {}) {
   for (const [k, v] of Object.entries(extra)) if (v !== undefined && v !== null) p.set(k, v);
   return p;
 }
-function routeQuery() {
-  const r = S.route;
-  if (r === "inbox") return { unseen: 1, sort: "new" };
-  if (r === "picks") return { flag: 1, sort: "new" };
-  if (r === "rediscover") return { sort: "random", until: Date.now() - 30 * 864e5, flag: 0 };
-  if (r === "organize") return { sort: S.sort };
-  if (r === "timeline") return { sort: "new" };
-  return { recent: { sort: "new" }, random: { sort: "random" }, liked: { sort: "new", flag: 1 } }[S.tab] || { sort: "new" };
-}
 async function fetchItems(append) {
-  const r = await api("/items?" + params({ ...routeQuery(), offset: append ? S.offset : 0 }));
+  const extra = { sort: S.sort, offset: append ? S.offset : 0 };
+  if (S.likedOnly) extra.flag = 1;
+  const r = await api("/items?" + params(extra));
   S.offset = (append ? S.offset : 0) + r.items.length;
   S.items = append ? S.items.concat(r.items) : r.items; S.total = r.total;
   if (!append) { S.sel.clear(); S.focus = null; }
@@ -84,7 +72,7 @@ function miniHTML(it, chars = 120) {
   if (it.kind === "audio" && !it.thumb_url) return `<div class="sound">${ICON.note}</div>`;
   return `<img loading="lazy" src="/thumb/${it.id}" alt="" onerror="this.outerHTML='${NOTE_FALLBACK}'">`;
 }
-// Pinterest-style tile: board picker and Save on top, like and dislike at the bottom.
+// Save bar (board name + Save) is used in the detail panel.
 const boardName = (id) => S.boards.find((b) => b.id === id)?.name;
 function saveBar(it) {
   const tb = S.target && boardName(S.target) ? S.target : null;
@@ -92,89 +80,79 @@ function saveBar(it) {
   return `<div class="savebar"><button class="bpick" data-bpick="${it.id}" title="Choose a board">${esc(tb ? boardName(tb) : "Board")}${ICON.caret}</button>
     <button class="savebtn ${saved ? "saved" : ""}" data-qsave="${it.id}" title="${saved ? "Saved. Click to remove" : "Save (B)"}">${saved ? "Saved" : "Save"}</button></div>`;
 }
-function tileHTML(it, extra = "") {
-  const mark = it.flag === 1 ? `<span class="liked" title="Liked">${ICON.heart}</span>` : !it.seen && S.route === "inbox" ? `<span class="newdot" title="New, in your Inbox"></span>` : "";
-  return `<div class="tile ${S.focus === it.id ? "sel" : ""}" data-id="${it.id}">${media(it)}${it.kind !== "image" && it.kind !== "poem" ? `<span class="tag">${kindName(it.kind)}</span>` : ""}${mark}${saveBar(it)}
-    <div class="hov"><div class="tt">${esc(it.title || "Untitled")}<small>${esc(it.project || "")}</small></div>
-    <button data-qlike="${it.id}" class="${it.flag === 1 ? "on" : ""}" title="Like (L)">${ICON.heart}</button>
-    <button data-qdislike="${it.id}" class="${it.flag === -1 ? "on" : ""}" title="Dislike (D)">${ICON.down}</button></div>${extra}</div>`;
-}
-function cellHTML(it) {
-  return `<div class="cell ${S.sel.has(it.id) ? "sel" : ""} ${it.flag === -1 ? "rej" : ""}" data-id="${it.id}">
-    <div class="th">${media(it, "cell")}</div>${it.kind !== "image" ? `<span class="tag">${kindName(it.kind)}</span>` : ""}
-    ${it.flag === 1 ? `<span class="liked">${ICON.heart}</span>` : !it.seen ? `<span class="newdot"></span>` : ""}
-    <div class="cm"><div class="t">${esc(it.title || "Untitled")}</div>
-    <div class="s"><span>${esc(it.project || "")}</span></div></div></div>`;
+// The one tile, used by every gallery: a select circle, a heart, and the title (a caption field on boards).
+const CHECK = `<svg viewBox="0 0 24 24"><path d="m6 12.5 4 4 8-9"/></svg>`;
+function tileHTML(it) {
+  const onBoard = S.route === "board", on = S.sel.has(it.id);
+  const inner = it.kind === "video" ? `<video src="/file/${it.id}" poster="/thumb/${it.id}" muted loop playsinline preload="none"></video>` : media(it);
+  const drag = onBoard && S.bsort === "board";
+  return `<div class="tile ${on ? "picked" : ""} ${S.focus === it.id ? "sel" : ""}" ${drag ? `draggable="true"` : ""} data-id="${it.id}">${inner}
+    ${it.kind !== "image" && it.kind !== "poem" ? `<span class="tag">${kindName(it.kind)}</span>` : ""}
+    <button class="tsel ${on ? "on" : ""}" data-tsel="${it.id}" title="Select (X)">${on ? CHECK : ""}</button>
+    <button class="tlike ${it.flag === 1 ? "on" : ""}" data-qlike="${it.id}" title="Like (L)">${ICON.heart}</button>
+    <div class="cap">${onBoard ? `<input data-cap="${it.id}" value="${esc(it.caption || "")}" placeholder="${esc(it.title || "Untitled")}">` : `<span>${esc(it.title || "Untitled")}</span>`}</div></div>`;
 }
 
-// ---------- views ----------
-async function renderExplore(append = false) {
-  await fetchItems(append);
-  const tabs = S.route === "explore"
-    ? [["recent", "Recent"], ["random", "Shuffle"], ["liked", "Liked"]].map(([k, l]) => `<button data-tab="${k}" class="${S.tab === k ? "on" : ""}">${l}</button>`).join("")
-    : `<button class="on">${{ inbox: "Inbox", picks: "Liked", rediscover: "Rediscover" }[S.route]}</button>`;
-  const note = { inbox: "New work since you last looked. Opening something marks it seen.", picks: "Everything you liked.", rediscover: "Older than a month, never liked or disliked, shuffled.", explore: "" }[S.route];
-  $("#tabs").innerHTML = tabs + `<span class="tabnote">${note ? esc(note) + " · " : ""}${S.total.toLocaleString()}</span>` +
-    (S.route === "inbox" && S.items.length ? `<button class="act" id="markSeen" style="flex:none">Mark all seen</button>` : "") +
-    (S.route === "rediscover" ? `<button class="act" id="reshuffle" style="flex:none">Shuffle again</button>` : "");
-  $("#masonry").innerHTML = S.items.map((i) => tileHTML(i)).join("") || `<p class="lede empty">${emptyText()}</p>`;
-  $("#more").innerHTML = S.offset < S.total && S.route !== "rediscover" ? `<button class="act" style="flex:none;padding:8px 18px" id="loadMore">Show more</button>` : "";
+// ---------- the gallery ----------
+const SORTS = {
+  organize: [["new", "Newest"], ["old", "Oldest"], ["added", "Recently added"], ["random", "Shuffle"]],
+  board: [["board", "Board order"], ["new", "Newest"], ["old", "Oldest"], ["random", "Shuffle"]],
+};
+function renderGalbar() {
+  const onBoard = S.route === "board", sort = onBoard ? S.bsort : S.sort;
+  const filtered = S.f.query || S.f.kind || S.f.project || S.f.tag;
+  $("#galbar").innerHTML = `<span class="gcount">${S.total.toLocaleString()} ${S.total === 1 ? "item" : "items"}</span>
+    <button class="pillbtn ${S.likedOnly ? "on" : ""}" id="likedOnly">${ICON.heart}<span>Liked</span></button>
+    <button class="pillbtn ${filtered || !$("#filters").classList.contains("hidden") ? "on" : ""}" id="filterBtn"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg><span>Filter</span></button>
+    <label class="sortsel"><span>Sort</span><select id="sort">${SORTS[onBoard ? "board" : "organize"].map(([v, l]) => `<option value="${v}" ${v === sort ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+    ${sort === "random" ? `<button class="pillbtn" id="reshuffle"><svg viewBox="0 0 24 24"><path d="M4 7h3.5c4.5 0 4.5 10 9 10H20M4 17h3.5c1.7 0 2.7-1.4 3.5-3M14.5 8.5c.7-.9 1.4-1.5 2-1.5H20M17.5 4.5 20 7l-2.5 2.5M17.5 14.5 20 17l-2.5 2.5"/></svg><span>Shuffle again</span></button>` : ""}`;
+}
+function renderSel() {
+  const n = S.sel.size, bar = $("#selBar");
+  $("#gallery").classList.toggle("selecting", n > 0);
+  bar.classList.toggle("hidden", !n);
+  if (n) bar.innerHTML = `<b>${n} selected</b><button class="act" data-bact="like">Like</button><button class="act" data-bact="save">Save to board</button>${S.route === "board" ? `<button class="act danger" data-bact="remove">Remove from board</button>` : ""}<button class="act" data-bact="all">Select all</button><button class="act" data-bact="clear">Done</button>`;
 }
 function emptyText() {
-  const filtered = S.f.query || S.f.kind || S.f.project || S.f.tag;
-  if (filtered) return "Nothing matches these filters. Clear a chip in the search bar to see more.";
-  if (S.route === "inbox") return "Your Inbox is empty. New work lands here when agents file it or a rescan finds it.";
-  if (S.route === "picks") return "Nothing liked yet. Tap the heart on anything you love, or press L.";
-  if (S.route === "rediscover") return "Nothing older than a month is waiting. Check back later.";
+  if (S.f.query || S.f.kind || S.f.project || S.f.tag || S.likedOnly) return "Nothing matches. Turn off Liked or clear a filter chip in the search bar.";
+  if (S.route === "board") return "Nothing saved here yet. In Organize, tap the circle on anything, then Save to board. Agents can fill it too.";
   return "Nothing here yet.";
 }
+function paintGallery() {
+  renderGalbar();
+  for (const id of [...S.sel]) if (!S.items.some((i) => i.id === id)) S.sel.delete(id);
+  $("#gallery").innerHTML = S.items.map(tileHTML).join("");
+  $("#galEmpty").textContent = emptyText();
+  $("#galEmpty").classList.toggle("hidden", S.items.length > 0);
+  renderSel();
+}
 async function renderOrganize(append = false) {
+  $("#bhead").classList.add("hidden");
   await fetchItems(append);
-  if (!append && S.items[0]) { S.focus = S.items[0].id; S.sel = new Set([S.focus]); S.anchor = S.focus; }
-  $("#orgCount").textContent = `${S.total.toLocaleString()} items`;
-  $("#sort").value = S.sort;
-  $("#grid").innerHTML = S.items.map(cellHTML).join("");
-  $("#moreGrid").innerHTML = S.items.length < S.total ? `<button class="act" style="flex:none;padding:8px 18px" id="loadMoreGrid">Show more</button>` : "";
+  paintGallery();
+  $("#more").innerHTML = S.offset < S.total && S.sort !== "random" ? `<button class="act" style="flex:none;padding:8px 18px" id="loadMore">Show more</button>` : "";
 }
-function groupWords(g) {
-  const lead = g.items.find((i) => i.kind === "song") || g.items.find((i) => i.kind === "poem") || g.items.find((i) => i.kind === "email") || g.items[0];
-  const counts = Object.entries(g.items.reduce((a, i) => ((a[i.kind] = (a[i.kind] || 0) + 1), a), {}))
-    .map(([k, n]) => `<span class="pill">${n} ${kindName(k, n).toLowerCase()}</span>`).join("");
-  const style = lead.kind === "song" && lead.meta?.style ? lead.meta.style : "";
-  const stylePills = style ? style.split(/,\s*/).filter(Boolean).slice(0, 5).map((s) => `<span class="pill">${esc(s.slice(0, 32))}</span>`).join("") : "";
-  const ex = lead.body ? lead.body.replace(/\[[^\]]*\]/g, "").replace(/\n{2,}/g, "\n").trim().slice(0, 420) : lead.title;
-  return `<div class="words"><div class="proj">${esc(g.project || "Loose work")}</div><div class="ex">${esc(ex)}</div><div class="pills">${counts}${stylePills}</div></div>`;
+// Boards load whole; filters, Liked and sort run here so they behave the same as in Organize.
+let boardData = null;
+function boardView(items) {
+  const f = S.f, terms = (f.query || "").toLowerCase().split(/\s+/).filter(Boolean);
+  let out = items.filter((it) => it.flag >= 0 && (!S.likedOnly || it.flag === 1) && (!f.kind || it.kind === f.kind) && (!f.project || it.project === f.project) && (!f.tag || it.tags.includes(f.tag))
+    && terms.every((t) => `${it.title} ${it.project || ""} ${it.body || ""} ${it.tags.join(" ")} ${it.caption || ""}`.toLowerCase().includes(t)));
+  if (S.bsort === "new") out.sort((a, b) => b.created_at - a.created_at);
+  if (S.bsort === "old") out.sort((a, b) => a.created_at - b.created_at);
+  if (S.bsort === "random") { const h = (id) => { let x = S.shuffleSeed; for (const ch of id) x = (x * 31 + ch.charCodeAt(0)) % 1000003; return x; }; out.sort((a, b) => h(a.id) - h(b.id)); }
+  return out;
 }
-let tlGroups = [];
-async function renderTimeline(append = false) {
-  const prev = append ? S.items.length : 0;
-  await fetchItems(append);
-  // songs need style for the pills; the list endpoint trims meta, so fetch it for group leads lazily
-  const groups = [];
-  for (const it of S.items) {
-    const day = new Date(it.created_at).toDateString();
-    const last = groups[groups.length - 1];
-    if (last && last.day === day && last.project === it.project) last.items.push(it);
-    else groups.push({ day, ms: it.created_at, project: it.project, items: [it] });
-  }
-  tlGroups = groups;
-  let html = "", curDay = null;
-  for (const g of groups) {
-    if (g.day !== curDay) { if (curDay) html += "</div>"; html += `<div class="day"><h2>${dayLabel(g.ms)}</h2>`; curDay = g.day; }
-    const big = g.items.length <= 2 && g.items.every((i) => i.kind === "video" || i.kind === "image");
-    const shown = g.items.slice(0, 8);
-    html += `<div class="grp" data-g="${groups.indexOf(g)}"><div class="tiles ${big ? "big" : ""}">${shown.map((i) => tileHTML(i)).join("")}</div>${groupWords(g)}</div>`;
-    if (g.items.length > 8) html += `<div class="grp"><div class="pills" style="margin:-2px 0 10px"><span class="pill more" data-gproject="${esc(g.project || "")}">+${g.items.length - 8} more from ${esc(g.project || "this day")}</span></div><div></div></div>`;
-  }
-  if (curDay) html += "</div>";
-  $("#days").innerHTML = html;
-  $("#moreDays").innerHTML = S.items.length < S.total ? `<button class="act" style="flex:none;padding:8px 18px" id="loadMoreDays">Earlier work</button>` : "";
-  // Fill style pills for song groups (meta isn't in list rows).
-  groups.forEach(async (g, gi) => {
-    const lead = g.items.find((i) => i.kind === "song"); if (!lead || lead.meta) return;
-    const full = await api("/items/" + lead.id); lead.meta = full.meta;
-    const el = $(`.grp[data-g="${gi}"] .words`); if (el) el.outerHTML = groupWords(g);
-  });
+async function renderBoard(id) {
+  boardData = await api("/boards/" + id); S.board = boardData.id;
+  $("#bhead").classList.remove("hidden");
+  $("#boardName").value = boardData.name; $("#boardDesc").value = boardData.description;
+  $("#boardStatus").textContent = "";
+  for (const it of boardData.items) it.board_ids = it.board_ids || [boardData.id];
+  S.items = boardView(boardData.items); S.total = S.items.length;
+  paintGallery();
+  $("#more").innerHTML = "";
+  loadBoards();
 }
 
 function collage(items) {
@@ -186,40 +164,6 @@ async function renderBoards() {
   const full = await Promise.all(S.boards.map((b) => api("/boards/" + b.id)));
   $("#boardGrid").innerHTML = full.map((b) => `<div class="bcard" data-board="${b.id}">${collage(b.items)}
     <div class="bm"><b>${esc(b.name)}</b><span>${b.items.length} saved · ${ago(b.updated_at)}</span></div>${b.description ? `<div class="desc">${esc(b.description)}</div>` : ""}</div>`).join("");
-}
-let boardData = null;
-// Board tiles: only a select circle and a heart. Removing lives in the selection bar.
-function boardTileHTML(it) {
-  const inner = it.kind === "video" ? `<video src="/file/${it.id}" poster="/thumb/${it.id}" muted loop playsinline preload="none"></video>` : media(it);
-  const on = S.bsel.has(it.id);
-  return `<div class="tile ${on ? "picked" : ""}" draggable="true" data-id="${it.id}">${inner}
-    <button class="bsel ${on ? "on" : ""}" data-bsel="${it.id}" title="Select">${on ? `<svg viewBox="0 0 24 24"><path d="m6 12.5 4 4 8-9"/></svg>` : ""}</button>
-    <button class="blike ${it.flag === 1 ? "on" : ""}" data-qlike="${it.id}" title="Like (L)">${ICON.heart}</button>
-    <div class="cap"><input data-cap="${it.id}" value="${esc(it.caption)}" placeholder="${esc(it.title)}"></div></div>`;
-}
-function renderBsel() {
-  const n = S.bsel.size, bar = $("#bselBar");
-  $("#boardItems").classList.toggle("selecting", n > 0);
-  bar.classList.toggle("hidden", !n);
-  if (n) bar.innerHTML = `<b>${n} selected</b><button class="act" data-bact="like">Like</button><button class="act" data-bact="move">Save to another board</button><button class="act danger" data-bact="remove">Remove from board</button><button class="act" data-bact="all">Select all</button><button class="act" data-bact="clear">Done</button>`;
-}
-async function renderBoard(id) {
-  boardData = await api("/boards/" + id); S.board = boardData.id;
-  if (S.shuffled && S.shuffled.board === id) { const rank = new Map(S.shuffled.order.map((x, i) => [x, i])); boardData.items.sort((a, b) => (rank.get(a.id) ?? 1e9) - (rank.get(b.id) ?? 1e9)); }
-  S.items = boardData.items; S.total = S.items.length;
-  const sh = S.shuffled?.board === id;
-  $("#boardShuffle span").textContent = sh ? "Shuffle again" : "Shuffle";
-  $("#boardOrder").classList.toggle("hidden", !sh);
-  $("#boardItems").classList.toggle("shuffled", sh);
-  $("#boardName").value = boardData.name; $("#boardDesc").value = boardData.description;
-  $("#bstrip").innerHTML = boardData.items.slice(0, 14).map((it) => `<div class="mini">${miniHTML(it)}</div>`).join("");
-  for (const id of [...S.bsel]) if (!boardData.items.some((i) => i.id === id)) S.bsel.delete(id);
-  $("#boardItems").innerHTML = boardData.items.map(boardTileHTML).join("");
-  if (sh) $$("#boardItems .tile").forEach((t) => (t.draggable = false));
-  renderBsel();
-  $("#boardEmpty").classList.toggle("hidden", boardData.items.length > 0);
-  $("#boardStatus").textContent = "";
-  loadBoards();
 }
 
 // ---------- detail ----------
@@ -272,25 +216,26 @@ async function openDetail(id) {
   $("#dfilm .on")?.scrollIntoView({ block: "center" });
   if (location.hash !== "#item/" + id) history.replaceState(null, "", location.hash.startsWith("#item/") ? "#item/" + id : location.hash);
 }
-function closeDetail() { if (!S.detail) return; S.detail = null; $("#detail").classList.add("hidden"); $("#dstage").innerHTML = ""; if (location.hash.startsWith("#item/")) history.replaceState(null, "", "#" + S.route); refreshMarks(); }
+function closeDetail() { if (!S.detail) return; S.detail = null; $("#detail").classList.add("hidden"); $("#dstage").innerHTML = ""; if (location.hash.startsWith("#item/")) history.replaceState(null, "", "#" + S.route + (S.route === "board" ? "/" + S.board : "")); refreshMarks(); }
 function stepDetail(d) { const i = S.items.findIndex((x) => x.id === S.detail); const n = S.items[i + d]; if (n) openDetail(n.id); }
 
 // ---------- edits ----------
-const targetIds = () => S.detail ? [S.detail] : S.route === "organize" ? (S.sel.size ? [...S.sel] : S.focus ? [S.focus] : []) : S.focus ? [S.focus] : [];
+const targetIds = () => S.detail ? [S.detail] : S.sel.size ? [...S.sel] : S.focus ? [S.focus] : [];
 async function patch(ids, body) {
   if (!ids.length) return;
   await Promise.all(ids.map((id) => api("/items/" + id, { method: "PATCH", body })));
   for (const id of ids) { const it = S.items.find((x) => x.id === id); if (it) Object.assign(it, body); }
   if (S.detail) openDetail(S.detail);
-  refreshMarks();
+  if ("flag" in body && (body.flag === -1 || (S.likedOnly && body.flag === 0)) && !S.detail) { // gone from this view
+    S.items = S.items.filter((x) => !ids.includes(x.id)); ids.forEach((id) => S.sel.delete(id)); S.total = Math.max(0, S.total - ids.length); paintGallery();
+  } else refreshMarks();
   if ("flag" in body) loadFacets();
   const what = "flag" in body ? ({ 1: "Liked", "-1": "Disliked, hidden from your library", 0: "Cleared" })[body.flag] : null;
   if (what) toast(ids.length > 1 ? `${what} · ${ids.length} items` : what);
 }
 function refreshMarks() {
-  for (const el of $$("#boardItems .tile")) { const it = S.items.find((x) => x.id === el.dataset.id); if (it) { const n = document.createElement("div"); n.innerHTML = boardTileHTML(it); el.replaceWith(n.firstElementChild); } }
-  for (const el of $$("#masonry .tile, #days .tile")) { const it = S.items.find((x) => x.id === el.dataset.id); if (it) { const n = document.createElement("div"); n.innerHTML = tileHTML(it); el.replaceWith(n.firstElementChild); } }
-  for (const el of $$("#grid .cell")) { const it = S.items.find((x) => x.id === el.dataset.id); if (it) { const n = document.createElement("div"); n.innerHTML = cellHTML(it); el.replaceWith(n.firstElementChild); } }
+  for (const el of $$("#gallery .tile")) { const it = S.items.find((x) => x.id === el.dataset.id); if (it) { const n = document.createElement("div"); n.innerHTML = tileHTML(it); el.replaceWith(n.firstElementChild); } }
+  $("#gallery").classList.toggle("selecting", S.sel.size > 0);
 }
 // Save, like Pinterest: the Save button uses the last board you saved to; the board name opens the picker.
 function setTarget(id) { S.target = id; store.set("target", id); }
@@ -358,26 +303,26 @@ function renderFilters() {
   if (f.kind) chips.push(["kind", kindName(f.kind, 2)]);
   if (f.project) chips.push(["project", f.project]); if (f.tag) chips.push(["tag", "#" + f.tag]);
   $("#chips").innerHTML = chips.map(([k, l]) => `<span class="chip">${esc(l)}<button data-unf="${k}" aria-label="Remove filter">×</button></span>`).join("");
-  $("#filterBtn").classList.toggle("on", !$("#filters").classList.contains("hidden") || chips.length > 0);
+  $("#filterBtn")?.classList.toggle("on", !$("#filters").classList.contains("hidden") || chips.length > 0);
 }
-function setFilter(k, v) { S.f[k] = v; $("#main").scrollTop = 0; renderFilters(); if (["boards", "board"].includes(S.route)) location.hash = "explore"; else render(); }
+function setFilter(k, v) { S.f[k] = v; $("#main").scrollTop = 0; renderFilters(); if (S.route === "boards") location.hash = "organize"; else render(); }
 
 // ---------- routing ----------
-const VIEW = { explore: "v-explore", inbox: "v-explore", picks: "v-explore", rediscover: "v-explore", organize: "v-organize", timeline: "v-timeline", boards: "v-boards", board: "v-board" };
+const VIEW = { organize: "v-gallery", board: "v-gallery", boards: "v-boards" };
 async function render(append = false) {
   for (const v of new Set(Object.values(VIEW))) $("#" + v).classList.toggle("hidden", v !== VIEW[S.route]);
   $$(".side nav > .nav").forEach((a) => a.classList.toggle("on", a.dataset.route === S.route || (S.route === "board" && a.dataset.route === "boards")));
-  if (VIEW[S.route] === "v-explore") await renderExplore(append);
-  else if (S.route === "organize") await renderOrganize(append);
-  else if (S.route === "timeline") await renderTimeline(append);
+  if (S.route === "organize") await renderOrganize(append);
   else if (S.route === "boards") await renderBoards();
   else if (S.route === "board") await renderBoard(S.board);
 }
 async function route() {
   const [head, arg] = location.hash.slice(1).split("/");
-  if (head === "item" && arg) { if (!S.items.length) { S.route = "explore"; await render(); } if (!S.items.some((x) => x.id === arg)) { const it = await api("/items/" + arg).catch(() => null); if (it) S.items.unshift(it); } openDetail(arg); return; }
+  if (head === "item" && arg) { if (!S.items.length) { S.route = "organize"; await render(); } if (!S.items.some((x) => x.id === arg)) { const it = await api("/items/" + arg).catch(() => null); if (it) S.items.unshift(it); } openDetail(arg); return; }
   closeDetail();
-  S.route = VIEW[head] ? head : "explore";
+  const next = VIEW[head] ? head : "organize"; // old links (explore, timeline, inbox, picks, rediscover) land in Organize
+  if (next !== S.route || (next === "board" && arg !== S.board)) S.sel.clear();
+  S.route = next;
   if (head === "board") S.board = arg;
   $("#main").scrollTop = 0;
   await render();
@@ -395,47 +340,31 @@ document.addEventListener("click", async (e) => {
   if (c("[data-bpick]")) { e.stopPropagation(); const id = c("[data-bpick]").dataset.bpick; return openPicker(c("[data-bpick]"), [id]); }
   if (c("[data-qsave]")) { e.stopPropagation(); return quickSave([c("[data-qsave]").dataset.qsave]); }
   if (c("[data-qlike]") || c("[data-qdislike]")) { e.stopPropagation(); const el = c("[data-qlike]") || c("[data-qdislike]"); const id = el.dataset.qlike || el.dataset.qdislike; const f = el.dataset.qlike ? 1 : -1; const it = S.items.find((x) => x.id === id); return patch([id], { flag: it?.flag === f ? 0 : f }); }
-  if (c("[data-bsel]")) { e.stopPropagation(); const id = c("[data-bsel]").dataset.bsel; S.bsel.has(id) ? S.bsel.delete(id) : S.bsel.add(id); refreshMarks(); return renderBsel(); }
-  if (c("#boardItems.selecting .tile") && !c("input,.cap,[data-qlike]")) { const id = c(".tile").dataset.id; S.bsel.has(id) ? S.bsel.delete(id) : S.bsel.add(id); refreshMarks(); return renderBsel(); }
+  if (c("[data-tsel]")) { e.stopPropagation(); return toggleSel(c("[data-tsel]").dataset.tsel, e.shiftKey); }
+  if (c("#gallery.selecting .tile") && !c("input,.cap input,[data-qlike]")) return toggleSel(c(".tile").dataset.id, e.shiftKey);
   if (c("[data-bact]")) {
-    const a = c("[data-bact]").dataset.bact, ids = [...S.bsel];
-    if (a === "clear") { S.bsel.clear(); refreshMarks(); return renderBsel(); }
-    if (a === "all") { S.items.forEach((x) => S.bsel.add(x.id)); refreshMarks(); return renderBsel(); }
+    const a = c("[data-bact]").dataset.bact, ids = [...S.sel];
+    if (a === "clear") { S.sel.clear(); refreshMarks(); return renderSel(); }
+    if (a === "all") { S.items.forEach((x) => S.sel.add(x.id)); refreshMarks(); return renderSel(); }
     if (a === "like") return patch(ids, { flag: 1 });
-    if (a === "move") return openPicker(c("[data-bact]"), ids);
-    if (a === "remove") { await api(`/boards/${S.board}/items`, { method: "DELETE", body: { ids } }); S.bsel.clear(); toast(`Removed ${ids.length} from ${boardData.name}`); return renderBoard(S.board); }
+    if (a === "save") return openPicker(c("[data-bact]"), ids);
+    if (a === "remove") { await api(`/boards/${S.board}/items`, { method: "DELETE", body: { ids } }); S.sel.clear(); toast(`Removed ${ids.length} from ${boardData.name}`); return renderBoard(S.board); }
   }
-  if (c("[data-tab]")) { S.tab = c("[data-tab]").dataset.tab; store.set("tab", S.tab); $("#main").scrollTop = 0; return render(); }
-  if (c(".tile") && !c("input,video[controls],audio,.cap") && !c("#v-board .tile video")) { S.focus = c(".tile").dataset.id; return openDetail(S.focus); }
-  if (c("#v-board .tile video")) { const v = c("video"); v.paused ? v.play() : v.pause(); return; }
-  if (c(".cell")) {
-    const id = c(".cell").dataset.id, ids = S.items.map((x) => x.id);
-    if (e.shiftKey && S.anchor) { const [a, b] = [ids.indexOf(S.anchor), ids.indexOf(id)].sort((x, y) => x - y); S.sel = new Set(ids.slice(a, b + 1)); }
-    else if (e.metaKey || e.ctrlKey) { S.sel.has(id) ? S.sel.delete(id) : S.sel.add(id); S.anchor = id; }
-    else { S.sel = new Set([id]); S.anchor = id; }
-    S.focus = id; $$(".cell").forEach((el) => el.classList.toggle("sel", S.sel.has(el.dataset.id))); return;
-  }
+  if (c("#likedOnly")) { S.likedOnly = !S.likedOnly; store.set("likedOnly", S.likedOnly); $("#main").scrollTop = 0; return render(); }
+  if (c("#filterBtn")) { $("#filters").classList.toggle("hidden"); renderFilters(); return renderGalbar(); }
+  if (c("#reshuffle")) { S.shuffleSeed++; $("#main").scrollTop = 0; return render(); }
+  if (c(".tile") && !c("input,video[controls],audio")) { S.focus = c(".tile").dataset.id; return openDetail(S.focus); }
   if (c("[data-film]")) return openDetail(c("[data-film]").dataset.film);
   if (c("#dclose")) return closeDetail();
   if (c("[data-dflag]")) { const f = Number(c("[data-dflag]").dataset.dflag); const it = await api("/items/" + S.detail); return patch([S.detail], { flag: it.flag === f ? 0 : f }); }
   if (c("[data-untag]")) { const it = await api("/items/" + S.detail); await patch([S.detail], { tags: it.tags.filter((x) => x !== c("[data-untag]").dataset.untag) }); return loadFacets(); }
   if (c("[data-dunboard]")) { const bid = c("[data-dunboard]").dataset.dunboard; await api(`/boards/${bid}/items`, { method: "DELETE", body: { ids: [S.detail] } }); const it = S.items.find((x) => x.id === S.detail); if (it) it.board_ids = (it.board_ids || []).filter((x) => x !== bid); loadBoards(); return openDetail(S.detail); }
-  if (c("[data-goproject]")) { e.preventDefault(); closeDetail(); S.f.project = c("[data-goproject]").dataset.goproject; location.hash = "timeline"; renderFilters(); return render(); }
-  if (c("[data-gproject]")) { S.f.project = c("[data-gproject]").dataset.gproject || null; location.hash = "explore"; renderFilters(); return; }
+  if (c("[data-goproject]")) { e.preventDefault(); const p = c("[data-goproject]").dataset.goproject; closeDetail(); S.f.project = p; renderFilters(); if (S.route === "organize") return render(); location.hash = "organize"; return; }
   if (c("[data-fkind]")) return setFilter("kind", c("[data-fkind]").dataset.fkind || null);
   if (c("[data-fproject]")) { const p = c("[data-fproject]").dataset.fproject; return setFilter("project", S.f.project === p ? null : p); }
   if (c("[data-ftag]")) { const g = c("[data-ftag]").dataset.ftag; return setFilter("tag", S.f.tag === g ? null : g); }
   if (c("[data-unf]")) { const k = c("[data-unf]").dataset.unf; return setFilter(k, null); }
-  if (c("#filterBtn")) { $("#filters").classList.toggle("hidden"); return renderFilters(); }
-  if (c("#loadMore")) return renderExplore(true);
-  if (c("#loadMoreGrid")) return renderOrganize(true);
-  if (c("#loadMoreDays")) return renderTimeline(true);
-  if (c("#markSeen")) { // every unseen item that matches the current filters, not just the loaded page
-    const all = await api("/items?" + params({ unseen: 1, limit: 2000, offset: 0 }));
-    await api("/items/seen", { method: "POST", body: { ids: all.items.map((x) => x.id) } });
-    toast(`${all.items.length.toLocaleString()} marked seen`); loadFacets(); return render();
-  }
-  if (c("#reshuffle")) return render();
+  if (c("#loadMore")) return renderOrganize(true);
   if (c(".bcard")) { location.hash = "board/" + c(".bcard").dataset.board; return; }
   if (c("#newBoard")) { const name = prompt("Name the new board"); if (!name) return; const b = await api("/boards", { method: "POST", body: { name } }); setTarget(b.id); location.hash = "board/" + b.id; return; }
   if (c("#boardDelete")) { if (!confirm(`Delete “${boardData.name}”? The work stays in your library.`)) return; await api("/boards/" + S.board, { method: "DELETE" }); location.hash = "boards"; return; }
@@ -453,53 +382,50 @@ document.addEventListener("click", async (e) => {
     document.documentElement.dataset.theme = dark ? "light" : "dark"; store.set("theme", dark ? "light" : "dark"); themeLabel(); return;
   }
   if (c("#sideToggle")) return toggleSide();
-  if (c("#boardOrder")) { S.shuffled = null; return renderBoard(S.board); }
-  if (c("#boardShuffle")) { // a fresh random order each press; dragging is off while shuffled so the saved order stays yours
-    const ids = boardData.items.map((i) => i.id);
-    for (let i = ids.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [ids[i], ids[j]] = [ids[j], ids[i]]; }
-    S.shuffled = { board: S.board, order: ids }; $("#main").scrollTop = 0; return renderBoard(S.board);
-  }
   if (c("#keysBtn")) return $("#keys").classList.remove("hidden");
   if (c("#keysClose") || t.id === "keys") return $("#keys").classList.add("hidden");
 });
-document.addEventListener("dblclick", (e) => { const cell = e.target.closest(".cell"); if (cell) openDetail(cell.dataset.id); });
+function toggleSel(id, range) {
+  const ids = S.items.map((x) => x.id);
+  if (range && S.anchor && ids.includes(S.anchor)) { const [a, b] = [ids.indexOf(S.anchor), ids.indexOf(id)].sort((x, y) => x - y); ids.slice(a, b + 1).forEach((x) => S.sel.add(x)); }
+  else { S.sel.has(id) ? S.sel.delete(id) : S.sel.add(id); S.anchor = id; }
+  refreshMarks(); renderSel();
+}
 document.addEventListener("change", (e) => {
-  if (e.target.id === "sort") { S.sort = e.target.value; render(); }
+  if (e.target.id === "sort") { if (S.route === "board") { S.bsort = e.target.value; store.set("bsort", S.bsort); } else { S.sort = e.target.value; store.set("sort", S.sort); } $("#main").scrollTop = 0; render(); }
   if (e.target.dataset.cap) api(`/boards/${S.board}/caption`, { method: "PUT", body: { id: e.target.dataset.cap, caption: e.target.value } });
 });
 document.addEventListener("focusout", (e) => { if (e.target.id === "noteIn" && S.detail) api("/items/" + S.detail, { method: "PATCH", body: { note: e.target.value } }); });
 $("#boardName").addEventListener("change", async (e) => { await api("/boards/" + S.board, { method: "PATCH", body: { name: e.target.value } }); loadBoards(); });
 $("#boardDesc").addEventListener("change", (e) => api("/boards/" + S.board, { method: "PATCH", body: { description: e.target.value } }));
 let searchT;
-$("#search").addEventListener("input", (e) => { clearTimeout(searchT); searchT = setTimeout(() => { S.f.query = e.target.value.trim(); $("#main").scrollTop = 0; if (["boards", "board"].includes(S.route)) location.hash = "explore"; else render(); }, 230); });
+$("#search").addEventListener("input", (e) => { clearTimeout(searchT); searchT = setTimeout(() => { S.f.query = e.target.value.trim(); $("#main").scrollTop = 0; if (S.route === "boards") location.hash = "organize"; else render(); }, 230); });
 $("#projectFilter").addEventListener("input", renderFilters);
 document.addEventListener("input", (e) => { if (e.target.id === "pkSearch") renderPickerList(e.target.value); });
 $("#size").addEventListener("input", (e) => { document.documentElement.style.setProperty("--cell", e.target.value + "px"); store.set("size", e.target.value); });
-// hover-play videos on boards
-$("#boardItems").addEventListener("mouseover", (e) => { const v = e.target.closest(".tile")?.querySelector("video"); if (v && v.paused) v.play().catch(() => {}); });
-$("#boardItems").addEventListener("mouseout", (e) => { const tile = e.target.closest(".tile"); if (tile && !tile.contains(e.relatedTarget)) tile.querySelector("video")?.pause(); });
+// hover-play videos
+$("#gallery").addEventListener("mouseover", (e) => { const v = e.target.closest(".tile")?.querySelector("video"); if (v && v.paused) v.play().catch(() => {}); });
+$("#gallery").addEventListener("mouseout", (e) => { const tile = e.target.closest(".tile"); if (tile && !tile.contains(e.relatedTarget)) tile.querySelector("video")?.pause(); });
 // drag to reorder a board
 let dragId = null;
-$("#boardItems").addEventListener("dragstart", (e) => { const tl = e.target.closest(".tile"); if (!tl) return; dragId = tl.dataset.id; tl.classList.add("dragging"); });
-$("#boardItems").addEventListener("dragover", (e) => { e.preventDefault(); $$("#boardItems .over").forEach((x) => x.classList.remove("over")); e.target.closest(".tile")?.classList.add("over"); });
-$("#boardItems").addEventListener("drop", async (e) => {
-  e.preventDefault(); const over = e.target.closest(".tile"); $$("#boardItems .tile").forEach((x) => x.classList.remove("over", "dragging"));
-  if (!over || !dragId || over.dataset.id === dragId) return;
+$("#gallery").addEventListener("dragstart", (e) => { if (S.route !== "board" || S.bsort !== "board") return; const tl = e.target.closest(".tile"); if (!tl) return; dragId = tl.dataset.id; tl.classList.add("dragging"); });
+$("#gallery").addEventListener("dragover", (e) => { if (!dragId) return; e.preventDefault(); $$("#gallery .over").forEach((x) => x.classList.remove("over")); e.target.closest(".tile")?.classList.add("over"); });
+$("#gallery").addEventListener("drop", async (e) => {
+  if (!dragId) return; e.preventDefault(); const over = e.target.closest(".tile"); $$("#gallery .tile").forEach((x) => x.classList.remove("over", "dragging"));
+  if (!over || over.dataset.id === dragId) { dragId = null; return; }
   const all = boardData.items.map((i) => i.id), from = all.indexOf(dragId);
   const ids = all.filter((i) => i !== dragId), to = ids.indexOf(over.dataset.id);
   ids.splice(from < all.indexOf(over.dataset.id) ? to + 1 : to, 0, dragId); // land where the target was
-  await api(`/boards/${S.board}/order`, { method: "PUT", body: { ids } }); renderBoard(S.board);
+  dragId = null; await api(`/boards/${S.board}/order`, { method: "PUT", body: { ids } }); renderBoard(S.board);
 });
-$("#boardItems").addEventListener("dragend", () => $$("#boardItems .tile").forEach((x) => x.classList.remove("over", "dragging")));
+$("#gallery").addEventListener("dragend", () => { dragId = null; $$("#gallery .tile").forEach((x) => x.classList.remove("over", "dragging")); });
 
 function moveFocus(d) {
   const ids = S.items.map((x) => x.id); if (!ids.length) return;
   let i = ids.indexOf(S.focus); i = i < 0 ? 0 : Math.max(0, Math.min(ids.length - 1, i + d));
   S.focus = ids[i];
-  if (S.route === "organize") { S.sel = new Set([S.focus]); S.anchor = S.focus; $$(".cell").forEach((el) => el.classList.toggle("sel", S.sel.has(el.dataset.id))); $(`.cell[data-id="${S.focus}"]`)?.scrollIntoView({ block: "nearest" }); }
-  else { $$(".tile.sel").forEach((el) => el.classList.remove("sel")); const el = $(`.tile[data-id="${S.focus}"]`); el?.classList.add("sel"); el?.scrollIntoView({ block: "nearest" }); }
+  $$("#gallery .tile.sel").forEach((el) => el.classList.remove("sel")); const el = $(`#gallery .tile[data-id="${S.focus}"]`); el?.classList.add("sel"); el?.scrollIntoView({ block: "nearest" });
 }
-const cols = () => S.route === "organize" ? Math.max(1, getComputedStyle($("#grid")).gridTemplateColumns.split(" ").length) : 1;
 document.addEventListener("keydown", async (e) => {
   if (e.target.closest?.("input,textarea,select")) {
     if (e.key === "Enter" && e.target.id === "tagIn" && e.target.value.trim()) { const it = await api("/items/" + S.detail); await patch([S.detail], { tags: [...it.tags, e.target.value.trim()] }); loadFacets(); setTimeout(() => $("#tagIn")?.focus(), 50); }
@@ -510,15 +436,16 @@ document.addEventListener("keydown", async (e) => {
   }
   if (!$("#picker").classList.contains("hidden") && e.key === "Escape") return closePicker();
   if (!$("#keys").classList.contains("hidden")) { if (e.key === "Escape") $("#keys").classList.add("hidden"); return; }
-  if (e.metaKey || e.ctrlKey || e.altKey) { if (e.key === "a" && S.route === "organize") { e.preventDefault(); S.sel = new Set(S.items.map((x) => x.id)); $$(".cell").forEach((c) => c.classList.add("sel")); } return; }
+  if (e.metaKey || e.ctrlKey || e.altKey) { if (e.key === "a" && VIEW[S.route] === "v-gallery" && !S.detail) { e.preventDefault(); S.items.forEach((x) => S.sel.add(x.id)); refreshMarks(); renderSel(); } return; }
   const k = e.key, ids = targetIds();
   if (k === "/") { e.preventDefault(); return $("#search").focus(); }
   if (k === "?") return $("#keys").classList.remove("hidden");
   if (k === "[") return toggleSide();
-  if (["boards", "board"].includes(S.route) && !S.detail) return;
+  if (S.route === "boards" && !S.detail) return;
   const lower = k.toLowerCase();
+  if (lower === "x" && !S.detail && S.focus) return toggleSel(S.focus, false);
   if (lower === "l" || lower === "p") return patch(ids, { flag: 1 });
-  if (lower === "d" || lower === "x") return patch(ids, { flag: -1 });
+  if (lower === "d") return patch(ids, { flag: -1 });
   if (lower === "u") return patch(ids, { flag: 0 });
   if (lower === "b") return ids.length && quickSave(ids);
   if (lower === "s") return ids.length && openPicker(null, ids);
@@ -530,10 +457,10 @@ document.addEventListener("keydown", async (e) => {
   }
   if (k === "ArrowRight") { e.preventDefault(); return moveFocus(1); }
   if (k === "ArrowLeft") { e.preventDefault(); return moveFocus(-1); }
-  if (k === "ArrowDown") { e.preventDefault(); return moveFocus(cols()); }
-  if (k === "ArrowUp") { e.preventDefault(); return moveFocus(-cols()); }
+  if (k === "ArrowDown") { e.preventDefault(); return moveFocus(1); }
+  if (k === "ArrowUp") { e.preventDefault(); return moveFocus(-1); }
   if ((k === "Enter" || k === " " || lower === "e") && S.focus) { e.preventDefault(); return openDetail(S.focus); }
-  if (k === "Escape") { $("#filters").classList.add("hidden"); renderFilters(); }
+  if (k === "Escape") { if (S.sel.size) { S.sel.clear(); refreshMarks(); return renderSel(); } $("#filters").classList.add("hidden"); renderFilters(); if (VIEW[S.route] === "v-gallery") renderGalbar(); }
 });
 window.addEventListener("hashchange", route);
 function toggleSide() { const hid = document.documentElement.classList.toggle("noside"); store.set("sideHidden", hid); $("#sideToggle").title = hid ? "Show sidebar ([)" : "Hide sidebar ([)"; }
