@@ -4,10 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MoodyBoards design system</title>
-<meta name="claude:search" content="The MoodyBoards design system: colour, type, space, shape and icon tokens mapped onto shadcn/ui, and every component of the MoodyBoards library app shown live in light and dark.">
+<meta name="color-scheme" content="dark light">
+<meta name="claude:search" content="The MoodyBoards design system workbench: three dark-first visual directions (Obsidian Gallery, Warm Darkroom, Editorial Studio), each with complete tokens and live previews of the sidebar, project header, gallery and moodboard covers.">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect x='3' y='3' width='11' height='15' rx='3' fill='%23e4572e'/><rect x='18' y='3' width='11' height='9' rx='3' fill='%23f2b8a6'/><rect x='3' y='21' width='11' height='8' rx='3' fill='%23f2b8a6'/><rect x='18' y='15' width='11' height='14' rx='3' fill='%23e4572e'/></svg>">
-<!-- Theme before first paint, so dark mode never flashes light. -->
-<script>try { const t = localStorage.getItem("moody:theme"); if (t) document.documentElement.dataset.theme = JSON.parse(t); } catch {}</script>
+<!-- Direction and mode before first paint (dark by default), so the page never flashes light. -->
+<script>(function () { var h = document.documentElement; h.dataset.direction = "obsidian"; h.dataset.theme = "dark"; try { var d = localStorage.getItem("moody:ds-direction"), m = localStorage.getItem("moody:ds-mode"); if (d) h.dataset.direction = d; if (m) h.dataset.theme = m; } catch (e) {} })();</script>
 </head>
 <body>
 <div id="root"></div>
