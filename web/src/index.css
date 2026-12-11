@@ -1,0 +1,221 @@
+/* MoodyBoards design system.
+   One source for colour, type, space, shape and motion. shadcn/ui components read the standard shadcn
+   variables (--background, --primary, --muted, …); those are mapped here onto the MoodyBoards palette, so
+   every component, ours or shadcn's, draws from the same tokens. Change a value here, never in a component.
+   Themes: light by default, dark with data-theme="dark" on <html> or on any wrapper (the design page shows both). */
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "@fontsource-variable/dm-sans";
+@import "@fontsource-variable/newsreader";
+
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+/* ---------- palette ---------- */
+:root,
+[data-theme="light"] {
+  /* Ground and surfaces, lightest to strongest */
+  --bg: #ffffff;
+  --surface-1: #f4f4f2;
+  --surface-2: #e9e9e6;
+  --line: #e4e4e0;
+  /* Ink */
+  --text: #1a1a19;
+  --text-2: #6f6f6b;
+  --text-3: #a9a9a4;
+  /* One brand colour: selection, primary actions, where you are, a liked heart. Nothing else is coloured. */
+  --brand: #e4572e;
+  --brand-hover: #cc4520;
+  --brand-soft: #fdebe4;
+  --brand-text: #c9431c;
+  --on-brand: #ffffff;
+  --danger: #d13b30;
+  /* Paper for poems */
+  --paper: #f6f1e7;
+  --ink: #2a2723;
+  /* On top of pictures */
+  --on-media: #ffffff;
+  --media-chip: rgba(18, 18, 18, 0.42);
+  --media-chip-hover: rgba(18, 18, 18, 0.62);
+  /* Elevation */
+  --shadow-rest: 0 1px 2px rgba(20, 20, 20, 0.04), 0 2px 10px rgba(20, 20, 20, 0.05);
+  --shadow-lift: 0 10px 36px rgba(20, 20, 20, 0.18), 0 0 0 1px var(--line);
+  --backdrop: rgba(0, 0, 0, 0.32);
+  color-scheme: light;
+}
+[data-theme="dark"] {
+  --bg: #111111;
+  --surface-1: #1c1c1b;
+  --surface-2: #272725;
+  --line: #2b2b29;
+  --text: #ecece9;
+  --text-2: #9b9b96;
+  --text-3: #5e5e59;
+  --brand: #ec6a3f;
+  --brand-hover: #f27e55;
+  --brand-soft: #3a1f15;
+  --brand-text: #ff9068;
+  --on-brand: #ffffff;
+  --danger: #ff6b5e;
+  --paper: #e9e3d6;
+  --ink: #2a2723;
+  --shadow-rest: 0 1px 2px rgba(0, 0, 0, 0.3), 0 2px 10px rgba(0, 0, 0, 0.35);
+  --shadow-lift: 0 12px 40px rgba(0, 0, 0, 0.55), 0 0 0 1px var(--line);
+  --backdrop: rgba(0, 0, 0, 0.55);
+  color-scheme: dark;
+}
+
+/* ---------- shadcn's names for the same palette ---------- */
+:root,
+[data-theme] {
+  --background: var(--bg);
+  --foreground: var(--text);
+  --card: var(--bg);
+  --card-foreground: var(--text);
+  --popover: var(--bg);
+  --popover-foreground: var(--text);
+  --primary: var(--brand);
+  --primary-foreground: var(--on-brand);
+  --secondary: var(--surface-1);
+  --secondary-foreground: var(--text);
+  --muted: var(--surface-1);
+  --muted-foreground: var(--text-2);
+  /* shadcn's "accent" is the hover surface, not the brand colour */
+  --accent: var(--surface-1);
+  --accent-foreground: var(--text);
+  --destructive: var(--danger);
+  --border: var(--line);
+  --input: var(--line);
+  --ring: var(--brand);
+  --radius: 14px;
+  --sidebar: var(--bg);
+  --sidebar-foreground: var(--text);
+  --sidebar-primary: var(--brand);
+  --sidebar-primary-foreground: var(--on-brand);
+  /* the place you are: soft brand, like the old .nav.on */
+  --sidebar-accent: var(--surface-1);
+  --sidebar-accent-foreground: var(--text);
+  --sidebar-border: var(--line);
+  --sidebar-ring: var(--brand);
+}
+
+@theme inline {
+  /* colour */
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+  /* MoodyBoards names, for what shadcn has no word for */
+  --color-surface: var(--surface-1);
+  --color-surface-2: var(--surface-2);
+  --color-faint: var(--text-3);
+  --color-brand: var(--brand);
+  --color-brand-hover: var(--brand-hover);
+  --color-brand-soft: var(--brand-soft);
+  --color-brand-text: var(--brand-text);
+  --color-paper: var(--paper);
+  --color-ink: var(--ink);
+  --color-on-media: var(--on-media);
+  --color-media-chip: var(--media-chip);
+  --color-media-chip-hover: var(--media-chip-hover);
+  --color-backdrop: var(--backdrop);
+
+  /* type: two faces, six sizes, three weights */
+  --font-sans: "DM Sans Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: "Newsreader Variable", Georgia, serif;
+  --text-xs: 12px;   /* counts, kind tags, kbd */
+  --text-xs--line-height: 1.4;
+  --text-sm: 13px;   /* secondary text, captions, small buttons */
+  --text-sm--line-height: 1.45;
+  --text-md: 14px;   /* body and every control */
+  --text-md--line-height: 1.45;
+  --text-base: 14px; /* shadcn's default text is our body size */
+  --text-base--line-height: 1.45;
+  --text-lg: 16px;   /* inputs, emphasis, card names */
+  --text-lg--line-height: 1.45;
+  --text-xl: 20px;   /* section and dialog titles */
+  --text-xl--line-height: 1.2;
+  --text-2xl: 28px;  /* page and board titles */
+  --text-2xl--line-height: 1.15;
+
+  /* shape: kbd, inputs and rows, panels, popovers, pills */
+  --radius-xs: 6px;
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 20px;
+  --radius-xl: 20px;
+
+  /* elevation: resting bars and lifted popovers */
+  --shadow-xs: var(--shadow-rest);
+  --shadow-sm: var(--shadow-rest);
+  --shadow-rest: var(--shadow-rest);
+  --shadow-md: var(--shadow-lift);
+  --shadow-lg: var(--shadow-lift);
+  --shadow-lift: var(--shadow-lift);
+
+  /* motion */
+  --ease-moody: cubic-bezier(0.2, 0, 0, 1);
+  --default-transition-duration: 120ms;
+  --default-transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
+}
+
+/* Space is Tailwind's 4px grid (p-1 = 4px … p-8 = 32px). Controls come in three heights: h-8 (32), h-10 (40), h-12 (48).
+   Icons come in three sizes, 16, 20 and 24, with one stroke. */
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border) transparent;
+  }
+  html, body, #root {
+    height: 100%;
+  }
+  body {
+    @apply bg-background text-foreground font-sans text-md antialiased;
+  }
+  .lucide {
+    stroke-width: 1.75;
+  }
+  kbd {
+    @apply inline-block min-w-5 h-5 px-1.5 rounded-xs border bg-surface text-xs font-medium leading-[18px] text-center text-muted-foreground;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      transition: none !important;
+      animation: none !important;
+    }
+  }
+}
+
+/* The gallery's blurred preview: a scaled, blurred copy of the tile background until the picture fades in. */
+@utility blur-preview {
+  &::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: inherit;
+    filter: blur(14px);
+    transform: scale(1.15);
+  }
+}

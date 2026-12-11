@@ -1,0 +1,683 @@
+// App state and every action that changes it. Components read slices with useMoody(selector) and call the
+// actions below; nothing else talks to the server. Preferences persist in localStorage under "moody:*",
+// the same keys the old page used, so layout, sort, Liked and the last board carry over.
+import { create } from "zustand";
+import { toast } from "sonner";
+import { api } from "./api";
+import { copyText, plural } from "./format";
+import type { Board, BoardWithItems, Facets, Item, ItemDetail, Kind, Selection, Size, Sort, View } from "./types";
+import { SIZES } from "./layout";
+
+// ---------- preferences ----------
+export const prefs = {
+  get<T>(k: string, d: T): T {
+    try {
+      const v = localStorage.getItem("moody:" + k);
+      return v == null ? d : (JSON.parse(v) as T) ?? d;
+    } catch {
+      return d;
+    }
+  },
+  set(k: string, v: unknown) {
+    try {
+      localStorage.setItem("moody:" + k, JSON.stringify(v));
+    } catch {
+      /* private mode */
+    }
+  },
+};
+
+function initialSize(): Size {
+  const saved = prefs.get<Size | null>("cellSize", null);
+  if (saved && saved in SIZES) return saved;
+  const old = Number(prefs.get("size", 0)); // the old slider stored a pixel width: start from the nearest preset
+  if (!old) return "medium";
+  return (Object.entries(SIZES) as [Size, number][]).sort((a, b) => Math.abs(a[1] - old) - Math.abs(b[1] - old))[0][0];
+}
+
+// ---------- keys ----------
+// On a project an image saved in two sections shows twice, once per section, so selection, focus and the
+// detail view track "section:id"; everywhere else the key is just the item id.
+export const keyOf = (it: Pick<Item, "id" | "key">) => it.key || it.id;
+export const idOf = (key: string) => String(key).split(":").pop()!;
+
+export type RouteName = "organize" | "boards" | "board" | "selection" | "design";
+export interface Route { name: RouteName; arg?: string }
+export interface Filters { kind: Kind | null; project: string | null; tag: string | null; query: string }
+export type PickerMode = "save" | "move" | "nest";
+export interface Picker { mode: PickerMode; ids: string[]; rect: DOMRect | null }
+export type Dialog =
+  | { kind: "name"; title: string; description?: string; initial: string; confirmLabel: string; resolve: (v: string | null) => void }
+  | { kind: "confirm"; title: string; description: string; confirmLabel: string; resolve: (ok: boolean) => void };
+
+export interface MoodyState {
+  route: Route;
+  f: Filters;
+  /** what the gallery shows, in order */
+  items: Item[];
+  total: number;
+  offset: number;
+  loadingMore: boolean;
+  boards: Board[];
+  facets: Facets | null;
+  /** the open board, with every section's items (?deep=1) */
+  boardData: BoardWithItems | null;
+  board: string | null;
+  selData: Selection | null;
+  sel: Set<string>;
+  anchor: string | null;
+  focus: string | null;
+  detail: { id: string; key: string } | null;
+  detailItem: ItemDetail | null;
+  picker: Picker | null;
+  dialog: Dialog | null;
+  boardStatus: { text: string; href?: string } | null;
+  /** bumps when the board list changes shape, so the Moodboards page refetches its covers */
+  boardsVersion: number;
+  /** bumps when a picture teaches the layout its shape */
+  naturalVersion: number;
+  openedFor: string | null;
+  shuffleSeed: number;
+  filtersOpen: boolean;
+  keysOpen: boolean;
+  // preferences
+  view: View;
+  size: Size;
+  sort: Sort;
+  bsort: Sort;
+  likedOnly: boolean;
+  target: string | null;
+  open: Set<string>;
+  sideOpen: boolean;
+  theme: "light" | "dark";
+}
+
+const initialTheme = (): "light" | "dark" =>
+  document.documentElement.dataset.theme === "dark" ? "dark" : "light";
+
+export const useMoody = create<MoodyState>(() => ({
+  route: { name: "organize" },
+  f: { kind: null, project: null, tag: null, query: "" },
+  items: [],
+  total: 0,
+  offset: 0,
+  loadingMore: false,
+  boards: [],
+  facets: null,
+  boardData: null,
+  board: null,
+  selData: null,
+  sel: new Set(),
+  anchor: null,
+  focus: null,
+  detail: null,
+  detailItem: null,
+  picker: null,
+  dialog: null,
+  boardStatus: null,
+  boardsVersion: 0,
+  naturalVersion: 0,
+  openedFor: null,
+  shuffleSeed: 1 + Math.floor(Math.random() * 1e6),
+  filtersOpen: false,
+  keysOpen: false,
+  view: prefs.get<View>("view", "masonry"),
+  size: initialSize(),
+  sort: prefs.get<Sort>("sort", "new"),
+  bsort: prefs.get<Sort>("bsort", "board"),
+  likedOnly: prefs.get("likedOnly", false),
+  target: prefs.get<string | null>("target", null),
+  open: new Set(prefs.get<string[]>("openBoards", [])),
+  sideOpen: !prefs.get("sideHidden", false),
+  theme: initialTheme(),
+}));
+
+const get = useMoody.getState;
+const set = useMoody.setState;
+
+// ---------- derived ----------
+export const boardById = (id: string | null | undefined) => (id ? get().boards.find((b) => b.id === id) : undefined);
+export const boardName = (id: string | null | undefined) => boardById(id)?.name;
+export const boardPath = (id: string) => {
+  const b = boardById(id);
+  return b ? [...b.path, b.name].join(" / ") : "";
+};
+export const subtreeIds = (id: string) => {
+  const out: string[] = [];
+  const walk = (bid: string) => {
+    out.push(bid);
+    (boardById(bid)?.children || []).forEach(walk);
+  };
+  walk(id);
+  return out;
+};
+export const isBoardLike = (r: Route) => r.name === "board" || r.name === "selection";
+export const hasSections = (s: MoodyState = get()) => s.route.name === "board" && (s.boardData?.children.length || 0) > 0;
+export const selIds = (s: MoodyState = get()) => [...new Set([...s.sel].map(idOf))];
+export const targetIds = () => {
+  const s = get();
+  return s.detail ? [s.detail.id] : s.sel.size ? selIds(s) : s.focus ? [idOf(s.focus)] : [];
+};
+
+/** Learned height/width of pictures the server hasn't measured yet. */
+export const natural = new Map<string, number>();
+let naturalRaf = 0;
+export function learnRatio(id: string, r: number) {
+  if (natural.has(id)) return;
+  natural.set(id, r);
+  cancelAnimationFrame(naturalRaf);
+  naturalRaf = requestAnimationFrame(() => set((s) => ({ naturalVersion: s.naturalVersion + 1 })));
+}
+/** Pictures already shown once: on any redraw they appear at once, with no fade or blur. */
+export const seenPics = new Set<string>();
+
+// ---------- scrolling ----------
+let mainEl: HTMLElement | null = null;
+export const setMainEl = (el: HTMLElement | null) => { mainEl = el; };
+export const scrollTop = () => mainEl?.scrollTo({ top: 0 });
+
+// ---------- dialogs (in place of prompt() and confirm()) ----------
+export const askName = (title: string, initial = "", opts: { description?: string; confirmLabel?: string } = {}) =>
+  new Promise<string | null>((resolve) =>
+    set({ dialog: { kind: "name", title, initial, description: opts.description, confirmLabel: opts.confirmLabel || "Create", resolve } }));
+export const askConfirm = (title: string, description: string, confirmLabel = "Delete") =>
+  new Promise<boolean>((resolve) => set({ dialog: { kind: "confirm", title, description, confirmLabel, resolve } }));
+export const closeDialog = () => set({ dialog: null });
+
+// ---------- loading ----------
+const PAGE = 120;
+let itemsSeq = 0;
+
+export async function loadFacets() {
+  const facets = await api<Facets>("/facets");
+  set({ facets });
+}
+
+export async function loadBoards() {
+  const boards = await api<Board[]>("/boards");
+  const s = get();
+  const patch: Partial<MoodyState> = { boards };
+  if (s.target && !boards.some((b) => b.id === s.target)) { patch.target = null; prefs.set("target", null); }
+  // Opening a board shows its sections in the tree, once (you can fold it again).
+  if (s.route.name === "board" && s.board && s.board !== s.openedFor) {
+    const open = new Set(s.open);
+    const byId = new Map(boards.map((b) => [b.id, b]));
+    for (let b = byId.get(s.board); b; b = b.parent_id ? byId.get(b.parent_id) : undefined) if (b.children.length) open.add(b.id);
+    prefs.set("openBoards", [...open]);
+    patch.open = open;
+    patch.openedFor = s.board;
+  }
+  set(patch);
+}
+
+async function fetchItems(append: boolean) {
+  const s = get(), f = s.f, seq = ++itemsSeq;
+  const p = new URLSearchParams({ limit: String(PAGE), sort: s.sort, offset: String(append ? s.offset : 0) });
+  if (f.query) p.set("query", f.query);
+  if (f.kind) p.set("kind", f.kind);
+  if (f.project) p.set("project", f.project);
+  if (f.tag) p.set("tag", f.tag);
+  if (s.sort === "random") p.set("seed", String(s.shuffleSeed));
+  if (s.likedOnly) p.set("flag", "1");
+  const r = await api<{ items: Item[]; total: number }>("/items?" + p);
+  if (seq !== itemsSeq) return; // a newer query started; drop this one
+  const cur = get();
+  set({
+    offset: (append ? cur.offset : 0) + r.items.length,
+    items: append ? cur.items.concat(r.items) : r.items,
+    total: r.total,
+    ...(append ? {} : { sel: new Set<string>(), focus: null }),
+  });
+}
+
+export async function loadMore() {
+  const s = get();
+  if (s.route.name !== "organize" || s.loadingMore || s.offset >= s.total) return;
+  set({ loadingMore: true });
+  try { await fetchItems(true); } finally { set({ loadingMore: false }); }
+}
+
+/** Boards and selections load whole; filters, Liked and sort run here so they behave the same as in Organize. */
+function boardView(items: Item[]) {
+  const { f, likedOnly, bsort, shuffleSeed } = get();
+  const terms = (f.query || "").toLowerCase().split(/\s+/).filter(Boolean);
+  const out = items.filter((it) =>
+    it.flag >= 0 && (!likedOnly || it.flag === 1) && (!f.kind || it.kind === f.kind) && (!f.project || it.project === f.project) && (!f.tag || it.tags.includes(f.tag))
+    && terms.every((t) => `${it.title} ${it.project || ""} ${it.body || ""} ${it.tags.join(" ")} ${it.caption || ""}`.toLowerCase().includes(t)));
+  if (bsort === "new") out.sort((a, b) => b.created_at - a.created_at);
+  if (bsort === "old") out.sort((a, b) => a.created_at - b.created_at);
+  if (bsort === "random") {
+    const h = (id: string) => { let x = shuffleSeed; for (const ch of id) x = (x * 31 + ch.charCodeAt(0)) % 1000003; return x; };
+    out.sort((a, b) => h(a.id) - h(b.id));
+  }
+  return out;
+}
+
+function pruneSel(items: Item[]) {
+  const keys = new Set(items.map(keyOf)), sel = new Set([...get().sel].filter((k) => keys.has(k)));
+  return sel.size === get().sel.size ? {} : { sel };
+}
+
+/** Re-derive the gallery from the loaded board or selection (after a filter, sort or Liked change). */
+function applyBoardView() {
+  const s = get();
+  if (s.route.name === "selection" && s.selData) {
+    const items = boardView(s.selData.items);
+    return set({ items, total: items.length, ...pruneSel(items) });
+  }
+  if (s.route.name !== "board" || !s.boardData) return;
+  let items = boardView(s.boardData.items);
+  // Board order on a project keeps each section whole (an image saved in two sections shows in both); other sorts show it once.
+  if (!(hasSections(s) && s.bsort === "board")) {
+    const seen = new Set<string>();
+    items = items.filter((x) => !seen.has(x.id) && !!seen.add(x.id));
+  }
+  set({ items, total: new Set(items.map((x) => x.id)).size, ...pruneSel(items) });
+}
+
+export async function renderBoard(id: string) {
+  const bd = await api<BoardWithItems>(`/boards/${encodeURIComponent(id)}?deep=1`);
+  for (const it of bd.items) { it.board_ids = it.in_boards || [it.section!]; it.key = it.section + ":" + it.id; }
+  set({ boardData: bd, board: bd.id, boardStatus: null });
+  await loadBoards(); // fresh tree: an agent may have added or moved sections since the last paint
+  applyBoardView();
+}
+
+async function renderSelection(id: string) {
+  const s = get();
+  if (!s.selData || s.selData.id !== id) {
+    const selData = await api<Selection>("/selections/" + id).catch(() => ({ id, items: [] as Item[] }));
+    set({ selData });
+  }
+  applyBoardView();
+}
+
+export async function render() {
+  const r = get().route;
+  if (r.name === "organize") return fetchItems(false);
+  if (r.name === "boards") { await loadBoards(); return set((s) => ({ boardsVersion: s.boardsVersion + 1 })); }
+  if (r.name === "board" && r.arg) return renderBoard(r.arg);
+  if (r.name === "selection" && r.arg) return renderSelection(r.arg);
+}
+
+// ---------- routing ----------
+// Hash routes, the same as the old page so links keep working: #organize, #boards, #board/<id>, #item/<id>,
+// #design; a shared selection is the path /s/<id>.
+const ROUTES = new Set<RouteName>(["organize", "boards", "board", "design"]);
+const selPath = () => location.pathname.match(/^\/s\/([0-9a-f]+)/)?.[1];
+
+let routeSeq = 0;
+export async function route() {
+  const seq = ++routeSeq; // a newer navigation wins; an older one stops after its next await
+  let [head, arg] = location.hash.slice(1).split("/") as [string, string | undefined];
+  const sp = selPath();
+  if (!head && sp) { head = "selection"; arg = sp; }
+  if (head === "item" && arg) {
+    if (!get().items.length) { set({ route: sp ? { name: "selection", arg: sp } : { name: "organize" } }); await render(); }
+    if (seq !== routeSeq) return;
+    if (!get().items.some((x) => x.id === arg)) {
+      const it = await api<Item>("/items/" + arg).catch(() => null);
+      if (seq !== routeSeq) return;
+      if (it) set((s) => (s.items.some((x) => x.id === it.id) ? {} : { items: [it, ...s.items] }));
+    }
+    return openDetail(arg);
+  }
+  closeDetail();
+  const name: RouteName = head === "selection" ? "selection" : ROUTES.has(head as RouteName) ? (head as RouteName) : "organize"; // old links (explore, timeline, inbox, picks) land in Organize
+  const cur = get().route;
+  const next: Route = { name, arg: name === "board" || name === "selection" ? arg : undefined };
+  if (next.name !== cur.name || next.arg !== cur.arg) set({ sel: new Set(), focus: null });
+  if (next.name !== "board") set({ boardData: null, board: null });
+  set({ route: next });
+  if (name !== "selection" && sp) history.replaceState(null, "", "/" + location.hash); // left the shared page
+  scrollTop();
+  await render();
+}
+
+export const go = (hash: string) => { location.hash = hash; };
+
+// ---------- detail ----------
+export async function openDetail(id: string, key?: string) {
+  const s = get();
+  key = key || (s.detail?.id === id ? s.detail.key : keyOf(s.items.find((x) => x.id === id) || { id }));
+  set({ detail: { id, key }, focus: key });
+  const it = await api<ItemDetail>("/items/" + id);
+  if (get().detail?.id !== id) return;
+  set({ detailItem: it });
+  if (!it.seen) {
+    api("/items/" + id, { method: "PATCH", body: { seen: 1 } }).then(loadFacets).catch(() => {});
+  }
+  if (location.hash !== "#item/" + id && location.hash.startsWith("#item/")) history.replaceState(null, "", "#item/" + id);
+}
+export async function refreshDetail() {
+  const d = get().detail;
+  if (!d) return;
+  const it = await api<ItemDetail>("/items/" + d.id);
+  if (get().detail?.id === d.id) set({ detailItem: it });
+}
+export function closeDetail() {
+  const s = get();
+  if (!s.detail) return;
+  set({ detail: null, detailItem: null });
+  if (location.hash.startsWith("#item/")) {
+    const r = s.route;
+    history.replaceState(null, "", r.name === "selection" ? location.pathname : "#" + r.name + (r.name === "board" && s.board ? "/" + s.board : ""));
+  }
+}
+export function stepDetail(d: number) {
+  const s = get();
+  const i = s.items.findIndex((x) => keyOf(x) === s.detail?.key);
+  const n = s.items[i + d];
+  if (n) openDetail(n.id, keyOf(n));
+}
+
+// ---------- selection and focus ----------
+export function toggleSel(key: string, range = false) {
+  const s = get(), keys = s.items.map(keyOf), sel = new Set(s.sel);
+  let anchor = s.anchor;
+  if (range && anchor && keys.includes(anchor)) {
+    const [a, b] = [keys.indexOf(anchor), keys.indexOf(key)].sort((x, y) => x - y);
+    keys.slice(a, b + 1).forEach((x) => sel.add(x));
+  } else {
+    if (sel.has(key)) sel.delete(key); else sel.add(key);
+    anchor = key;
+  }
+  set({ sel, anchor });
+}
+export const selectAll = () => set((s) => ({ sel: new Set(s.items.map(keyOf)) }));
+export const clearSel = () => set({ sel: new Set() });
+export function moveFocus(d: number) {
+  const s = get(), keys = s.items.map(keyOf);
+  if (!keys.length) return;
+  let i = s.focus ? keys.indexOf(s.focus) : -1;
+  i = i < 0 ? 0 : Math.max(0, Math.min(keys.length - 1, i + d));
+  set({ focus: keys[i] });
+  document.querySelector(`[data-key="${CSS.escape(keys[i])}"]`)?.scrollIntoView({ block: "nearest" });
+}
+
+// ---------- edits ----------
+const withPatch = (items: Item[], ids: string[], body: Partial<Item>) =>
+  items.map((it) => (ids.includes(it.id) ? { ...it, ...body } : it));
+
+export async function patch(ids: string[], body: Partial<Item>) {
+  if (!ids.length) return;
+  await Promise.all(ids.map((id) => api("/items/" + id, { method: "PATCH", body })));
+  const s = get();
+  const next: Partial<MoodyState> = { items: withPatch(s.items, ids, body) }; // every copy on a project
+  if (s.boardData) next.boardData = { ...s.boardData, items: withPatch(s.boardData.items, ids, body) };
+  if (s.selData) next.selData = { ...s.selData, items: withPatch(s.selData.items, ids, body) };
+  if ("flag" in body && (body.flag === -1 || (s.likedOnly && body.flag === 0)) && !s.detail) { // gone from this view
+    next.items = next.items!.filter((x) => !ids.includes(x.id));
+    next.sel = new Set([...s.sel].filter((k) => !ids.includes(idOf(k))));
+    next.total = Math.max(0, s.total - ids.length);
+  }
+  set(next);
+  if (s.detail) refreshDetail();
+  if ("flag" in body) {
+    loadFacets();
+    const what = ({ 1: "Liked", "-1": "Disliked, hidden from your library", 0: "Cleared" } as Record<string, string>)[String(body.flag)];
+    toast(ids.length > 1 ? `${what} · ${ids.length} items` : what);
+  }
+}
+/** Heart: like, or clear a like. */
+export function toggleLike(id: string) {
+  const it = get().items.find((x) => x.id === id) || (get().detailItem?.id === id ? get().detailItem : null);
+  return patch([id], { flag: it?.flag === 1 ? 0 : 1 });
+}
+export function setFlag(id: string, f: 1 | -1) {
+  const it = get().detailItem?.id === id ? get().detailItem : get().items.find((x) => x.id === id);
+  return patch([id], { flag: it?.flag === f ? 0 : f });
+}
+export async function saveNote(id: string, note: string) {
+  await api("/items/" + id, { method: "PATCH", body: { note } });
+}
+export async function addTag(id: string, tag: string) {
+  const it = await api<ItemDetail>("/items/" + id);
+  if (it.tags.includes(tag)) return;
+  await patch([id], { tags: [...it.tags, tag] });
+  loadFacets();
+}
+export async function removeTag(id: string, tag: string) {
+  const it = await api<ItemDetail>("/items/" + id);
+  await patch([id], { tags: it.tags.filter((x) => x !== tag) });
+  loadFacets();
+}
+
+// ---------- boards ----------
+// Save, like Pinterest: the Save button uses the last board you saved to; the board name opens the picker.
+export function setTarget(id: string | null) { set({ target: id }); prefs.set("target", id); }
+
+export async function saveTo(boardId: string, ids: string[], { toggle = false } = {}) {
+  if (!ids.length) return;
+  let remove = false;
+  if (toggle) {
+    const board = await api<BoardWithItems>("/boards/" + boardId);
+    const have = new Set(board.items.map((i) => i.id));
+    remove = ids.every((id) => have.has(id));
+  }
+  await api(`/boards/${boardId}/items`, { method: remove ? "DELETE" : "POST", body: { ids } });
+  set((s) => ({
+    items: s.items.map((it) => {
+      if (!ids.includes(it.id)) return it;
+      const b = new Set(it.board_ids || []);
+      if (remove) b.delete(boardId); else b.add(boardId);
+      return { ...it, board_ids: [...b] };
+    }),
+  }));
+  setTarget(boardId);
+  await loadBoards();
+  if (get().detail) refreshDetail();
+  toast(`${remove ? "Removed from" : "Saved to"} ${boardName(boardId) || "board"}${ids.length > 1 ? ` · ${ids.length} items` : ""}`);
+}
+export function quickSave(ids: string[]) {
+  const t = get().target;
+  if (t && boardName(t)) return saveTo(t, ids, { toggle: true });
+  openPicker(null, ids);
+}
+
+export const openPicker = (rect: DOMRect | null, ids: string[], mode: PickerMode = "save") => set({ picker: { rect, ids, mode } });
+export const closePicker = () => set({ picker: null });
+
+/** Take the selected tiles off the section each one sits in (only that copy: the same image in another section stays). */
+async function removeSelected() {
+  const s = get(), bySec = new Map<string, string[]>();
+  for (const k of s.sel) {
+    const sec = k.includes(":") ? k.split(":")[0] : s.board!;
+    if (!bySec.has(sec)) bySec.set(sec, []);
+    bySec.get(sec)!.push(idOf(k));
+  }
+  for (const [sec, ids] of bySec) await api(`/boards/${sec}/items`, { method: "DELETE", body: { ids } });
+  return [...bySec.keys()];
+}
+export async function removeFromBoard() {
+  const n = selIds().length, from = await removeSelected();
+  set({ sel: new Set() });
+  toast(`Removed ${n} from ${from.length === 1 ? boardName(from[0]) : from.length + " sections"}`);
+  return renderBoard(get().board!);
+}
+export async function moveItems(target: string, ids: string[]) {
+  const from = await removeSelected();
+  await api(`/boards/${target}/items`, { method: "POST", body: { ids } });
+  set({ sel: new Set() });
+  toast(`Moved ${ids.length} from ${from.length === 1 ? boardName(from[0]) : from.length + " sections"} to ${boardPath(target)}`);
+  return renderBoard(get().board!);
+}
+export async function nestBoard(id: string, parent: string | null) {
+  try {
+    await api("/boards/" + id, { method: "PATCH", body: { parent } });
+  } catch (err) {
+    return void toast.error((err as Error).message);
+  }
+  if (parent) {
+    const open = new Set(get().open).add(parent);
+    prefs.set("openBoards", [...open]);
+    set({ open });
+  }
+  await loadBoards();
+  toast(parent ? `Moved into ${boardPath(parent)}` : "Moved to the top level");
+  const r = get().route;
+  if (r.name === "board") renderBoard(get().board!);
+  else if (r.name === "boards") set((s) => ({ boardsVersion: s.boardsVersion + 1 }));
+}
+export async function pickBoard(boardId: string) {
+  const p = get().picker;
+  if (!p) return;
+  closePicker();
+  if (p.mode === "move") return moveItems(boardId, p.ids);
+  if (p.mode === "nest") return nestBoard(p.ids[0], boardId);
+  return saveTo(boardId, p.ids);
+}
+export async function pickTopLevel() {
+  const p = get().picker;
+  closePicker();
+  if (p) return nestBoard(p.ids[0], null);
+}
+export async function pickNewBoard(initial: string) {
+  const p = get().picker;
+  if (!p) return;
+  closePicker();
+  const name = await askName("Create board", initial);
+  if (!name) return;
+  const b = await api<Board>("/boards", { method: "POST", body: { name } });
+  await loadBoards();
+  return p.mode === "move" ? moveItems(b.id, p.ids) : saveTo(b.id, p.ids);
+}
+export function toggleOpen(id: string) {
+  const open = new Set(get().open);
+  if (open.has(id)) open.delete(id); else open.add(id);
+  prefs.set("openBoards", [...open]);
+  set({ open });
+}
+export async function createBoard() {
+  const name = await askName("Create board", "", { description: "A board gathers work around one feeling." });
+  if (!name) return;
+  const b = await api<Board>("/boards", { method: "POST", body: { name } });
+  setTarget(b.id);
+  go("board/" + b.id);
+}
+export async function addSection() {
+  const bd = get().boardData;
+  if (!bd) return;
+  const name = await askName(`New section in “${bd.name}”`, "", { confirmLabel: "Add section" });
+  if (!name) return;
+  await api("/boards", { method: "POST", body: { name, parent: bd.id } });
+  const open = new Set(get().open).add(bd.id);
+  prefs.set("openBoards", [...open]);
+  set({ open });
+  await renderBoard(bd.id);
+}
+export async function deleteBoard() {
+  const bd = get().boardData;
+  if (!bd) return;
+  const ok = await askConfirm(`Delete “${bd.name}”?`, `The work stays in your library${bd.children.length ? ", and its sections move up a level" : ""}.`);
+  if (!ok) return;
+  await api("/boards/" + bd.id, { method: "DELETE" });
+  // Drop it locally first so the Boards page never asks for the deleted board.
+  set((st) => ({ boards: st.boards.filter((b) => b.id !== bd.id), board: st.board === bd.id ? null : st.board, boardData: null }));
+  await loadBoards();
+  go("boards");
+}
+export async function renameBoard(name: string) {
+  const bd = get().boardData;
+  if (!bd || !name.trim() || name === bd.name) return;
+  await api("/boards/" + bd.id, { method: "PATCH", body: { name } });
+  set({ boardData: { ...bd, name } });
+  loadBoards();
+}
+export async function describeBoard(description: string) {
+  const bd = get().boardData;
+  if (!bd || description === bd.description) return;
+  await api("/boards/" + bd.id, { method: "PATCH", body: { description } });
+  set({ boardData: { ...bd, description } });
+}
+export async function setCaption(itemId: string, boardId: string, caption: string) {
+  await api(`/boards/${boardId}/caption`, { method: "PUT", body: { id: itemId, caption } });
+}
+/** Drag to reorder a board without sections: drop `dragId` where `overId` was. */
+export async function reorder(dragId: string, overId: string) {
+  const s = get();
+  if (!s.boardData || dragId === overId) return;
+  const all = s.boardData.items.filter((i) => i.section === s.board).map((i) => i.id), from = all.indexOf(dragId);
+  const ids = all.filter((i) => i !== dragId), to = ids.indexOf(overId);
+  ids.splice(from < all.indexOf(overId) ? to + 1 : to, 0, dragId);
+  await api(`/boards/${s.board}/order`, { method: "PUT", body: { ids } });
+  return renderBoard(s.board!);
+}
+export async function exportBoard(send: boolean) {
+  const id = get().board;
+  if (!id) return;
+  set({ boardStatus: { text: send ? "Making the PDF and sending it to the reMarkable…" : "Making the PDF…" } });
+  try {
+    const r = await api<{ pdf: string; download: string; remarkable?: string }>(`/boards/${id}/export`, { method: "POST", body: { send } });
+    set({ boardStatus: { text: r.pdf.split("/").pop()! + (r.remarkable ? " · " + r.remarkable : ""), href: r.download.replace("http://moody.localhost", "") } });
+  } catch (err) {
+    set({ boardStatus: { text: "Export failed: " + (err as Error).message } });
+  }
+}
+
+// ---------- selections (/s/<id>): one link to many items, for agents ----------
+export async function copySelection(ids: string[]) {
+  const r = await api<{ id: string; count: number }>("/selections", { method: "POST", body: { ids } });
+  await copyText(`${location.origin}/s/${r.id}`);
+  toast(`Link copied · ${plural(r.count, "item")}`);
+}
+
+// ---------- toolbar ----------
+export function setFilter<K extends keyof Filters>(k: K, v: Filters[K]) {
+  set((s) => ({ f: { ...s.f, [k]: v } }));
+  scrollTop();
+  if (get().route.name === "boards") return go("organize");
+  refresh();
+}
+/** Re-run the current view after a filter, sort or Liked change: boards re-filter locally, Organize refetches. */
+function refresh() {
+  if (isBoardLike(get().route)) applyBoardView();
+  else if (get().route.name === "organize") fetchItems(false);
+}
+export function setSort(v: Sort) {
+  if (isBoardLike(get().route)) { set({ bsort: v }); prefs.set("bsort", v); }
+  else { set({ sort: v }); prefs.set("sort", v); }
+  scrollTop();
+  refresh();
+}
+export function toggleLiked() {
+  const likedOnly = !get().likedOnly;
+  set({ likedOnly });
+  prefs.set("likedOnly", likedOnly);
+  scrollTop();
+  refresh();
+}
+export function reshuffle() {
+  set((s) => ({ shuffleSeed: s.shuffleSeed + 1 }));
+  scrollTop();
+  refresh();
+}
+export function goProject(p: string) {
+  closeDetail();
+  set((s) => ({ f: { ...s.f, project: p } }));
+  if (get().route.name === "organize") refresh(); else go("organize");
+}
+export function setView(view: View) { set({ view }); prefs.set("view", view); }
+export function setSize(size: Size) { set({ size }); prefs.set("cellSize", size); }
+export function setSideOpen(open: boolean) { set({ sideOpen: open }); prefs.set("sideHidden", !open); }
+export const toggleSide = () => setSideOpen(!get().sideOpen);
+export function toggleTheme() {
+  const theme = get().theme === "dark" ? "light" : "dark";
+  document.documentElement.dataset.theme = theme;
+  prefs.set("theme", theme);
+  set({ theme });
+}
+export async function reindex() {
+  const t = toast.loading("Rescanning…");
+  try {
+    const r = await api<{ found: number }>("/reindex", { method: "POST" });
+    toast.success(`${r.found.toLocaleString()} items`, { id: t });
+  } catch (err) {
+    toast.error("Rescan failed: " + (err as Error).message, { id: t });
+  }
+  loadFacets();
+  render();
+}
+
+// Dev only: the store on window, for poking at state from the browser console.
+if (import.meta.env.DEV) (window as unknown as { __moody: typeof useMoody }).__moody = useMoody;
