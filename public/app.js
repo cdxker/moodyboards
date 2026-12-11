@@ -446,6 +446,7 @@ document.addEventListener("click", async (e) => {
     const dark = getComputedStyle(document.documentElement).colorScheme === "dark";
     document.documentElement.dataset.theme = dark ? "light" : "dark"; store.set("theme", dark ? "light" : "dark"); themeLabel(); return;
   }
+  if (c("#sideToggle")) return toggleSide();
   if (c("#keysBtn")) return $("#keys").classList.remove("hidden");
   if (c("#keysClose") || t.id === "keys") return $("#keys").classList.add("hidden");
 });
@@ -501,6 +502,7 @@ document.addEventListener("keydown", async (e) => {
   const k = e.key, ids = targetIds();
   if (k === "/") { e.preventDefault(); return $("#search").focus(); }
   if (k === "?") return $("#keys").classList.remove("hidden");
+  if (k === "[") return toggleSide();
   if (["boards", "board"].includes(S.route) && !S.detail) return;
   const lower = k.toLowerCase();
   if (lower === "l" || lower === "p") return patch(ids, { flag: 1 });
@@ -522,6 +524,7 @@ document.addEventListener("keydown", async (e) => {
   if (k === "Escape") { $("#filters").classList.add("hidden"); renderFilters(); }
 });
 window.addEventListener("hashchange", route);
+function toggleSide() { const hid = document.documentElement.classList.toggle("noside"); store.set("sideHidden", hid); $("#sideToggle").title = hid ? "Show sidebar ([)" : "Hide sidebar ([)"; }
 function themeLabel() { $("#themeLabel").textContent = getComputedStyle(document.documentElement).colorScheme === "dark" ? "Light Mode" : "Dark Mode"; }
 
 // ---------- boot ----------
