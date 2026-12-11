@@ -303,4 +303,7 @@ textarea.field { height: auto; min-height: 72px; padding: var(--sp-3) var(--sp-4
 .bcard .bsecs { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin: var(--sp-2) var(--sp-1) 0; }
 .bcard .bsecs .chip { padding: 0 var(--sp-3); background: var(--surface-1); color: var(--text-2); font-size: var(--fs-xs); height: 24px; }
 .bcard .bsecs .chip:hover { color: var(--text); }
-.pkpath { color: var(--text-2); font-weight: var(--fw-regular); }
+/* while searching, the board name stays readable and its place in the tree sits under it */
+.pkname { display: flex; flex-direction: column; }
+.pkname .pkn, .pkpath { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pkpath { color: var(--text-2); font-size: var(--fs-xs); font-weight: var(--fw-regular); }

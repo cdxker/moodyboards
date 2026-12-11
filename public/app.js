@@ -1,6 +1,6 @@
 // MoodyBoards page: one gallery (Organize = the whole library, and every board), the Moodboards
 // list, and a detail view. Every gallery has the same tiles, toolbar (filter, sort) and selection bar.
-import { ICON } from "/icons.js?v=14";
+import { ICON } from "/icons.js?v=15";
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s = "") => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -321,7 +321,7 @@ function renderPickerList(q) {
   const skip = pickerMode === "nest" ? new Set(subtreeIds(pickerIds[0])) : new Set();
   const list = S.boards.filter((b) => !skip.has(b.id) && (!ql || boardPath(b.id).toLowerCase().includes(ql)));
   const verb = { save: "Save", move: "Move", nest: "Put here" }[pickerMode];
-  $("#pkList").innerHTML = list.map((b) => `<button class="pkrow" data-pkboard="${b.id}" style="padding-left:${q ? 4 : 4 + b.depth * 16}px"><span class="pkcov">${b.cover_id ? `<img src="/thumb/${b.cover_id}" alt="" onerror="this.remove()">` : ""}</span><span class="pkname">${q && b.path.length ? `<span class="pkpath">${esc(b.path.join(" / "))} / </span>` : ""}${esc(b.name)}</span>${pickerMode === "save" && ids.has(b.id) ? `<span class="pksaved">Saved</span>` : `<span class="btn sm primary">${verb}</span>`}</button>`).join("")
+  $("#pkList").innerHTML = list.map((b) => `<button class="pkrow" data-pkboard="${b.id}" style="padding-left:${q ? 4 : 4 + b.depth * 16}px"><span class="pkcov">${b.cover_id ? `<img src="/thumb/${b.cover_id}" alt="" onerror="this.remove()">` : ""}</span><span class="pkname"><span class="pkn">${esc(b.name)}</span>${q && b.path.length ? `<span class="pkpath">in ${esc(b.path.join(" / "))}</span>` : ""}</span>${pickerMode === "save" && ids.has(b.id) ? `<span class="pksaved">Saved</span>` : `<span class="btn sm primary">${verb}</span>`}</button>`).join("")
     || `<p class="muted" style="font-size:13px;padding:8px 10px">No board called that yet.</p>`;
 }
 const subtreeIds = (id) => { const out = []; const walk = (bid) => { out.push(bid); (boardById(bid)?.children || []).forEach(walk); }; walk(id); return out; };
