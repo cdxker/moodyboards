@@ -1,6 +1,23 @@
 # MoodyBoards
 
-http://moody.localhost is one place to see, rate and gather everything made in music-lab, Poetry Studio and Pictures. It works like Lightroom for culling and like Midjourney moodboards for gathering. Agents reach it over MCP, and boards print to the reMarkable.
+http://moody.localhost is one place to see, like and gather everything made in music-lab, Poetry Studio and Pictures: Suno clips, videos, Midjourney plates, mixes, poems and agent delivery emails. You cull like in Lightroom and gather like on Pinterest or in Midjourney moodboards. Agents reach it over MCP, and boards print to the reMarkable.
+
+Node standard library only, no install or build step. The design system is live at http://moody.localhost/design.html, with a public snapshot at https://moodyboards-design.pages.dev (rebuilt by `design-site.sh`).
+
+## Using it
+
+The sidebar has two places, **Organize** (the whole library) and **Moodboards** (every board as a card), plus the board tree. `[` hides and shows the sidebar. Organize and every board use the same gallery, toolbar and selection bar.
+
+- **Like or dislike.** That's the only rating. The heart on a tile likes it, `L` likes, `D` dislikes and `U` clears. **Liked** in the toolbar shows only liked work. Agents never like or dislike anything.
+- **Layout and size.** The buttons at the top right switch between **Staggered** (Pinterest columns), **Square** (an even grid of square crops) and **Full** (even rows, every picture whole at one height per row). The chevron menu also sets the size: Tiny, Small, Medium or Large. Your choice is remembered.
+- **Loading.** Every tile's size is known before its picture arrives, from the measured width and height or a blurred 16px preview, so tiles never jump. Pictures fade in over the blur, and the next page loads before you reach the bottom.
+- **Filter and sort.** Search with `/`. **Filter** narrows by kind, project and tag. **Sort** has Newest, Oldest and Shuffle (Shuffle again reseeds the order). Boards add Board order, where you can drag tiles to rearrange them.
+- **Select.** Use the circle on a tile, shift-click or ctrl-click, `X` on the focused tile, or `Ctrl+A`. The selection bar can like, save to a board, move, remove from this board, or **Copy link**.
+- **Selection links.** **Copy link** makes `http://moody.localhost/s/<id>` without touching any board, for showing a few examples to an agent. A browser opens it as a gallery. curl gets a plain-text list with titles, paths and image URLs, and MCP agents read it with `get_selection`.
+- **Boards, projects and sections.** A board can hold sections, which are boards themselves, so a project like *Out of This Skin* can have Theme, Characters / Drummer, Characters / Siren, Room, Storyboard and Resources. A project page shows every section in order under its own header, and the breadcrumb and section chips move between them. Drag a board in the sidebar onto another to nest it, or use **Move** on the board header. Renamed boards keep their old names as aliases, so older scripts still find them.
+- **Save.** `B` saves to the last board you used. `S` opens the picker, which searches boards by name or path and can create a new board.
+- **Detail view.** `E`, `Enter` or `Space` opens a tile, arrows or `J`/`K` step through, `Esc` or `G` goes back. It holds the note, tags, boards and links for the item.
+- `?` lists every shortcut.
 
 ## Run
 
@@ -10,11 +27,11 @@ set -a; source ~/.env >/dev/null 2>&1; set +a; node --no-warnings server.mjs    
 
 It runs as the systemd user unit `moodyboards.service` (unit file in `systemd/`, installed to `~/.config/systemd/user/`), so it starts on boot and restarts if it crashes. The unit loads `~/.env` for the `IMAP_*` variables the email sync needs; without them everything else still works. Restart with `systemctl --user restart moodyboards`, read logs with `journalctl --user -u moodyboards -f`. Caddy serves `caddy/moody` at moody.localhost and moody.nightbrew; to install it, run `caddy/install.sh` from the root pane. It uses Node's standard library only, with no install or build step.
 
-Data lives in `~/.local/share/moodyboards/`: `moody.db` (SQLite), `thumbs/` (ffmpeg thumbnails, made on first view), `exports/` (board PDFs) and `mail/` (saved email attachments, one folder per email). It's kept outside the repo, so rebuilding the app never loses ratings or boards.
+Data lives in `~/.local/share/moodyboards/`: `moody.db` (SQLite), `thumbs/` (640px ffmpeg thumbnails, made on first view; their sizes and blurred previews are filled in on start and every 15 minutes), `exports/` (board PDFs) and `mail/` (saved email attachments, one folder per email). It's kept outside the repo, so rebuilding the app never loses likes or boards.
 
 ## What gets indexed (indexer.mjs)
 
-A rescan runs on start, every 15 minutes, and when you click **Rescan**. Scanners add new items or refresh existing ones. They never change ratings, flags, notes, tags or boards.
+A rescan runs on start, every 15 minutes, and when you click **Rescan**. Scanners add new items or refresh existing ones. They never change likes, notes, tags or boards.
 
 - **Clips**: every Suno clip in each project's `clips.json`, with that draft's lyrics and the style. A clip whose id appears in a downloaded file's name plays from that file. Otherwise it opens on Suno.
 - **Videos**: mp4, mov and webm files over 150 KB in finished-work folders (`build`, `delivery`, `outputs`, `out`, `renders`, `email`, `final`, …). Duplicate copies of the same file are skipped.
@@ -37,21 +54,19 @@ Agents email their work to me@cdxker.com: song links, videos, film deliveries an
 - **Project.** If the email links Suno clips the library knows, it takes their project. Otherwise the subject is matched against music-lab folder names plus a few aliases (`ALIASES` in `mail.mjs`), and if that fails it falls back to the category: Poem digest, Agent digest, Music Lab digest, Notebook transcriptions, Playlists, Research, Poem submissions or Agent mail. Every sync re-files emails whose guess has changed.
 - **Clips.** Every song an email links to gets the tag `emailed`. Tags are only ever added, so his own tags stay.
 - **Attachments.** Audio, video and image attachments over 20 KB are saved to `mail/<email id>/`. Each one becomes its own item, with the same project as the email and the email's page as its thread. If an attachment has the same name and size as a file already in the library, it isn't saved again, and the email links to the existing item instead.
-- **Incremental.** The `mail_sync` table stores the UIDVALIDITY and highest UID for each folder, so a rescan only fetches new mail and a sync with nothing new takes about 5 seconds. The first run backfills everything. Mail older than 14 days is marked seen, so only the last two weeks land in the Inbox. To backfill again, delete the folder's row from `mail_sync`. Email items aren't marked missing when a later scan doesn't see them, but attachment files are checked like manual items.
-
-## Words
-
-These follow `music-lab/GLOSSARY.md`. A **Clip** is one Suno result. A **Pick** is only what Denzell chooses. Agents can't set Picks or ratings; the MCP tools refuse.
-
-## Keys (Library and loupe)
-
-`1`–`5` rate, `0` clears the rating · `P` pick, `X` reject, `U` clear the flag · `6`–`9` set a color label · `B` adds the selection to the target board or removes it · arrows move · `E`, `Enter` or `Space` open the loupe, `Esc` or `G` go back to the grid · shift-click and ctrl-click select several, `Ctrl+A` selects all.
+- **Incremental.** The `mail_sync` table stores the UIDVALIDITY and highest UID for each folder, so a rescan only fetches new mail and a sync with nothing new takes about 5 seconds. The first run backfills everything. On the first import, mail older than 14 days is marked seen. To backfill again, delete the folder's row from `mail_sync`. Email items aren't marked missing when a later scan doesn't see them, but attachment files are checked like manual items.
 
 ## MCP
 
 Endpoint: `POST http://moody.localhost/mcp` (Streamable HTTP, JSON responses). It's registered in Claude Code (`claude mcp add --transport http --scope user moodyboards …`) and in Codex (`~/.codex/config.toml`).
 
-`search_items` takes `kind: "email"` for agent delivery emails. Tools: `search_items`, `get_item`, `add_item`, `annotate_item`, `list_boards`, `get_board`, `create_board`, `add_to_board`, `remove_from_board`, `export_board`, `reindex`. Call `add_item` with a path or link and the thread link, and the finished work lands in the Inbox with a link back to the conversation that made it.
+Tools: `search_items`, `get_item`, `add_item`, `annotate_item`, `list_boards`, `get_board`, `create_board`, `move_board`, `add_to_board`, `remove_from_board`, `export_board`, `get_selection`, `reindex`.
+
+- Call `add_item` with a path or link and the thread link, and finished work lands in the library with a link back to the conversation that made it.
+- Boards are named by id, by name, or by path with a spaced slash: `"Out of This Skin / Storyboard"`. `add_item` and `add_to_board` create any missing boards along a path. A plain name means a top-level board first, then an alias, then a section only if exactly one has that name.
+- `get_board` with `deep: true` returns a project with every section's items. `list_boards` returns each board's path, parent and total.
+- `search_items` takes `kind: "email"` for agent delivery emails.
+- Likes and dislikes are Denzell's alone; the tools refuse to set them.
 
 ## reMarkable
 
