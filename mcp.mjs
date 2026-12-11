@@ -44,6 +44,7 @@ const TOOLS = [
     inputSchema: { type: "object", required: ["id"], properties: { id: { type: "string" }, tags: { type: "array", items: { type: "string" } },
       note: { type: "string" }, thread: { type: "string" } } } },
   { name: "list_boards", description: "List moodboards with item counts.", inputSchema: { type: "object", properties: {} } },
+  { name: "get_selection", description: "Images Denzell selected and shared as a link (moody.nightbrew/s/<id> or moody.localhost/s/<id>), usually examples of what he likes. Returns each item with its file path. Pass the whole link or the id.", inputSchema: { type: "object", required: ["link"], properties: { link: { type: "string" } } } },
   { name: "get_board", description: "One board and its items in order.", inputSchema: { type: "object", required: ["board"], properties: { board: { type: "string", description: "id or name" } } } },
   { name: "create_board", description: "Create a moodboard (returns the existing one if the name is taken).",
     inputSchema: { type: "object", required: ["name"], properties: { name: { type: "string" }, description: { type: "string" } } } },
@@ -103,6 +104,10 @@ async function callTool(name, a = {}, ctx) {
         note: a.note ? (it.note ? it.note + "\n" + a.note : a.note) : undefined, thread: a.thread }), port);
     }
     case "list_boards": return D.listBoards().map((b) => ({ id: b.id, name: b.name, description: b.description, count: b.count, view: `http://moody.localhost/#board/${b.id}` }));
+    case "get_selection": {
+      const s = D.getSelection(a.link); if (!s) throw new Error("no such selection");
+      return { id: s.id, view: `http://moody.localhost/s/${s.id}`, items: s.items.map((i) => slim(i, port)) };
+    }
     case "get_board": {
       const b = D.findBoard(a.board); if (!b) throw new Error("no such board");
       return { ...b, view: `http://moody.localhost/#board/${b.id}`, items: D.boardItems(b.id).map((i) => ({ ...slim(i, port), caption: i.caption })) };
@@ -125,7 +130,7 @@ export async function handleMcp(req, res, ctx) {
     const ok = (result) => ({ jsonrpc: "2.0", id: m.id, result });
     if (m.method === "initialize") return ok({ protocolVersion: m.params?.protocolVersion || "2025-06-18", capabilities: { tools: {} },
       serverInfo: { name: "moodyboards", version: "0.1.0" },
-      instructions: "MoodyBoards is Denzell's library of everything he and his agents make. When you finish a video, image, song or poem for him, call add_item with its path or link and the thread link. Likes and dislikes are his alone." });
+      instructions: "MoodyBoards is Denzell's library of everything he and his agents make. When you finish a video, image, song or poem for him, call add_item with its path or link and the thread link. Likes and dislikes are his alone. A link with /s/<id> is a selection of examples he picked: read it with get_selection." });
     if (m.method === "ping") return ok({});
     if (m.method === "tools/list") return ok({ tools: TOOLS });
     if (m.method === "tools/call") {

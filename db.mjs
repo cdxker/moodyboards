@@ -55,6 +55,11 @@ CREATE TABLE IF NOT EXISTS board_items (
   added_at INTEGER NOT NULL,
   PRIMARY KEY (board_id, item_id)
 );
+CREATE TABLE IF NOT EXISTS selections (
+  id TEXT PRIMARY KEY,
+  ids TEXT NOT NULL,          -- JSON array of item ids, in the order they were picked
+  created_at INTEGER NOT NULL
+);
 PRAGMA foreign_keys = ON;
 `);
 
@@ -163,6 +168,20 @@ export function findBoard(ref) {
   if (!ref) return null;
   return db.prepare("SELECT * FROM boards WHERE id = ? OR lower(name) = lower(?)").get(ref, ref) || null;
 }
+// Selections: a short link to a handful of items, for showing an agent examples. Not a board.
+export function createSelection(ids) {
+  const clean = [...new Set((ids || []).map(String))].filter((id) => getItem(id)).slice(0, 500);
+  if (!clean.length) throw new Error("no items");
+  const id = hid("sel:" + clean.join(",")).slice(0, 8); // the same images always give the same link
+  db.prepare("INSERT OR IGNORE INTO selections (id, ids, created_at) VALUES (?, ?, ?)").run(id, JSON.stringify(clean), Date.now());
+  return getSelection(id);
+}
+export function getSelection(id) {
+  const r = db.prepare("SELECT * FROM selections WHERE id = ?").get(String(id || "").replace(/^.*\/s\//, "").replace(/[^0-9a-f]/g, ""));
+  if (!r) return null;
+  return { id: r.id, created_at: r.created_at, items: JSON.parse(r.ids).map(getItem).filter(Boolean) };
+}
+
 export function createBoard(name, description = "") {
   const existing = findBoard(name);
   if (existing) return existing;

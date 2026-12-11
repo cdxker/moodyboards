@@ -72,6 +72,8 @@ async function api(req, res, url) {
   if (a === "items" && b && req.method === "GET") { const it = D.getItem(b); return it ? json(res, 200, it) : json(res, 404, { error: "not found" }); }
   if (a === "items" && b && req.method === "PATCH") return json(res, 200, D.updateItem(b, body));
   if (a === "facets") return json(res, 200, D.facets());
+  if (a === "selections" && !b && req.method === "POST") { const s = D.createSelection(body.ids); return json(res, 201, { id: s.id, count: s.items.length }); }
+  if (a === "selections" && b && req.method === "GET") { const s = D.getSelection(b); return s ? json(res, 200, s) : json(res, 404, { error: "no such selection" }); }
   if (a === "timeline") {
     const rows = D.db.prepare(`SELECT strftime('%Y-%W', created_at / 1000, 'unixepoch', 'localtime') wk, min(created_at) start, kind, count(*) n
       FROM items WHERE missing = 0 AND flag >= 0 GROUP BY wk, kind ORDER BY wk DESC`).all();
@@ -117,6 +119,17 @@ const server = http.createServer(async (req, res) => {
       const html = renderEmail(id);
       res.writeHead(html ? 200 : 404, { "content-type": "text/html; charset=utf-8" });
       return res.end(html || "<h1>No such email</h1>");
+    }
+    if (head === "s" && id) { // a selection link: the gallery for people, a plain list for agents and curl
+      const s = D.getSelection(id);
+      if (!s) { res.writeHead(404, { "content-type": "text/plain" }); return res.end("No such selection\n"); }
+      if (!(req.headers.accept || "").includes("text/html")) {
+        const base = `http://${req.headers.host || "moody.localhost"}`;
+        const lines = s.items.map((it, i) => `${i + 1}. ${it.title || "Untitled"} (${it.kind}${it.project ? ", " + it.project : ""})\n   ${it.path || it.url || ""}\n   image: ${base}/file/${it.id}`);
+        res.writeHead(200, { "content-type": "text/plain; charset=utf-8" });
+        return res.end(`MoodyBoards selection ${s.id}: ${s.items.length} items Denzell picked as examples he likes.\n\n${lines.join("\n")}\n`);
+      }
+      return sendFile(req, res, join(PUBLIC, "index.html"), "no-cache");
     }
     if (head === "print") { res.writeHead(200, { "content-type": "text/html; charset=utf-8" }); return res.end(renderPrint(decodeURIComponent(id))); }
     if (head === "exports") return sendFile(req, res, join(D.EXPORT_DIR, basename(decodeURIComponent(id))));
