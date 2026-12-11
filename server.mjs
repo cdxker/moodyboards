@@ -58,6 +58,36 @@ async function thumb(item) {
   await pending.get(item.id);
   return existsSync(out) ? out : null;
 }
+// Width, height and a ~16px blurred preview of a thumbnail, stored on the item for the gallery layout.
+function jpegSize(buf) {
+  for (let i = 2; i + 9 < buf.length;) {
+    if (buf[i] !== 0xff) return null;
+    const m = buf[i + 1], len = buf.readUInt16BE(i + 2);
+    if ((m >= 0xc0 && m <= 0xcf) && ![0xc4, 0xc8, 0xcc].includes(m)) return { h: buf.readUInt16BE(i + 5), w: buf.readUInt16BE(i + 7) };
+    i += 2 + len;
+  }
+  return null;
+}
+async function shape(item, file) {
+  try {
+    const size = jpegSize(readFileSync(file)); if (!size) return;
+    const { stdout } = await run("ffmpeg", ["-loglevel", "error", "-i", file, "-vf", "scale=16:-2:flags=area", "-q:v", "5", "-f", "mjpeg", "pipe:1"], { encoding: "buffer", timeout: 10000 });
+    D.setThumbMeta(item.id, size.w, size.h, "data:image/jpeg;base64," + stdout.toString("base64"));
+    item.w = size.w;
+  } catch {}
+}
+// On start and after each rescan: make missing thumbnails and shapes in the background, a few at a time.
+let shaping = false;
+async function backfillShapes() {
+  if (shaping) return; shaping = true;
+  let n = 0;
+  try {
+    for (let batch; (batch = D.itemsMissingShape(24)).length;) {
+      await Promise.all(batch.map(async (it) => { const f = await thumb(it); f ? await shape(it, f) : null; if (it.w == null) D.setThumbMeta(it.id, 0, 0, null); })); // 0 = no picture, don't retry
+      n += batch.length;
+    }
+  } finally { shaping = false; if (n) console.log(`shapes: ${n} thumbnails measured`); }
+}
 
 async function api(req, res, url) {
   const parts = url.pathname.split("/").filter(Boolean).slice(1); // after "api"
@@ -79,7 +109,7 @@ async function api(req, res, url) {
       FROM items WHERE missing = 0 AND flag >= 0 GROUP BY wk, kind ORDER BY wk DESC`).all();
     return json(res, 200, rows);
   }
-  if (a === "reindex" && req.method === "POST") return json(res, 200, reindex(() => {}));
+  if (a === "reindex" && req.method === "POST") { const r = reindex(() => {}); backfillShapes(); return json(res, 200, r); }
   if (a === "boards" && !b && req.method === "GET") return json(res, 200, D.listBoards());
   if (a === "boards" && !b && req.method === "POST") return json(res, 201, D.createBoard(body.name, body.description, body.parent || null));
   if (a === "boards" && b) {
@@ -119,7 +149,9 @@ const server = http.createServer(async (req, res) => {
       if (it.thumb_url && !it.path) { res.writeHead(302, { location: it.thumb_url }); return res.end(); }
       // Audio and emails without a cover have no picture to pull a frame from; skip ffmpeg.
       if (it.kind === "audio" || it.kind === "email") { res.writeHead(404); return res.end(); }
-      return sendFile(req, res, await thumb(it));
+      const file = await thumb(it);
+      if (file && it.w == null) shape(it, file); // measured in the background; the next page load lays it out exactly
+      return sendFile(req, res, file);
     }
     if (head === "email") {
       const html = renderEmail(id);
@@ -152,5 +184,6 @@ const server = http.createServer(async (req, res) => {
 server.listen(PORT, "127.0.0.1", () => {
   console.log(`MoodyBoards on http://127.0.0.1:${PORT}`);
   reindex();
-  setInterval(() => { try { reindex(() => {}); } catch (e) { console.error(e); } }, 15 * 60 * 1000);
+  backfillShapes();
+  setInterval(() => { try { reindex(() => {}); backfillShapes(); } catch (e) { console.error(e); } }, 15 * 60 * 1000);
 });

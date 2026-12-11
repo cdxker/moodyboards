@@ -63,6 +63,16 @@ CREATE TABLE IF NOT EXISTS selections (
 PRAGMA foreign_keys = ON;
 `);
 
+// Thumbnail shape and a tiny blurred preview, so the gallery can lay a tile out at its final size before the
+// picture arrives (w, h = thumbnail pixels; lqip = ~16px-wide JPEG data URI).
+const itemCols = db.prepare("PRAGMA table_info(items)").all().map((c) => c.name);
+for (const [c, t] of [["w", "INTEGER"], ["h", "INTEGER"], ["lqip", "TEXT"]]) if (!itemCols.includes(c)) db.exec(`ALTER TABLE items ADD COLUMN ${c} ${t}`);
+export function setThumbMeta(id, w, h, lqip) { db.prepare("UPDATE items SET w = ?, h = ?, lqip = ? WHERE id = ?").run(w, h, lqip, id); }
+export function itemsMissingShape(limit = 50) {
+  return db.prepare(`SELECT * FROM items WHERE missing = 0 AND w IS NULL AND path IS NOT NULL AND kind IN ('image', 'video', 'song')
+    ORDER BY created_at DESC LIMIT ?`).all(limit);
+}
+
 // Boards nest: a project board holds section boards, which can hold more. parent_id NULL = top level.
 const boardCols = db.prepare("PRAGMA table_info(boards)").all().map((c) => c.name);
 if (!boardCols.includes("parent_id")) db.exec("ALTER TABLE boards ADD COLUMN parent_id TEXT");
@@ -148,11 +158,14 @@ export function searchItems(q = {}) {
       p["t" + i] = `%${t}%`;
     });
   }
-  const order = { new: "created_at DESC", old: "created_at ASC", rating: "rating DESC, created_at DESC", added: "added_at DESC", random: "random()" }[q.sort] || "created_at DESC";
+  // Shuffle is a fixed permutation per seed ((rowid * a + b) mod a prime), so it can page like any other order.
+  const seed = Math.abs(Number(q.seed) || 1), A = 1103 + (seed * 7919) % 99991, B = (seed * 104729) % 1000003;
+  const order = { new: "created_at DESC", old: "created_at ASC", rating: "rating DESC, created_at DESC", added: "added_at DESC",
+    random: `((rowid * ${A} + ${B}) % 1000003), rowid` }[q.sort] || "created_at DESC";
   const limit = Math.min(Number(q.limit) || 200, 2000), offset = Number(q.offset) || 0;
   const sql = `FROM items WHERE ${where.join(" AND ")}`;
   const total = db.prepare(`SELECT count(*) n ${sql}`).get(p).n;
-  const rows = db.prepare(`SELECT id, kind, title, path, url, audio, thumb_url, project, source, created_at, rating, flag, color, tags, seen, thread, substr(body, 1, 400) AS body,
+  const rows = db.prepare(`SELECT id, kind, title, path, url, audio, thumb_url, project, source, created_at, rating, flag, color, tags, seen, thread, w, h, lqip, substr(body, 1, 400) AS body,
     (SELECT group_concat(board_id) FROM board_items WHERE item_id = items.id) AS board_ids ${sql} ORDER BY ${order} LIMIT ${limit} OFFSET ${offset}`).all(p);
   return { total, items: rows.map((r) => ({ ...r, tags: r.tags ? r.tags.split(",") : [], board_ids: r.board_ids ? r.board_ids.split(",") : [] })) };
 }

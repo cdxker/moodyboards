@@ -1,6 +1,6 @@
 // MoodyBoards page: one gallery (Organize = the whole library, and every board), the Moodboards
 // list, and a detail view. Every gallery has the same tiles, toolbar (filter, sort) and selection bar.
-import { ICON } from "/icons.js?v=15";
+import { ICON } from "/icons.js?v=17";
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s = "") => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -19,7 +19,7 @@ const PAGE = 120;
 const S = {
   route: "organize", f: { kind: null, project: null, tag: null, query: "" },
   items: [], total: 0, offset: 0, sel: new Set(), anchor: null, focus: null,
-  sort: store.get("sort", "new"), bsort: store.get("bsort", "board"), likedOnly: store.get("likedOnly", false), shuffleSeed: 1,
+  sort: store.get("sort", "new"), bsort: store.get("bsort", "board"), likedOnly: store.get("likedOnly", false), shuffleSeed: 1 + Math.floor(Math.random() * 1e6),
   boards: [], target: store.get("target", null), facets: null, board: null, detail: null, open: new Set(store.get("openBoards", [])),
 };
 // A tile's key: on a project an image saved in two sections shows twice, once per section, so selection, focus
@@ -43,7 +43,7 @@ function params(extra = {}) {
   return p;
 }
 async function fetchItems(append) {
-  const extra = { sort: S.sort, offset: append ? S.offset : 0 };
+  const extra = { sort: S.sort, offset: append ? S.offset : 0, ...(S.sort === "random" ? { seed: S.shuffleSeed } : {}) };
   if (S.likedOnly) extra.flag = 1;
   const r = await api("/items?" + params(extra));
   S.offset = (append ? S.offset : 0) + r.items.length;
@@ -56,8 +56,12 @@ function media(it, mode = "tile") {
   if (it.kind === "poem") return `<div class="poemtile">${mode === "tile" && it.title ? `<b>${esc(it.title.slice(0, 60))}</b>` : ""}${esc((it.body || "").slice(0, 700))}</div>`;
   if (it.kind === "email") return `<div class="mailtile"><b>${esc((it.title || "Email").slice(0, 90))}</b>${esc((it.body || "").slice(0, 360))}</div>`;
   if (it.kind === "audio" && !it.thumb_url) return `<div class="audiotile">${ICON.note}</div>`;
-  return `<img loading="lazy" src="/thumb/${it.id}" alt="" onerror="this.outerHTML='<div class=&quot;audiotile&quot;>${ICON.note.replace(/"/g, "&quot;")}</div>'">`;
+  return `<img class="pic${seenPics.has(it.id) ? " ok" : ""}" ${eager(it) ? `loading="eager" fetchpriority="high"` : `loading="lazy"`} decoding="async" src="/thumb/${it.id}" alt="" onerror="this.outerHTML='<div class=&quot;audiotile&quot;>${ICON.note.replace(/"/g, "&quot;")}</div>'">`;
 }
+// The first screenful loads first; everything below waits until it nears the viewport.
+let eagerIds = new Set();
+const seenPics = new Set(); // pictures already shown once: on any redraw they appear at once, no fade or blur
+const eager = (it) => eagerIds.has(it.id);
 // Small square thumb for collages, strips and the filmstrip: poem text, a note for sound with no art, else the image.
 const NOTE_FALLBACK = `<div class=&quot;sound&quot;>${ICON.note.replace(/"/g, "&quot;")}</div>`;
 function miniHTML(it, chars = 120) {
@@ -78,13 +82,25 @@ function saveBar(it) {
     <button class="btn ${saved ? "on" : "primary"}" data-qsave="${it.id}" title="${saved ? "Saved. Click to remove" : "Save (B)"}">${saved ? "Saved" : "Save"}</button></div>`;
 }
 // The one tile, used by every gallery: a select circle, a heart, and the title (a caption field on boards).
+// Height / width of the tile, known before the picture loads: the thumbnail's measured shape, else a stand-in by kind.
+function ratio(it) {
+  if (it.kind === "poem") return 1.25;
+  if (it.kind === "email") return 0.8;
+  if (it.kind === "audio" && !it.thumb_url) return 0.75;
+  if (it.w > 0 && it.h > 0) return it.h / it.w;
+  if (it.kind === "song") return 1;      // Suno cover art is square
+  if (it.kind === "video") return 9 / 16;
+  return natural.get(it.id) || 1;        // not measured yet: learn it when the picture arrives
+}
+const natural = new Map();
 function tileHTML(it) {
   const onBoard = S.route === "board", key = keyOf(it), on = S.sel.has(key);
   const capBoard = onBoard ? it.section || S.board : null;
   const inner = it.kind === "video" ? `<video src="/file/${it.id}" poster="/thumb/${it.id}" muted loop playsinline preload="none"></video>` : media(it);
+  const ph = it.lqip ? ` style="background-image:url(${it.lqip})"` : ""; // blurred preview until the picture fades in
   const drag = onBoard && S.bsort === "board" && !hasSections();
   const kind = it.kind !== "image" ? `<em>${kindName(it.kind)}</em>` : "";
-  return `<div class="tile ${on ? "picked" : ""} ${S.focus === key ? "sel" : ""}" ${drag ? `draggable="true"` : ""} data-id="${it.id}" data-key="${key}">${inner}
+  return `<div class="tile ${on ? "picked" : ""} ${S.focus === key ? "sel" : ""} ${seenPics.has(it.id) ? "ld" : ""}" ${drag ? `draggable="true"` : ""} data-id="${it.id}" data-key="${key}"${ph}>${inner}
     <button class="mbtn check start ${on ? "on" : ""}" data-tsel="${key}" title="Select (X)" aria-pressed="${on}">${on ? ICON.check : ""}</button>
     <button class="mbtn like end ${it.flag === 1 ? "on" : ""}" data-qlike="${it.id}" title="Like (L)" aria-pressed="${it.flag === 1}">${ICON.heart}</button>
     <div class="cap">${onBoard ? `<input data-cap="${it.id}" data-capb="${capBoard}" value="${esc(it.caption || "")}" placeholder="${esc(it.title || "Untitled")}">` : `<span>${esc(it.title || "Untitled")}</span>`}${kind}</div></div>`;
@@ -119,7 +135,9 @@ function emptyText() {
 function paintGallery() {
   renderGalbar();
   const keys = new Set(S.items.map(keyOf)); for (const k of [...S.sel]) if (!keys.has(k)) S.sel.delete(k);
+  eagerIds = new Set(S.items.slice(0, 16).map((x) => x.id));
   $("#gallery").innerHTML = hasSections() && S.bsort === "board" ? groupedHTML() : S.items.map(tileHTML).join("");
+  layout();
   $("#galEmpty").textContent = emptyText();
   $("#galEmpty").classList.toggle("hidden", S.items.length > 0);
   renderSel();
@@ -138,11 +156,59 @@ function groupedHTML() {
   }
   return html;
 }
+// ---------- masonry ----------
+// Pinterest-style: columns of --cell width, each tile goes to the shortest column, in reading order (left to right).
+// Sizes come from ratio(), so a tile's place is final before its picture loads, and new tiles only add below.
+const GAP = 2;
+function layout() {
+  const g = $("#gallery"); if (!g || !g.children.length) { if (g) g.style.height = ""; return; }
+  const W = g.clientWidth, cell = Number(getComputedStyle(document.documentElement).getPropertyValue("--cell").replace("px", "")) || 290;
+  const cols = innerWidth <= 640 ? 2 : Math.max(1, Math.floor((W + GAP) / (cell + GAP)));
+  const cw = (W - GAP * (cols - 1)) / cols, heights = new Array(cols).fill(0);
+  const byKey = new Map(S.items.map((x) => [keyOf(x), x]));
+  for (const el of g.children) {
+    if (el.classList.contains("ghead")) {         // a section header spans every column
+      const top = Math.max(...heights);
+      el.style.cssText = `position:absolute;left:0;width:${W}px;transform:translate(0,${top}px)`;
+      heights.fill(top + el.offsetHeight); continue;
+    }
+    const it = byKey.get(el.dataset.key); if (!it) continue;
+    let c = 0; for (let i = 1; i < cols; i++) if (heights[i] < heights[c] - 0.5) c = i;
+    const h = Math.round(cw * ratio(it)), pos = `${cw}|${h}|${Math.round(c * (cw + GAP))}|${heights[c]}`;
+    if (el._pos !== pos) { // only touch tiles whose place changed: appending a page leaves the rest alone
+      el._pos = pos; el.style.width = cw + "px"; el.style.height = h + "px";
+      el.style.transform = `translate(${Math.round(c * (cw + GAP))}px,${heights[c]}px)`;
+    }
+    heights[c] += h + GAP;
+  }
+  g.style.height = Math.max(...heights) + "px";
+}
+// The next page loads by itself when the bottom of the gallery comes within a screen of view.
+let loadingMore = false;
+new IntersectionObserver((es) => {
+  if (es.some((e) => e.isIntersecting) && S.route === "organize" && $("#loadMore") && !loadingMore) { loadingMore = true; renderOrganize(true); }
+}, { root: $("#main"), rootMargin: "0px 0px 1200px 0px" }).observe($("#more"));
+let layoutRaf = 0;
+const relayout = () => { cancelAnimationFrame(layoutRaf); layoutRaf = requestAnimationFrame(layout); };
+new ResizeObserver(relayout).observe($("#main"));
+// Pictures fade in over their blurred preview. One not measured yet teaches the layout its shape (a one-time move).
+document.addEventListener("load", (e) => {
+  const img = e.target; if (!img.classList?.contains("pic")) return;
+  img.classList.add("ok");
+  const tile = img.closest(".tile"); if (tile) seenPics.add(tile.dataset.id); setTimeout(() => tile?.classList.add("ld"), 300); // after the fade
+  const it = tile && S.items.find((x) => x.id === tile.dataset.id);
+  if (it && !(it.w > 0) && !natural.has(it.id) && img.naturalWidth) { natural.set(it.id, img.naturalHeight / img.naturalWidth); relayout(); }
+}, true);
 async function renderOrganize(append = false) {
   $("#bhead").classList.add("hidden");
+  const had = S.items.length;
   await fetchItems(append);
-  paintGallery();
-  $("#more").innerHTML = S.offset < S.total && S.sort !== "random" ? `<button class="btn" id="loadMore">Show more</button>` : "";
+  if (append && $("#gallery").children.length) { // add the new page below; tiles already on screen stay untouched
+    $("#gallery").insertAdjacentHTML("beforeend", S.items.slice(had).map(tileHTML).join(""));
+    layout(); renderGalbar(); renderSel();
+  } else paintGallery();
+  $("#more").innerHTML = S.offset < S.total ? `<button class="btn" id="loadMore">Show more</button>` : "";
+  loadingMore = false;
 }
 // Boards load whole; filters, Liked and sort run here so they behave the same as in Organize.
 let boardData = null;
@@ -275,8 +341,16 @@ async function patch(ids, body) {
   const what = "flag" in body ? ({ 1: "Liked", "-1": "Disliked, hidden from your library", 0: "Cleared" })[body.flag] : null;
   if (what) toast(ids.length > 1 ? `${what} · ${ids.length} items` : what);
 }
+// Update marks in place (never rebuild a tile: that would reload its picture and make it flash).
 function refreshMarks() {
-  for (const el of $$("#gallery .tile")) { const it = S.items.find((x) => keyOf(x) === el.dataset.key); if (it) { const n = document.createElement("div"); n.innerHTML = tileHTML(it); el.replaceWith(n.firstElementChild); } }
+  const byKey = new Map(S.items.map((x) => [keyOf(x), x]));
+  for (const el of $$("#gallery .tile")) {
+    const it = byKey.get(el.dataset.key); if (!it) continue;
+    const on = S.sel.has(el.dataset.key), liked = it.flag === 1;
+    el.classList.toggle("picked", on); el.classList.toggle("sel", S.focus === el.dataset.key);
+    const ck = el.querySelector("[data-tsel]"); if (ck) { ck.classList.toggle("on", on); ck.setAttribute("aria-pressed", on); ck.innerHTML = on ? ICON.check : ""; }
+    const lk = el.querySelector("[data-qlike]"); if (lk) { lk.classList.toggle("on", liked); lk.setAttribute("aria-pressed", liked); }
+  }
   $("#gallery").classList.toggle("selecting", S.sel.size > 0);
 }
 // Save, like Pinterest: the Save button uses the last board you saved to; the board name opens the picker.
@@ -451,7 +525,7 @@ document.addEventListener("click", async (e) => {
   if (c("[data-fproject]")) { const p = c("[data-fproject]").dataset.fproject; return setFilter("project", S.f.project === p ? null : p); }
   if (c("[data-ftag]")) { const g = c("[data-ftag]").dataset.ftag; return setFilter("tag", S.f.tag === g ? null : g); }
   if (c("[data-unf]")) { const k = c("[data-unf]").dataset.unf; return setFilter(k, null); }
-  if (c("#loadMore")) return renderOrganize(true);
+  if (c("#loadMore")) { if (loadingMore) return; loadingMore = true; return renderOrganize(true); }
   if (c(".bcard a")) return;
   if (c(".bcard")) { location.hash = "board/" + c(".bcard").dataset.board; return; }
   if (c("#newBoard")) { const name = prompt("Name the new board"); if (!name) return; const b = await api("/boards", { method: "POST", body: { name } }); setTarget(b.id); location.hash = "board/" + b.id; return; }
@@ -490,7 +564,7 @@ let searchT;
 $("#search").addEventListener("input", (e) => { clearTimeout(searchT); searchT = setTimeout(() => { S.f.query = e.target.value.trim(); $("#main").scrollTop = 0; if (S.route === "boards") location.hash = "organize"; else render(); }, 230); });
 $("#projectFilter").addEventListener("input", renderFilters);
 document.addEventListener("input", (e) => { if (e.target.id === "pkSearch") renderPickerList(e.target.value); });
-$("#size").addEventListener("input", (e) => { document.documentElement.style.setProperty("--cell", e.target.value + "px"); store.set("size", e.target.value); });
+$("#size").addEventListener("input", (e) => { document.documentElement.style.setProperty("--cell", e.target.value + "px"); store.set("size", e.target.value); relayout(); });
 // hover-play videos
 $("#gallery").addEventListener("mouseover", (e) => { const v = e.target.closest(".tile")?.querySelector("video"); if (v && v.paused) v.play().catch(() => {}); });
 $("#gallery").addEventListener("mouseout", (e) => { const tile = e.target.closest(".tile"); if (tile && !tile.contains(e.relatedTarget)) tile.querySelector("video")?.pause(); });
