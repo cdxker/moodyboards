@@ -2,7 +2,7 @@
 
 http://moody.localhost is one place to see, like and gather everything made in music-lab, Poetry Studio and Pictures: Suno clips, videos, Midjourney plates, mixes, poems and agent delivery emails. You cull like in Lightroom and gather like on Pinterest or in Midjourney moodboards. Agents reach it over MCP, and boards print to the reMarkable.
 
-Node standard library only, no install or build step. The design system is live at http://moody.localhost/design.html, with a public snapshot at https://moodyboards-design.pages.dev (rebuilt by `design-site.sh`).
+The server is Node's standard library only. The page is a React app in `web/` (Vite, Tailwind, shadcn/ui), built once into `web/dist`. The design system is live at http://moody.localhost/design.html, with a public snapshot at https://moodyboards-design.pages.dev (rebuilt by `design-site.sh`).
 
 ## Using it
 
@@ -25,9 +25,34 @@ The sidebar has two places, **Organize** (the whole library) and **Moodboards** 
 set -a; source ~/.env >/dev/null 2>&1; set +a; node --no-warnings server.mjs     # 127.0.0.1:5230; PORT, MUSIC_LAB, MOODY_DATA override
 ```
 
-It runs as the systemd user unit `moodyboards.service` (unit file in `systemd/`, installed to `~/.config/systemd/user/`), so it starts on boot and restarts if it crashes. The unit loads `~/.env` for the `IMAP_*` variables the email sync needs; without them everything else still works. Restart with `systemctl --user restart moodyboards`, read logs with `journalctl --user -u moodyboards -f`. Caddy serves `caddy/moody` at moody.localhost and moody.nightbrew; to install it, run `caddy/install.sh` from the root pane. It uses Node's standard library only, with no install or build step.
+It runs as the systemd user unit `moodyboards.service` (unit file in `systemd/`, installed to `~/.config/systemd/user/`), so it starts on boot and restarts if it crashes. The unit loads `~/.env` for the `IMAP_*` variables the email sync needs; without them everything else still works. Restart with `systemctl --user restart moodyboards`, read logs with `journalctl --user -u moodyboards -f`. Caddy serves `caddy/moody` at moody.localhost and moody.nightbrew; to install it, run `caddy/install.sh` from the root pane. The server needs no install. It serves the built page from `web/dist`, so build it once after cloning and again after pulling changes to `web/`. The server reads the built files on each request, so a rebuild needs no restart:
+
+```sh
+cd web && npm install && npm run build    # writes web/dist; the server shows a short notice until it exists
+```
 
 Data lives in `~/.local/share/moodyboards/`: `moody.db` (SQLite), `thumbs/` (640px ffmpeg thumbnails, made on first view; their sizes and blurred previews are filled in on start and every 15 minutes), `exports/` (board PDFs) and `mail/` (saved email attachments, one folder per email). It's kept outside the repo, so rebuilding the app never loses likes or boards.
+
+## Web app (web/)
+
+React 19 and TypeScript on Vite, styled with Tailwind v4, with controls from [shadcn/ui](https://ui.shadcn.com) (new-york style, Lucide icons, Radix underneath).
+
+```sh
+cd web
+npm run dev          # http://127.0.0.1:5231 with hot reload; /api, /thumb, /file, /mcp … proxy to MOODY_API or 127.0.0.1:5230
+npm run typecheck
+npm run build        # tsc -b && vite build → web/dist (index.html, design.html, hashed assets)
+```
+
+To try changes without touching the real library, run a second server on a copy of the data (`MOODY_DATA=<copy> PORT=5232 node server.mjs`) and start the dev server with `MOODY_API=http://127.0.0.1:5232`.
+
+- `src/index.css` is the design system: the MoodyBoards palette for light and dark, mapped onto shadcn's variables (`--primary` is the brand colour, `--accent` the hover surface), plus the type scale, radii, shadows and easing. Components take their look only from these tokens, never a one-off colour, size or radius.
+- `src/components/ui/` holds the shadcn components, added with `npx shadcn@latest add <name>` and then restyled (pill buttons, three control heights, the brand check in menus). Everything else in `src/components/` is MoodyBoards: the sidebar and board tree, top bar, filters, gallery and tiles, board header, boards page, detail view, board picker and dialogs.
+- `src/lib/store.ts` is one zustand store with every action: routing, loading, selection, likes, boards and sections. `src/lib/layout.ts` is the pure gallery layout (Staggered, Square and Full), and `src/hooks/use-keyboard.ts` has the shortcuts.
+- Routes are the old hashes, so links keep working: `#organize`, `#boards`, `#board/<id>`, `#item/<id>`, `#design`, and `/s/<id>` for selections. Preferences keep their `moody:*` keys in localStorage.
+- `src/design/DesignPage.tsx` is the design system page, built as `design.html`.
+
+The previous plain-JavaScript page is kept in `legacy-public/` for reference. Nothing serves it.
 
 ## What gets indexed (indexer.mjs)
 
