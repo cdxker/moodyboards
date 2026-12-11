@@ -7,10 +7,11 @@
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect x='3' y='3' width='11' height='15' rx='3' fill='%23e4572e'/><rect x='18' y='3' width='11' height='9' rx='3' fill='%23f2b8a6'/><rect x='3' y='21' width='11' height='8' rx='3' fill='%23f2b8a6'/><rect x='18' y='15' width='11' height='14' rx='3' fill='%23e4572e'/></svg>">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap">
-<link rel="stylesheet" href="/style.css?v=10">
+<link rel="stylesheet" href="/tokens.css?v=11">
+<link rel="stylesheet" href="/style.css?v=11">
 <script>try { const t = localStorage.getItem("moody:theme"); if (t) document.documentElement.dataset.theme = JSON.parse(t); if (localStorage.getItem("moody:sideHidden") === "true") document.documentElement.classList.add("noside"); } catch {}</script>
 </head>
-<body>
+<body class="app">
 <aside class="side" id="side">
   <a class="brand" href="#organize">MoodyBoards</a>
   <nav>
@@ -28,7 +29,7 @@
 
 <div class="page">
   <header class="bar">
-    <button id="sideToggle" class="sidetoggle" title="Hide sidebar ([)" aria-label="Toggle sidebar"><svg viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M9.5 4.5v15"/></svg></button>
+    <button id="sideToggle" class="ibtn lg framed sidetoggle" title="Hide sidebar ([)" aria-label="Toggle sidebar"><svg viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M9.5 4.5v15"/></svg></button>
     <div class="searchbox">
       <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
       <input id="search" type="search" placeholder="What are you looking for?" autocomplete="off" spellcheck="false">
@@ -40,28 +41,28 @@
     </div>
   </header>
 
-  <section id="filters" class="filters hidden">
-    <div class="fcard"><h4>Kind</h4><div class="seg" id="fKind"></div></div>
-    <div class="fcard"><h4>Project</h4><input id="projectFilter" type="search" placeholder="Filter projects"><div id="projects" class="plist"></div></div>
-    <div class="fcard"><h4>Tags</h4><div id="tags" class="seg wrap"></div></div>
+  <section id="filters" class="filters panel hidden">
+    <div class="fcard well"><h4>Kind</h4><div class="seg" id="fKind"></div></div>
+    <div class="fcard well"><h4>Project</h4><input id="projectFilter" class="field sm" type="search" placeholder="Filter projects"><div id="projects" class="plist"></div></div>
+    <div class="fcard well"><h4>Tags</h4><div id="tags" class="seg wrap"></div></div>
   </section>
 
   <main id="main">
     <!-- The one gallery: Organize (your whole library) and every board use it -->
     <section id="v-gallery" class="view">
-      <div id="bhead" class="bpanel hidden">
+      <div id="bhead" class="bpanel panel hidden">
         <div class="bmain">
           <input id="boardName" class="bname" spellcheck="false">
           <textarea id="boardDesc" class="bdesc" rows="2" placeholder="What this board feels like"></textarea>
         </div>
-        <div class="bside">
-          <div class="arow"><span>Export</span><button class="act" id="boardPdf">PDF</button><button class="act" id="boardSend">reMarkable</button></div>
-          <div class="arow"><span>Board</span><button class="act danger" id="boardDelete">Delete</button></div>
+        <div class="bside well">
+          <div class="arow"><span>Export</span><button class="btn sm" id="boardPdf">PDF</button><button class="btn sm" id="boardSend">reMarkable</button></div>
+          <div class="arow"><span>Board</span><button class="btn sm danger" id="boardDelete">Delete</button></div>
           <p id="boardStatus" class="status"></p>
         </div>
       </div>
       <div class="galbar" id="galbar"></div>
-      <div id="selBar" class="bselbar hidden"></div>
+      <div id="selBar" class="selbar panel hidden"></div>
       <div id="gallery" class="masonry gallery"></div>
       <p class="lede hidden" id="galEmpty"></p>
       <div id="more" class="more"></div>
@@ -69,7 +70,7 @@
 
     <!-- Moodboards -->
     <section id="v-boards" class="view hidden">
-      <div class="phead"><h1>Moodboards</h1><button class="primary" id="newBoard">Create board</button></div>
+      <div class="phead"><h1>Moodboards</h1><button class="btn primary" id="newBoard">Create board</button></div>
       <p class="lede">A board gathers work around one feeling. In Organize, tap the circle on anything, then Save to board.</p>
       <div id="boardGrid" class="boardgrid"></div>
     </section>
@@ -80,14 +81,14 @@
 <!-- Detail view -->
 <div id="detail" class="detail hidden" tabindex="-1">
   <div class="dstage" id="dstage"></div>
-  <button class="dclose" id="dclose" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  <button class="ibtn filled dclose" id="dclose" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
   <aside class="dpanel" id="dpanel"></aside>
   <div class="dfilm" id="dfilm"></div>
 </div>
 
-<div id="picker" class="picker hidden"></div>
+<div id="picker" class="picker popover hidden"></div>
 
-<div id="keys" class="modal hidden"><div class="mcard">
+<div id="keys" class="modal hidden"><div class="mcard popover">
   <h3>Shortcuts</h3>
   <dl>
     <dt><kbd>L</kbd> <kbd>D</kbd> <kbd>U</kbd></dt><dd>Like, dislike, clear</dd>
@@ -102,9 +103,9 @@
     <dt>Shift click circle</dt><dd>Select a run</dd>
     <dt><kbd>Ctrl</kbd> <kbd>A</kbd></dt><dd>Select all</dd>
   </dl>
-  <button class="act" id="keysClose">Close</button>
+  <button class="btn" id="keysClose">Close</button>
 </div></div>
 <div id="toast" class="toast"></div>
-<script type="module" src="/app.js?v=10"></script>
+<script type="module" src="/app.js?v=11"></script>
 </body>
 </html>

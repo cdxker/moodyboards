@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MoodyBoards design system</title>
+<meta name="claude:search" content="The MoodyBoards design system: colour, type, space, shape, icon and motion tokens, and every component of the MoodyBoards library app shown live in light and dark. Buttons, icon buttons, controls on pictures, chips, fields, toolbars, gallery tiles, board cards, popovers and dialogs, built from the same CSS the app uses.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap">
+<link rel="stylesheet" href="/tokens.css?v=11">
+<link rel="stylesheet" href="/style.css?v=11">
+<style>
+/* Page layout only. Every component below uses the app's own classes from style.css. */
+body { background: var(--bg); }
+.ds-top { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: var(--sp-4); flex-wrap: wrap; padding: var(--sp-4) max(var(--gutter), 16px); background: var(--bg); border-bottom: 1px solid var(--line); }
+.ds-top h1 { margin: 0; font-size: var(--fs-xl); font-weight: var(--fw-medium); letter-spacing: -0.01em; }
+.ds-top a { margin-left: auto; color: var(--text-2); font-size: var(--fs-sm); }
+.ds-top a:hover { color: var(--text); }
+.ds-intro { padding: var(--sp-8) max(var(--gutter), 16px) var(--sp-4); display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--sp-8); }
+.ds-intro h2 { margin: 0 0 var(--sp-3); font-size: var(--fs-2xl); font-weight: var(--fw-medium); letter-spacing: -0.015em; line-height: var(--lh-tight); }
+.ds-intro p { margin: 0; color: var(--text-2); font-size: var(--fs-lg); max-width: 60ch; }
+.ds-rules { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--sp-2); }
+.ds-rules li { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: var(--sp-2); font-size: var(--fs-md); }
+.ds-rules li svg { width: var(--icon-md); height: var(--icon-md); color: var(--accent); margin-top: 1px; }
+.ds-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.ds-cols.one { grid-template-columns: minmax(0, 1fr); }
+.ds-col { min-width: 0; padding: var(--sp-6) max(var(--gutter), 16px) var(--sp-8); background: var(--bg); color: var(--text); }
+.ds-col > .ds-label { display: flex; align-items: center; gap: var(--sp-2); margin-bottom: var(--sp-2); color: var(--text-2); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.ds-sec { padding: var(--sp-6) 0; border-top: 1px solid var(--line); }
+.ds-sec:first-of-type { border-top: 0; }
+.ds-sec h3 { margin: 0 0 var(--sp-1); font-size: var(--fs-xl); font-weight: var(--fw-medium); letter-spacing: -0.01em; }
+.ds-sec > p { margin: 0 0 var(--sp-4); color: var(--text-2); max-width: 64ch; }
+.ds-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); margin-bottom: var(--sp-3); }
+.ds-row > small { width: 100%; color: var(--text-3); font-size: var(--fs-xs); }
+.ds-sw { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--sp-2); }
+.ds-sw div { display: grid; grid-template-columns: 36px minmax(0, 1fr); align-items: center; gap: var(--sp-2); }
+.ds-sw i { width: 36px; height: 36px; border-radius: var(--r-sm); box-shadow: inset 0 0 0 1px var(--line); }
+.ds-sw b { display: block; font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.ds-sw span { color: var(--text-2); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.ds-type div { display: grid; grid-template-columns: 76px minmax(0, 1fr); align-items: baseline; gap: var(--sp-3); padding: var(--sp-1) 0; }
+.ds-type small { color: var(--text-2); font-size: var(--fs-xs); }
+.ds-type p { margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ds-boxes { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-4); }
+.ds-boxes figure { margin: 0; display: grid; justify-items: center; gap: var(--sp-1); color: var(--text-2); font-size: var(--fs-xs); }
+.ds-boxes .sp { background: var(--accent); border-radius: 2px; }
+.ds-boxes .rd { width: 56px; height: 56px; background: var(--surface-2); }
+.ds-boxes .el { width: 96px; height: 56px; background: var(--bg); border-radius: var(--r-md); }
+.ds-icons { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: var(--sp-2); }
+.ds-icons figure { margin: 0; display: grid; justify-items: center; gap: var(--sp-2); padding: var(--sp-3) var(--sp-1); border-radius: var(--r-sm); background: var(--surface-1); color: var(--text); font-size: var(--fs-xs); }
+.ds-icons figcaption { color: var(--text-2); }
+.ds-sizes { display: flex; gap: var(--sp-6); align-items: flex-end; margin-bottom: var(--sp-4); }
+.ds-sizes figure { margin: 0; display: grid; justify-items: center; gap: var(--sp-1); color: var(--text-2); font-size: var(--fs-xs); }
+.ds-sizes .a svg { width: var(--icon-sm); height: var(--icon-sm); }
+.ds-sizes .b svg { width: var(--icon-md); height: var(--icon-md); }
+.ds-sizes .c svg { width: var(--icon-lg); height: var(--icon-lg); }
+.ds-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-3); }
+.ds-tiles figure { margin: 0; display: grid; gap: var(--sp-2); }
+.ds-tiles figcaption { color: var(--text-2); font-size: var(--fs-xs); }
+.ds-tiles .tile { border-radius: var(--r-md); cursor: default; margin: 0; }
+.ds-tiles .tile img { aspect-ratio: 4 / 5; object-fit: cover; }
+.tile.show .mbtn, .tile.show .cap { opacity: 1; }
+.ds-anatomy { position: relative; }
+.ds-anatomy .mark { position: absolute; border: 1px dashed var(--accent); border-radius: var(--r-full); pointer-events: none; }
+.ds-gal .masonry { columns: 3; }
+.ds-stack { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: var(--sp-4); align-items: start; }
+.ds-static { position: static; transform: none; opacity: 1; }
+.ds-picker { position: static; width: 100%; max-width: 320px; }
+.ds-dialog { width: 100%; padding: var(--sp-6); }
+.ds-dialog h3 { margin: 0 0 var(--sp-2); font-size: var(--fs-xl); font-weight: var(--fw-medium); }
+.ds-dialog p { margin: 0 0 var(--sp-5); color: var(--text-2); }
+.ds-nav { width: 220px; padding: var(--sp-2); }
+@media (max-width: 1100px) { .ds-cols { grid-template-columns: minmax(0, 1fr); } .ds-intro { grid-template-columns: minmax(0, 1fr); gap: var(--sp-5); } }
+@media (max-width: 600px) { .ds-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .ds-gal .masonry { columns: 2; } .ds-type div { grid-template-columns: 56px minmax(0, 1fr); } }
+</style>
+</head>
+<body>
+<header class="ds-top">
+  <h1>MoodyBoards design system</h1>
+  <div class="seg" id="mode"><button data-mode="both" class="on">Light and dark</button><button data-mode="light">Light</button><button data-mode="dark">Dark</button></div>
+  <a href="/">Open MoodyBoards</a>
+</header>
+
+<section class="ds-intro">
+  <div>
+    <h2>One set of parts for every view</h2>
+    <p>Organize and every board are the same gallery. These tokens and components are the only ones the app uses; this page loads the app's own stylesheet and icons, so what you see here is what ships.</p>
+  </div>
+  <ul class="ds-rules" id="rules"></ul>
+</section>
+
+<div class="ds-cols" id="cols"></div>
+
+<script type="module">
+import { ICON } from "/icons.js?v=11";
+const esc = (s = "") => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const get = (u) => fetch(u).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+
+const RULES = [
+  "Every control on a picture is the same 32px round chip with an 18px icon, 10px in from the edge. Select sits top left, the heart top right.",
+  "Icons come in three sizes, 16, 20 and 24, always with a 1.75 stroke. A control never sets its own icon size outside those.",
+  "Controls share three heights: 32 small, 40 regular, 48 for the search bar. Buttons, selects, fields and icon buttons line up.",
+  "One accent, used for selection, the primary action, where you are, and a liked heart. Nothing else is coloured.",
+  "Type is DM Sans in six sizes and three weights. Poems keep Newsreader on paper.",
+];
+document.getElementById("rules").innerHTML = RULES.map((r) => `<li>${ICON.check}<span>${esc(r)}</span></li>`).join("");
+
+const [imgs, boards] = await Promise.all([get("/api/items?kind=image&limit=9&sort=new"), get("/api/boards")]);
+const pics = (imgs?.items || []).slice(0, 9);
+const pic = (i) => pics[i % Math.max(1, pics.length)];
+const thumb = (it) => (it ? `<img src="/thumb/${it.id}" alt="">` : `<div class="sound">${ICON.note}</div>`);
+const board = boards?.[0];
+
+const SW = [["--bg", "Ground"], ["--surface-1", "Surface 1"], ["--surface-2", "Surface 2"], ["--line", "Line"], ["--text", "Text"], ["--text-2", "Text 2"], ["--text-3", "Text 3"], ["--accent", "Accent"], ["--accent-soft", "Accent soft"], ["--accent-text", "Accent text"], ["--danger", "Danger"], ["--paper", "Paper"]];
+const TYPE = [["--fs-2xl", "28 Page", "Out of This Skin", 500], ["--fs-xl", "20 Section", "Save to board", 500], ["--fs-lg", "16 Input", "What are you looking for?", 400], ["--fs-md", "14 Body", "3,614 items in your library", 400], ["--fs-sm", "13 Small", "out-of-this-skin, 2 days ago", 400], ["--fs-xs", "12 Label", "Clip", 500]];
+const tile = (it, cls, opts = {}) => `<div class="tile ${cls}">${thumb(it)}
+  <button class="mbtn check start ${opts.sel ? "on" : ""}">${opts.sel ? ICON.check : ""}</button>
+  <button class="mbtn like end ${opts.liked ? "on" : ""}">${ICON.heart}</button>
+  <div class="cap"><span>${esc(it?.title || "Untitled")}</span>${opts.kind ? `<em>${opts.kind}</em>` : ""}</div></div>`;
+
+function section(title, note, body) { return `<section class="ds-sec"><h3>${title}</h3>${note ? `<p>${note}</p>` : ""}${body}</section>`; }
+
+function column(theme) {
+  return `<div class="ds-col" data-theme="${theme}"><div class="ds-label">${theme === "light" ? ICON.sun : ICON.sidebar}${theme === "light" ? "Light" : "Dark"}</div>
+  ${section("Colour", "Neutrals do the work. The accent marks only what you chose or where you are.", `<div class="ds-sw">${SW.map(([v, n]) => `<div><i style="background:var(${v})"></i><p style="margin:0"><b>${n}</b><span data-var="${v}"></span></p></div>`).join("")}</div>`)}
+  ${section("Type", "", `<div class="ds-type">${TYPE.map(([v, l, t, w]) => `<div><small>${l}</small><p style="font-size:var(${v});font-weight:${w}">${esc(t)}</p></div>`).join("")}<div><small>Poem</small><p style="font:var(--fs-lg)/1.55 var(--serif);background:var(--paper);color:var(--ink);padding:var(--sp-3) var(--sp-4);border-radius:var(--r-sm);white-space:normal">I keep the window open so the rain can find me</p></div></div>`)}
+  ${section("Space, shape and depth", "A 4px grid. Five radii from kbd to pill. Two shadows: resting bars and lifted popovers.", `
+    <div class="ds-boxes" style="margin-bottom:var(--sp-5)">${[1, 2, 3, 4, 5, 6, 8].map((n) => `<figure><div class="sp" style="width:var(--sp-${n});height:var(--sp-${n})"></div>${n * 4}</figure>`).join("")}</div>
+    <div class="ds-boxes" style="margin-bottom:var(--sp-5)">${[["xs", 6], ["sm", 10], ["md", 14], ["lg", 20], ["full", "pill"]].map(([k, v]) => `<figure><div class="rd" style="border-radius:var(--r-${k})"></div>${v}</figure>`).join("")}</div>
+    <div class="ds-boxes"><figure><div class="el" style="box-shadow:var(--shadow-1);border:1px solid var(--line)"></div>Resting</figure><figure><div class="el" style="box-shadow:var(--shadow-2)"></div>Lifted</figure></div>`)}
+  ${section("Icons", "One drawing grid and one stroke. Size comes from the control around the icon.", `
+    <div class="ds-sizes"><figure class="a">${ICON.heart}16 small</figure><figure class="b">${ICON.heart}20 regular</figure><figure class="c">${ICON.heart}24 large</figure></div>
+    <div class="ds-icons">${Object.keys(ICON).map((k) => `<figure>${ICON[k]}<figcaption>${k}</figcaption></figure>`).join("")}</div>`)}
+  ${section("Buttons", "Pill shaped, bold label. Regular is 40px, small is 32px. Pressed or on reads as solid ink.", `
+    <div class="ds-row"><button class="btn primary">Save</button><button class="btn">${ICON.heart}Liked</button><button class="btn on">${ICON.filter}Filter</button><button class="btn ghost">${ICON.shuffle}Shuffle again</button><button class="btn" disabled>Disabled</button></div>
+    <div class="ds-row"><button class="btn sm primary">Save</button><button class="btn sm">${ICON.board}Save to board</button><button class="btn sm on">Done</button><button class="btn sm ghost">Select all</button><button class="btn sm danger">Remove from board</button></div>`)}
+  ${section("Icon buttons", "A round hit area the same height as the buttons beside it. Framed is for the top bar, filled for the detail view.", `
+    <div class="ds-row"><button class="ibtn sm">${ICON.ext}</button><button class="ibtn">${ICON.x}</button><button class="ibtn filled like on">${ICON.heart}</button><button class="ibtn filled">${ICON.down}</button><button class="ibtn lg framed">${ICON.sidebar}</button><small>32 small, 40 regular, 48 large. Liked fills the heart in the accent.</small></div>`)}
+  ${section("Controls on pictures", "The fix for uneven icons: select and like are one component, a 32px dark glass chip with an 18px icon, both 10px from the corner. They appear on hover; a selected or liked one stays.", `
+    <div class="ds-tiles">
+      <figure>${tile(pic(0), "show", { kind: "" })}<figcaption>Hover</figcaption></figure>
+      <figure>${tile(pic(1), "picked show", { sel: true })}<figcaption>Selected</figcaption></figure>
+      <figure>${tile(pic(2), "", { liked: true })}<figcaption>Liked, at rest</figcaption></figure>
+    </div>`)}
+  ${section("Chips, tags and small labels", "", `
+    <div class="ds-row"><span class="chip">Clips<button>${ICON.x}</button></span><span class="chip">#moodboard<button>${ICON.x}</button></span><span class="tag">bedroom pop</span><span class="tag accent">#siren<button>×</button></span><span class="count">208</span><kbd>L</kbd><kbd>[</kbd></div>`)}
+  ${section("Fields and choices", "Fields are filled pills that gain an accent edge on focus.", `
+    <div class="ds-row" style="max-width:420px"><input class="field" placeholder="Search boards"><input class="field sm" placeholder="Add a tag and press Enter"><textarea class="field" placeholder="Note to future you: why this one matters"></textarea></div>
+    <div class="ds-row"><label class="select"><span>Sort</span><select><option>Newest</option><option>Oldest</option><option>Shuffle</option></select></label><div class="seg"><button class="on">All</button><button>Clips</button><button>Videos</button><button>Images</button></div></div>`)}
+  ${section("Gallery toolbar and selection", "The same bar heads Organize and every board.", `
+    <div class="galbar"><span class="gcount">208 items</span><button class="btn on">${ICON.heart}<span>Liked</span></button><button class="btn">${ICON.filter}<span>Filter</span></button><label class="select"><span>Sort</span><select><option>Board order</option></select></label></div>
+    <div class="selbar panel" style="position:static"><b>3 selected</b><button class="btn sm">${ICON.heart}Like</button><button class="btn sm">${ICON.board}Save to board</button><button class="btn sm danger">Remove from board</button><button class="btn sm ghost">Select all</button><button class="btn sm on">Done</button></div>`)}
+  ${section("Gallery", "Masonry with 2px seams and 14px outer corners.", `<div class="ds-gal"><div class="masonry gallery">${pics.slice(3, 9).map((it, i) => tile(it, i === 1 ? "picked" : "", { sel: i === 1, liked: i === 4 })).join("")}</div></div>`)}
+  ${section("Boards, popover and dialog", "", `<div class="ds-stack">
+    ${board ? `<div class="bcard"><div class="col">${[0, 1, 2].map((i) => `<div>${thumb(pic(i + 5))}</div>`).join("")}</div><div class="bm"><b>${esc(board.name)}</b><span>${board.count} saved</span></div></div>` : ""}
+    <div class="picker popover ds-picker"><div class="pkh">Save to board</div><input class="field sm" placeholder="Search boards"><div class="pklist">${(boards || []).slice(0, 3).map((b, i) => `<div class="pkrow"><span class="pkcov">${b.cover_id ? `<img src="/thumb/${b.cover_id}" alt="">` : ""}</span><span class="pkname">${esc(b.name)}</span>${i === 0 ? `<span class="pksaved">Saved</span>` : `<span class="btn sm primary" style="opacity:${i === 1 ? 1 : 0}">Save</span>`}</div>`).join("")}</div><div class="pkrow pknew"><span class="pkcov">${ICON.plus}</span><span class="pkname">Create board</span></div></div>
+    <div style="display:grid;gap:var(--sp-4)">
+      <div class="popover ds-dialog"><h3>Delete this board?</h3><p>The work stays in your library.</p><div class="ds-row" style="margin:0;justify-content:flex-end"><button class="btn">Cancel</button><button class="btn primary">Delete</button></div></div>
+      <div class="toast ds-static" style="justify-self:start">Saved to Out of This Skin</div>
+      <div class="ds-nav"><a class="nav on">${ICON.grid}Organize</a><a class="nav">${ICON.board}Moodboards</a></div>
+    </div></div>`)}
+  </div>`;
+}
+
+const cols = document.getElementById("cols");
+function paint(mode) {
+  const themes = mode === "both" ? ["light", "dark"] : [mode];
+  cols.className = "ds-cols" + (themes.length === 1 ? " one" : "");
+  cols.innerHTML = themes.map(column).join("");
+  for (const col of cols.querySelectorAll(".ds-col")) {
+    const cs = getComputedStyle(col);
+    for (const el of col.querySelectorAll("[data-var]")) el.textContent = cs.getPropertyValue(el.dataset.var).trim();
+  }
+  document.querySelectorAll("#mode button").forEach((b) => b.classList.toggle("on", b.dataset.mode === mode));
+}
+document.getElementById("mode").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) paint(b.dataset.mode); });
+paint(innerWidth < 1100 ? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light") : "both");
+</script>
+</body>
+</html>

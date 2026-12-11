@@ -1,5 +1,6 @@
 // MoodyBoards page: one gallery (Organize = the whole library, and every board), the Moodboards
 // list, and a detail view. Every gallery has the same tiles, toolbar (filter, sort) and selection bar.
+import { ICON } from "/icons.js?v=11";
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s = "") => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -14,18 +15,6 @@ const KIND_PL = { song: "Clips", video: "Videos", image: "Images", poem: "Poems"
 const kindName = (k, n = 1) => (n === 1 ? KIND : KIND_PL)[k] || k.charAt(0).toUpperCase() + k.slice(1);
 const TEXTY = new Set(["poem", "email"]);
 const PAGE = 120;
-const ICON = {
-  heart: `<svg viewBox="0 0 24 24"><path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 7.5 2.6C19.5 15.4 12 20 12 20z"/></svg>`,
-  down: `<svg viewBox="0 0 24 24"><path d="M9.5 14.5v4.2a2 2 0 0 0 2 2l.6-.1 3.4-6.1V4.5H7.4a1.8 1.8 0 0 0-1.8 1.5l-1.1 6.2a1.8 1.8 0 0 0 1.8 2.3zM15.5 4.5h3v10h-3"/></svg>`,
-  caret: `<svg viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></svg>`,
-  plus: `<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>`,
-  x: `<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>`,
-  ext: `<svg viewBox="0 0 24 24"><path d="M14 4.5h5.5V10M19.5 4.5 11 13M18 14v4.5a1 1 0 0 1-1 1H5.5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1H10"/></svg>`,
-  dl: `<svg viewBox="0 0 24 24"><path d="M12 4v11M7.5 11 12 15.5 16.5 11M5 19.5h14"/></svg>`,
-  thread: `<svg viewBox="0 0 24 24"><path d="M5 5.5h14v10H9l-4 3.5z"/></svg>`,
-  board: `<svg viewBox="0 0 24 24"><rect x="7.5" y="3.5" width="13" height="15" rx="2"/><path d="M4.5 7v11.5a2 2 0 0 0 2 2H16"/></svg>`,
-  note: `<svg viewBox="0 0 24 24"><path d="M9 18V6l11-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/></svg>`,
-};
 
 const S = {
   route: "organize", f: { kind: null, project: null, tag: null, query: "" },
@@ -77,20 +66,19 @@ const boardName = (id) => S.boards.find((b) => b.id === id)?.name;
 function saveBar(it) {
   const tb = S.target && boardName(S.target) ? S.target : null;
   const saved = tb && (it.board_ids || []).includes(tb);
-  return `<div class="savebar"><button class="bpick" data-bpick="${it.id}" title="Choose a board">${esc(tb ? boardName(tb) : "Board")}${ICON.caret}</button>
-    <button class="savebtn ${saved ? "saved" : ""}" data-qsave="${it.id}" title="${saved ? "Saved. Click to remove" : "Save (B)"}">${saved ? "Saved" : "Save"}</button></div>`;
+  return `<div class="savebar"><button class="btn ghost bpick" data-bpick="${it.id}" title="Choose a board"><span>${esc(tb ? boardName(tb) : "Board")}</span>${ICON.caret}</button>
+    <button class="btn ${saved ? "on" : "primary"}" data-qsave="${it.id}" title="${saved ? "Saved. Click to remove" : "Save (B)"}">${saved ? "Saved" : "Save"}</button></div>`;
 }
 // The one tile, used by every gallery: a select circle, a heart, and the title (a caption field on boards).
-const CHECK = `<svg viewBox="0 0 24 24"><path d="m6 12.5 4 4 8-9"/></svg>`;
 function tileHTML(it) {
   const onBoard = S.route === "board", on = S.sel.has(it.id);
   const inner = it.kind === "video" ? `<video src="/file/${it.id}" poster="/thumb/${it.id}" muted loop playsinline preload="none"></video>` : media(it);
   const drag = onBoard && S.bsort === "board";
+  const kind = it.kind !== "image" ? `<em>${kindName(it.kind)}</em>` : "";
   return `<div class="tile ${on ? "picked" : ""} ${S.focus === it.id ? "sel" : ""}" ${drag ? `draggable="true"` : ""} data-id="${it.id}">${inner}
-    ${it.kind !== "image" && it.kind !== "poem" ? `<span class="tag">${kindName(it.kind)}</span>` : ""}
-    <button class="tsel ${on ? "on" : ""}" data-tsel="${it.id}" title="Select (X)">${on ? CHECK : ""}</button>
-    <button class="tlike ${it.flag === 1 ? "on" : ""}" data-qlike="${it.id}" title="Like (L)">${ICON.heart}</button>
-    <div class="cap">${onBoard ? `<input data-cap="${it.id}" value="${esc(it.caption || "")}" placeholder="${esc(it.title || "Untitled")}">` : `<span>${esc(it.title || "Untitled")}</span>`}</div></div>`;
+    <button class="mbtn check start ${on ? "on" : ""}" data-tsel="${it.id}" title="Select (X)" aria-pressed="${on}">${on ? ICON.check : ""}</button>
+    <button class="mbtn like end ${it.flag === 1 ? "on" : ""}" data-qlike="${it.id}" title="Like (L)" aria-pressed="${it.flag === 1}">${ICON.heart}</button>
+    <div class="cap">${onBoard ? `<input data-cap="${it.id}" value="${esc(it.caption || "")}" placeholder="${esc(it.title || "Untitled")}">` : `<span>${esc(it.title || "Untitled")}</span>`}${kind}</div></div>`;
 }
 
 // ---------- the gallery ----------
@@ -102,16 +90,16 @@ function renderGalbar() {
   const onBoard = S.route === "board", sort = onBoard ? S.bsort : S.sort;
   const filtered = S.f.query || S.f.kind || S.f.project || S.f.tag;
   $("#galbar").innerHTML = `<span class="gcount">${S.total.toLocaleString()} ${S.total === 1 ? "item" : "items"}</span>
-    <button class="pillbtn ${S.likedOnly ? "on" : ""}" id="likedOnly">${ICON.heart}<span>Liked</span></button>
-    <button class="pillbtn ${filtered || !$("#filters").classList.contains("hidden") ? "on" : ""}" id="filterBtn"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg><span>Filter</span></button>
-    <label class="sortsel"><span>Sort</span><select id="sort">${SORTS[onBoard ? "board" : "organize"].map(([v, l]) => `<option value="${v}" ${v === sort ? "selected" : ""}>${l}</option>`).join("")}</select></label>
-    ${sort === "random" ? `<button class="pillbtn" id="reshuffle"><svg viewBox="0 0 24 24"><path d="M4 7h3.5c4.5 0 4.5 10 9 10H20M4 17h3.5c1.7 0 2.7-1.4 3.5-3M14.5 8.5c.7-.9 1.4-1.5 2-1.5H20M17.5 4.5 20 7l-2.5 2.5M17.5 14.5 20 17l-2.5 2.5"/></svg><span>Shuffle again</span></button>` : ""}`;
+    <button class="btn ${S.likedOnly ? "on" : ""}" id="likedOnly" aria-pressed="${S.likedOnly}">${ICON.heart}<span>Liked</span></button>
+    <button class="btn ${filtered || !$("#filters").classList.contains("hidden") ? "on" : ""}" id="filterBtn">${ICON.filter}<span>Filter</span></button>
+    <label class="select"><span>Sort</span><select id="sort">${SORTS[onBoard ? "board" : "organize"].map(([v, l]) => `<option value="${v}" ${v === sort ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+    ${sort === "random" ? `<button class="btn" id="reshuffle">${ICON.shuffle}<span>Shuffle again</span></button>` : ""}`;
 }
 function renderSel() {
   const n = S.sel.size, bar = $("#selBar");
   $("#gallery").classList.toggle("selecting", n > 0);
   bar.classList.toggle("hidden", !n);
-  if (n) bar.innerHTML = `<b>${n} selected</b><button class="act" data-bact="like">Like</button><button class="act" data-bact="save">Save to board</button>${S.route === "board" ? `<button class="act danger" data-bact="remove">Remove from board</button>` : ""}<button class="act" data-bact="all">Select all</button><button class="act" data-bact="clear">Done</button>`;
+  if (n) bar.innerHTML = `<b>${n} selected</b><button class="btn sm" data-bact="like">${ICON.heart}Like</button><button class="btn sm" data-bact="save">${ICON.board}Save to board</button>${S.route === "board" ? `<button class="btn sm danger" data-bact="remove">Remove from board</button>` : ""}<button class="btn sm ghost" data-bact="all">Select all</button><button class="btn sm on" data-bact="clear">Done</button>`;
 }
 function emptyText() {
   if (S.f.query || S.f.kind || S.f.project || S.f.tag || S.likedOnly) return "Nothing matches. Turn off Liked or clear a filter chip in the search bar.";
@@ -130,7 +118,7 @@ async function renderOrganize(append = false) {
   $("#bhead").classList.add("hidden");
   await fetchItems(append);
   paintGallery();
-  $("#more").innerHTML = S.offset < S.total && S.sort !== "random" ? `<button class="act" style="flex:none;padding:8px 18px" id="loadMore">Show more</button>` : "";
+  $("#more").innerHTML = S.offset < S.total && S.sort !== "random" ? `<button class="btn" id="loadMore">Show more</button>` : "";
 }
 // Boards load whole; filters, Liked and sort run here so they behave the same as in Organize.
 let boardData = null;
@@ -181,32 +169,32 @@ async function openDetail(id) {
   else if (it.kind === "image") stage = `<img src="/file/${it.id}" alt="">`;
   else if (it.kind === "poem") stage = `<div class="poembig">${esc(it.body || "")}</div>`;
   else if (it.kind === "email") stage = `<iframe class="mailbig" src="/email/${it.id}" title="${esc(it.title || "Email")}"></iframe>`;
-  else if (it.kind === "song") stage = `<div class="songbig"><img src="/thumb/${it.id}" alt="">${it.audio ? `<audio src="/audio/${it.id}" controls preload="none"></audio>` : `<a class="act" style="flex:none;padding:8px 18px" href="${esc(it.url)}" target="_blank" rel="noopener">Listen on Suno</a>`}</div>`;
+  else if (it.kind === "song") stage = `<div class="songbig"><img src="/thumb/${it.id}" alt="">${it.audio ? `<audio src="/audio/${it.id}" controls preload="none"></audio>` : `<a class="btn" href="${esc(it.url)}" target="_blank" rel="noopener">Listen on Suno</a>`}</div>`;
   else stage = `<div class="audiobig">${ICON.note}<audio src="/file/${it.id}" controls preload="none"></audio></div>`;
   $("#dstage").innerHTML = blur + stage;
   // Keys pressed inside the email frame still close and step the detail view.
   const frame = $("#dstage iframe");
   if (frame) frame.addEventListener("load", () => { try { frame.contentWindow.addEventListener("keydown", (ev) => { if (["Escape", "ArrowLeft", "ArrowRight"].includes(ev.key)) document.dispatchEvent(new KeyboardEvent("keydown", { key: ev.key })); }); } catch {} });
   const links = [
-    it.url ? `<a href="${esc(it.url)}" target="_blank" rel="noopener" title="${it.url.includes("suno") ? "Open on Suno" : it.url.includes("poetry") ? "Open in Poetry Studio" : "Open link"}">${ICON.ext}</a>` : "",
-    it.thread ? `<a href="${esc(it.thread)}" title="Thread that made it">${ICON.thread}</a>` : "",
-    it.path ? `<a href="/file/${it.id}" download title="Download file">${ICON.dl}</a>` : "",
+    it.url ? `<a class="ibtn sm" href="${esc(it.url)}" target="_blank" rel="noopener" title="${it.url.includes("suno") ? "Open on Suno" : it.url.includes("poetry") ? "Open in Poetry Studio" : "Open link"}">${ICON.ext}</a>` : "",
+    it.thread ? `<a class="ibtn sm" href="${esc(it.thread)}" title="Thread that made it">${ICON.thread}</a>` : "",
+    it.path ? `<a class="ibtn sm" href="/file/${it.id}" download title="Download file">${ICON.dl}</a>` : "",
   ].join("");
   const body = it.kind === "song" ? it.body : it.kind === "poem" ? null : it.note ? null : null;
   const style = it.kind === "song" && it.meta?.style ? it.meta.style.split(/,\s*/).filter(Boolean).slice(0, 10) : [];
   $("#dpanel").innerHTML = `
-    <div class="dsave"><button class="dlike ${it.flag === 1 ? "on" : ""}" data-dflag="1" title="Like (L)">${ICON.heart}</button><button class="dlike down ${it.flag === -1 ? "on" : ""}" data-dflag="-1" title="Dislike (D)">${ICON.down}</button>
+    <div class="dsave"><button class="ibtn filled like ${it.flag === 1 ? "on" : ""}" data-dflag="1" title="Like (L)" aria-pressed="${it.flag === 1}">${ICON.heart}</button><button class="ibtn filled ${it.flag === -1 ? "on" : ""}" data-dflag="-1" title="Dislike (D)" aria-pressed="${it.flag === -1}">${ICON.down}</button>
       <span class="sp"></span>${saveBar({ ...it, board_ids: it.boards.map((b) => b.id) })}</div>
     <div class="dh"><b>${kindName(it.kind)}</b><span class="age">${ago(it.created_at)}</span><span class="icons">${links}</span></div>
     <h2>${esc(it.title || "Untitled")}</h2>
     <div class="proj">${it.project ? `<a href="#" data-goproject="${esc(it.project)}">${esc(it.project)}</a> · ` : ""}${new Date(it.created_at).toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })}</div>
     ${body ? `<div class="body">${esc(body)}</div>` : ""}
-    ${style.length || it.tags.length ? `<div class="pills">${style.map((s) => `<span class="pill">${esc(s)}</span>`).join("")}${it.tags.map((t) => `<span class="pill" style="color:var(--accent-text);background:var(--accent-soft)">#${esc(t)}<button data-untag="${esc(t)}">×</button></span>`).join("")}</div>` : ""}
-    <textarea id="noteIn" placeholder="Note to future you: why this one matters">${esc(it.note)}</textarea>
+    ${style.length || it.tags.length ? `<div class="tags">${style.map((s) => `<span class="tag">${esc(s)}</span>`).join("")}${it.tags.map((t) => `<span class="tag accent">#${esc(t)}<button data-untag="${esc(t)}" aria-label="Remove tag">×</button></span>`).join("")}</div>` : ""}
+    <textarea class="field" id="noteIn" placeholder="Note to future you: why this one matters">${esc(it.note)}</textarea>
     <div class="acts">
       <h4>Saved to</h4>
-      <div class="onboards">${it.boards.map((b) => `<span class="pill"><a href="#board/${b.id}">${esc(b.name)}</a><button data-dunboard="${b.id}" title="Remove from ${esc(b.name)}">×</button></span>`).join("") || `<span class="muted" style="font-size:13px">No board yet</span>`}</div>
-      <div class="arow"><span>Tag</span><input class="tagin" id="tagIn" placeholder="add a tag, Enter"></div>
+      <div class="tags">${it.boards.map((b) => `<span class="tag"><a href="#board/${b.id}">${esc(b.name)}</a><button data-dunboard="${b.id}" title="Remove from ${esc(b.name)}" aria-label="Remove from board">×</button></span>`).join("") || `<span class="muted">No board yet</span>`}</div>
+      <h4>Tags</h4><input class="field sm" id="tagIn" placeholder="Add a tag and press Enter">
       ${it.path ? `<div class="path">${esc(it.path)}</div>` : ""}
     </div>`;
   // filmstrip of neighbours
@@ -261,8 +249,8 @@ let pickerIds = [];
 function openPicker(anchor, ids) {
   pickerIds = ids;
   const pk = $("#picker");
-  pk.innerHTML = `<div class="pkh">Save to board</div><input id="pkSearch" placeholder="Search boards" autocomplete="off"><div class="pklist" id="pkList"></div>
-    <button class="pknew" data-pknew>${ICON.plus}<span>Create board</span></button>`;
+  pk.innerHTML = `<div class="pkh">Save to board</div><input class="field sm" id="pkSearch" placeholder="Search boards" autocomplete="off"><div class="pklist" id="pkList"></div>
+    <button class="pkrow pknew" data-pknew><span class="pkcov">${ICON.plus}</span><span class="pkname">Create board</span></button>`;
   renderPickerList("");
   pk.classList.remove("hidden");
   const r = anchor ? anchor.getBoundingClientRect() : { left: innerWidth / 2 - 150, bottom: innerHeight / 3, top: innerHeight / 3 };
@@ -275,7 +263,7 @@ function openPicker(anchor, ids) {
 function renderPickerList(q) {
   const ids = new Set(pickerIds.length === 1 ? (S.detail === pickerIds[0] ? detailBoards : S.items.find((x) => x.id === pickerIds[0])?.board_ids || []) : []);
   const list = S.boards.filter((b) => b.name.toLowerCase().includes(q.toLowerCase()));
-  $("#pkList").innerHTML = list.map((b) => `<button class="pkrow" data-pkboard="${b.id}"><span class="pkcov">${b.cover_id ? `<img src="/thumb/${b.cover_id}" alt="" onerror="this.remove()">` : ""}</span><span class="pkname">${esc(b.name)}</span>${ids.has(b.id) ? `<span class="pksaved">Saved</span>` : `<span class="pkgo">Save</span>`}</button>`).join("")
+  $("#pkList").innerHTML = list.map((b) => `<button class="pkrow" data-pkboard="${b.id}"><span class="pkcov">${b.cover_id ? `<img src="/thumb/${b.cover_id}" alt="" onerror="this.remove()">` : ""}</span><span class="pkname">${esc(b.name)}</span>${ids.has(b.id) ? `<span class="pksaved">Saved</span>` : `<span class="btn sm primary">Save</span>`}</button>`).join("")
     || `<p class="muted" style="font-size:13px;padding:8px 10px">No board called that yet.</p>`;
 }
 function closePicker() { $("#picker").classList.add("hidden"); pickerIds = []; }
@@ -302,7 +290,7 @@ function renderFilters() {
   const chips = [];
   if (f.kind) chips.push(["kind", kindName(f.kind, 2)]);
   if (f.project) chips.push(["project", f.project]); if (f.tag) chips.push(["tag", "#" + f.tag]);
-  $("#chips").innerHTML = chips.map(([k, l]) => `<span class="chip">${esc(l)}<button data-unf="${k}" aria-label="Remove filter">×</button></span>`).join("");
+  $("#chips").innerHTML = chips.map(([k, l]) => `<span class="chip">${esc(l)}<button data-unf="${k}" aria-label="Remove filter">${ICON.x}</button></span>`).join("");
   $("#filterBtn")?.classList.toggle("on", !$("#filters").classList.contains("hidden") || chips.length > 0);
 }
 function setFilter(k, v) { S.f[k] = v; $("#main").scrollTop = 0; renderFilters(); if (S.route === "boards") location.hash = "organize"; else render(); }
