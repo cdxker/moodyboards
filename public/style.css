@@ -128,8 +128,17 @@ textarea.field { height: auto; min-height: 72px; padding: var(--sp-3) var(--sp-4
 .searchbox input::placeholder { color: var(--text-3); }
 .searchbox input::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; }
 .chips { display: flex; gap: var(--sp-1); flex-wrap: nowrap; overflow: hidden; }
-.sizebox { display: flex; align-items: center; gap: var(--sp-2); height: var(--h-lg); padding: 0 var(--sp-4); border: 1px solid var(--line); border-radius: var(--r-md); box-shadow: var(--shadow-1); color: var(--text-2); }
-.sizebox input { width: 110px; accent-color: var(--accent); }
+/* layout + size, Midjourney-style: three layout buttons, a chevron for the menu */
+.viewbox { position: relative; display: flex; align-items: center; gap: 2px; height: var(--h-lg); padding: 0 var(--sp-1); border: 1px solid var(--line); border-radius: var(--r-md); background: var(--bg); box-shadow: var(--shadow-1); }
+.viewbox .vbtn { border-radius: var(--r-sm); }
+.viewbox .vbtn.on { color: var(--accent); }
+.viewbox .vchev { width: 28px; border-radius: var(--r-sm); }
+.viewbox .vchev[aria-expanded="true"] { background: var(--surface-1); color: var(--text); }
+.viewmenu { position: absolute; top: calc(100% + 6px); right: 0; z-index: 40; min-width: 200px; padding: var(--sp-2); display: flex; flex-direction: column; border: 1px solid var(--line); }
+.viewmenu h5 { margin: var(--sp-2) var(--sp-3) var(--sp-1); font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--text-3); }
+.viewmenu button { display: flex; justify-content: space-between; align-items: center; height: var(--h-md); padding: 0 var(--sp-3); border-radius: var(--r-sm); font-size: var(--fs-md); text-align: left; }
+.viewmenu button:hover { background: var(--surface-1); }
+.viewmenu button.on::after { content: ""; width: 12px; height: 7px; border: solid var(--accent); border-width: 0 0 2px 2px; transform: translateY(-2px) rotate(-45deg); }
 
 /* ---------- filters ---------- */
 .filters { margin: var(--sp-1) var(--gutter) var(--sp-2) var(--sp-2); padding: var(--sp-4); display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--sp-3); }
@@ -286,7 +295,7 @@ textarea.field { height: auto; min-height: 72px; padding: var(--sp-3) var(--sp-4
   .side .sect, .side .boardnav, .side .foot, .brandrow, .sideshow, .noside .sideshow { display: none; }
   .nav { white-space: nowrap; }
   .bar, .noside .bar { padding: var(--sp-2) var(--sp-4); }
-  .sizebox { display: none; }
+  .viewbox .vbtn { display: none; }
   #main, .noside #main { padding: 0 var(--sp-4); overflow: visible; }
   .filters, .noside .filters { margin: var(--sp-1) var(--sp-4); }
   .detail { grid-template-columns: 1fr; grid-template-rows: 55vh auto; overflow-y: auto; }

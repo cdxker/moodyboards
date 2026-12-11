@@ -7,8 +7,8 @@
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect x='3' y='3' width='11' height='15' rx='3' fill='%23e4572e'/><rect x='18' y='3' width='11' height='9' rx='3' fill='%23f2b8a6'/><rect x='3' y='21' width='11' height='8' rx='3' fill='%23f2b8a6'/><rect x='18' y='15' width='11' height='14' rx='3' fill='%23e4572e'/></svg>">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap">
-<link rel="stylesheet" href="/tokens.css?v=18">
-<link rel="stylesheet" href="/style.css?v=18">
+<link rel="stylesheet" href="/tokens.css?v=19">
+<link rel="stylesheet" href="/style.css?v=19">
 <script>try { const t = localStorage.getItem("moody:theme"); if (t) document.documentElement.dataset.theme = JSON.parse(t); if (localStorage.getItem("moody:sideHidden") === "true") document.documentElement.classList.add("noside"); } catch {}</script>
 </head>
 <body class="app">
@@ -38,9 +38,22 @@
       <input id="search" type="search" placeholder="What are you looking for?" autocomplete="off" spellcheck="false">
       <span class="chips" id="chips"></span>
     </div>
-    <div class="sizebox" title="Thumbnail size">
-      <svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg>
-      <input id="size" type="range" min="160" max="480" value="290">
+    <div class="viewbox" id="viewbox">
+      <button class="ibtn vbtn" data-view="masonry" title="Staggered" aria-label="Staggered layout"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="9" rx="1.5"/><rect x="13" y="4" width="7" height="5" rx="1.5"/><rect x="4" y="15" width="7" height="5" rx="1.5"/><rect x="13" y="11" width="7" height="9" rx="1.5"/></svg></button>
+      <button class="ibtn vbtn" data-view="square" title="Square grid" aria-label="Square grid"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg></button>
+      <button class="ibtn vbtn" data-view="full" title="Full pictures in even rows" aria-label="Full pictures in rows"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="10" height="6" rx="1.5"/><rect x="15.5" y="5" width="5" height="6" rx="1.5"/><rect x="3.5" y="13" width="5" height="6" rx="1.5"/><rect x="10.5" y="13" width="10" height="6" rx="1.5"/></svg></button>
+      <button class="ibtn vchev" id="viewMenuBtn" title="Layout and size" aria-label="Layout and size" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></svg></button>
+      <div id="viewMenu" class="viewmenu popover hidden" role="menu">
+        <h5>Layout</h5>
+        <button role="menuitemradio" data-view="masonry">Staggered</button>
+        <button role="menuitemradio" data-view="square">Square</button>
+        <button role="menuitemradio" data-view="full">Full</button>
+        <h5>Size</h5>
+        <button role="menuitemradio" data-size="tiny">Tiny</button>
+        <button role="menuitemradio" data-size="small">Small</button>
+        <button role="menuitemradio" data-size="medium">Medium</button>
+        <button role="menuitemradio" data-size="large">Large</button>
+      </div>
     </div>
   </header>
 
@@ -111,6 +124,6 @@
   <button class="btn" id="keysClose">Close</button>
 </div></div>
 <div id="toast" class="toast"></div>
-<script type="module" src="/app.js?v=18"></script>
+<script type="module" src="/app.js?v=19"></script>
 </body>
 </html>

@@ -19,6 +19,7 @@ const PAGE = 120;
 const S = {
   route: "organize", f: { kind: null, project: null, tag: null, query: "" },
   items: [], total: 0, offset: 0, sel: new Set(), anchor: null, focus: null,
+  view: store.get("view", "masonry"),
   sort: store.get("sort", "new"), bsort: store.get("bsort", "board"), likedOnly: store.get("likedOnly", false), shuffleSeed: 1 + Math.floor(Math.random() * 1e6),
   boards: [], target: store.get("target", null), facets: null, board: null, detail: null, open: new Set(store.get("openBoards", [])),
 };
@@ -160,28 +161,58 @@ function groupedHTML() {
 // Pinterest-style: columns of --cell width, each tile goes to the shortest column, in reading order (left to right).
 // Sizes come from ratio(), so a tile's place is final before its picture loads, and new tiles only add below.
 const GAP = 2;
+// Three layouts: masonry (staggered columns), square (an even grid, pictures cropped to squares) and full
+// (even rows: every picture in a row shares one height and shows whole, like Midjourney's Full).
+function place(el, x, y, w, h) {
+  const pos = `${w}|${h}|${x}|${y}`;
+  if (el._pos !== pos) { el._pos = pos; el.style.width = w + "px"; el.style.height = h + "px"; el.style.transform = `translate(${x}px,${y}px)`; }
+}
+function placeHead(el, W, top) { el.style.cssText = `position:absolute;left:0;width:${W}px;transform:translate(0,${top}px)`; return el.offsetHeight; }
 function layout() {
   const g = $("#gallery"); if (!g || !g.children.length) { if (g) g.style.height = ""; return; }
-  const W = g.clientWidth, cell = Number(getComputedStyle(document.documentElement).getPropertyValue("--cell").replace("px", "")) || 290;
+  const W = g.clientWidth, cell = SIZES[S.size] || SIZES.medium;
+  if (S.view === "full") return layoutRows(g, W, cell);
   const cols = innerWidth <= 640 ? 2 : Math.max(1, Math.floor((W + GAP) / (cell + GAP)));
   const cw = (W - GAP * (cols - 1)) / cols, heights = new Array(cols).fill(0);
   const byKey = new Map(S.items.map((x) => [keyOf(x), x]));
   for (const el of g.children) {
     if (el.classList.contains("ghead")) {         // a section header spans every column
       const top = Math.max(...heights);
-      el.style.cssText = `position:absolute;left:0;width:${W}px;transform:translate(0,${top}px)`;
-      heights.fill(top + el.offsetHeight); continue;
+      heights.fill(top + placeHead(el, W, top)); continue;
     }
     const it = byKey.get(el.dataset.key); if (!it) continue;
     let c = 0; for (let i = 1; i < cols; i++) if (heights[i] < heights[c] - 0.5) c = i;
-    const h = Math.round(cw * ratio(it)), pos = `${cw}|${h}|${Math.round(c * (cw + GAP))}|${heights[c]}`;
-    if (el._pos !== pos) { // only touch tiles whose place changed: appending a page leaves the rest alone
-      el._pos = pos; el.style.width = cw + "px"; el.style.height = h + "px";
-      el.style.transform = `translate(${Math.round(c * (cw + GAP))}px,${heights[c]}px)`;
-    }
+    const h = Math.round(cw * (S.view === "square" ? 1 : ratio(it)));
+    place(el, Math.round(c * (cw + GAP)), heights[c], cw, h); // only touches tiles whose place changed
     heights[c] += h + GAP;
   }
   g.style.height = Math.max(...heights) + "px";
+}
+// Even rows: fill a row at the target height until it is full, then scale the row to the exact width.
+// A section's last row keeps the target height and sits left, so nothing gets blown up.
+function layoutRows(g, W, cell) {
+  const h0 = innerWidth <= 640 ? 130 : Math.round(cell * 0.75);
+  const byKey = new Map(S.items.map((x) => [keyOf(x), x]));
+  let top = 0, row = [], sum = 0;
+  const flush = (last) => {
+    if (!row.length) return;
+    const h = last ? h0 : Math.min(h0 * 1.6, (W - GAP * (row.length - 1)) / sum);
+    let x = 0;
+    row.forEach((r, i) => {
+      const x0 = Math.round(x), x1 = !last && i === row.length - 1 ? W : Math.round(x + r.a * h);
+      place(r.el, x0, top, x1 - x0, Math.round(h)); x += r.a * h + GAP;
+    });
+    top += Math.round(h) + GAP; row = []; sum = 0;
+  };
+  for (const el of g.children) {
+    if (el.classList.contains("ghead")) { flush(true); top += placeHead(el, W, top); continue; }
+    const it = byKey.get(el.dataset.key); if (!it) continue;
+    const a = Math.min(3, Math.max(0.4, 1 / ratio(it)));
+    row.push({ el, a }); sum += a;
+    if (sum * h0 + GAP * (row.length - 1) >= W) flush(false);
+  }
+  flush(true);
+  g.style.height = Math.max(0, top - GAP) + "px";
 }
 // The next page loads by itself when the bottom of the gallery comes within a screen of view.
 let loadingMore = false;
@@ -564,7 +595,23 @@ let searchT;
 $("#search").addEventListener("input", (e) => { clearTimeout(searchT); searchT = setTimeout(() => { S.f.query = e.target.value.trim(); $("#main").scrollTop = 0; if (S.route === "boards") location.hash = "organize"; else render(); }, 230); });
 $("#projectFilter").addEventListener("input", renderFilters);
 document.addEventListener("input", (e) => { if (e.target.id === "pkSearch") renderPickerList(e.target.value); });
-$("#size").addEventListener("input", (e) => { document.documentElement.style.setProperty("--cell", e.target.value + "px"); store.set("size", e.target.value); relayout(); });
+// ---------- layout + size menu ----------
+const SIZES = { tiny: 150, small: 210, medium: 300, large: 460 };
+function setView(view, size) {
+  if (view) { S.view = view; store.set("view", view); }
+  if (size) { S.size = size; store.set("cellSize", size); document.documentElement.style.setProperty("--cell", SIZES[size] + "px"); }
+  for (const b of document.querySelectorAll("#viewbox [data-view]")) { b.classList.toggle("on", b.dataset.view === S.view); b.setAttribute("aria-checked", b.dataset.view === S.view); }
+  for (const b of document.querySelectorAll("#viewbox [data-size]")) { b.classList.toggle("on", b.dataset.size === S.size); b.setAttribute("aria-checked", b.dataset.size === S.size); }
+  layout();
+}
+function viewMenu(open) { $("#viewMenu").classList.toggle("hidden", !open); $("#viewMenuBtn").setAttribute("aria-expanded", open); }
+document.addEventListener("click", (e) => {
+  const t = e.target.closest("#viewbox [data-view], #viewbox [data-size], #viewMenuBtn");
+  if (!t) { if (!e.target.closest("#viewMenu")) viewMenu(false); return; }
+  if (t.id === "viewMenuBtn") return viewMenu($("#viewMenu").classList.contains("hidden"));
+  setView(t.dataset.view, t.dataset.size);
+});
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("#viewMenu").classList.contains("hidden")) { viewMenu(false); $("#viewMenuBtn").focus(); } }, true);
 // hover-play videos
 $("#gallery").addEventListener("mouseover", (e) => { const v = e.target.closest(".tile")?.querySelector("video"); if (v && v.paused) v.play().catch(() => {}); });
 $("#gallery").addEventListener("mouseout", (e) => { const tile = e.target.closest(".tile"); if (tile && !tile.contains(e.relatedTarget)) tile.querySelector("video")?.pause(); });
@@ -637,8 +684,10 @@ function toggleSide() { const hid = document.documentElement.classList.toggle("n
 function themeLabel() { $("#themeLabel").textContent = getComputedStyle(document.documentElement).colorScheme === "dark" ? "Light Mode" : "Dark Mode"; }
 
 // ---------- boot ----------
-document.documentElement.style.setProperty("--cell", store.get("size", 290) + "px");
-$("#size").value = store.get("size", 290);
+{ // the old slider stored a pixel width: start from the nearest preset
+  const old = Number(store.get("size", 0)), near = old ? Object.entries(SIZES).sort((a, b) => Math.abs(a[1] - old) - Math.abs(b[1] - old))[0][0] : "medium";
+  setView(null, store.get("cellSize", near));
+}
 themeLabel();
 await Promise.all([loadFacets(), loadBoards()]);
 await route();
