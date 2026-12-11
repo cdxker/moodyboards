@@ -334,3 +334,11 @@ kbd { font: 500 11px var(--sans); background: var(--soft); border: 1px solid var
 .noside #main { padding-left: 22px; }
 .noside .sidetoggle { color: var(--accent-text); }
 @media (max-width: 820px) { .sidetoggle { display: none; } .noside .side { width: 100%; padding: 10px 16px; opacity: 1; pointer-events: auto; } }
+
+/* Board toolbar */
+.btools { display: flex; justify-content: flex-end; gap: 8px; margin: 0 0 10px; }
+.pillbtn { display: flex; align-items: center; gap: 7px; background: var(--soft); color: var(--text); font-weight: 600; font-size: 14px; padding: 9px 16px; border-radius: 999px; }
+.pillbtn:hover { background: var(--soft2); }
+.pillbtn svg { width: 18px; height: 18px; }
+.pillbtn.on { background: var(--text); color: var(--bg); }
+.masonry.board.shuffled .tile { cursor: zoom-in; }

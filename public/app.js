@@ -60,7 +60,7 @@ function routeQuery() {
   if (r === "rediscover") return { sort: "random", until: Date.now() - 30 * 864e5, flag: 0 };
   if (r === "organize") return { sort: S.sort };
   if (r === "timeline") return { sort: "new" };
-  return { recent: { sort: "new" }, random: { sort: "random" } }[S.tab] || { sort: "new" };
+  return { recent: { sort: "new" }, random: { sort: "random" }, liked: { sort: "new", flag: 1 } }[S.tab] || { sort: "new" };
 }
 async function fetchItems(append) {
   const r = await api("/items?" + params({ ...routeQuery(), offset: append ? S.offset : 0 }));
@@ -111,7 +111,7 @@ function cellHTML(it) {
 async function renderExplore(append = false) {
   await fetchItems(append);
   const tabs = S.route === "explore"
-    ? [["recent", "Recent"], ["random", "Random"]].map(([k, l]) => `<button data-tab="${k}" class="${S.tab === k ? "on" : ""}">${l}</button>`).join("")
+    ? [["recent", "Recent"], ["random", "Shuffle"], ["liked", "Liked"]].map(([k, l]) => `<button data-tab="${k}" class="${S.tab === k ? "on" : ""}">${l}</button>`).join("")
     : `<button class="on">${{ inbox: "Inbox", picks: "Liked", rediscover: "Rediscover" }[S.route]}</button>`;
   const note = { inbox: "New work since you last looked. Opening something marks it seen.", picks: "Everything you liked.", rediscover: "Older than a month, never liked or disliked, shuffled.", explore: "" }[S.route];
   $("#tabs").innerHTML = tabs + `<span class="tabnote">${note ? esc(note) + " · " : ""}${S.total.toLocaleString()}</span>` +
@@ -205,11 +205,17 @@ function renderBsel() {
 }
 async function renderBoard(id) {
   boardData = await api("/boards/" + id); S.board = boardData.id;
+  if (S.shuffled && S.shuffled.board === id) { const rank = new Map(S.shuffled.order.map((x, i) => [x, i])); boardData.items.sort((a, b) => (rank.get(a.id) ?? 1e9) - (rank.get(b.id) ?? 1e9)); }
   S.items = boardData.items; S.total = S.items.length;
+  const sh = S.shuffled?.board === id;
+  $("#boardShuffle span").textContent = sh ? "Shuffle again" : "Shuffle";
+  $("#boardOrder").classList.toggle("hidden", !sh);
+  $("#boardItems").classList.toggle("shuffled", sh);
   $("#boardName").value = boardData.name; $("#boardDesc").value = boardData.description;
   $("#bstrip").innerHTML = boardData.items.slice(0, 14).map((it) => `<div class="mini">${miniHTML(it)}</div>`).join("");
   for (const id of [...S.bsel]) if (!boardData.items.some((i) => i.id === id)) S.bsel.delete(id);
   $("#boardItems").innerHTML = boardData.items.map(boardTileHTML).join("");
+  if (sh) $$("#boardItems .tile").forEach((t) => (t.draggable = false));
   renderBsel();
   $("#boardEmpty").classList.toggle("hidden", boardData.items.length > 0);
   $("#boardStatus").textContent = "";
@@ -447,6 +453,12 @@ document.addEventListener("click", async (e) => {
     document.documentElement.dataset.theme = dark ? "light" : "dark"; store.set("theme", dark ? "light" : "dark"); themeLabel(); return;
   }
   if (c("#sideToggle")) return toggleSide();
+  if (c("#boardOrder")) { S.shuffled = null; return renderBoard(S.board); }
+  if (c("#boardShuffle")) { // a fresh random order each press; dragging is off while shuffled so the saved order stays yours
+    const ids = boardData.items.map((i) => i.id);
+    for (let i = ids.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [ids[i], ids[j]] = [ids[j], ids[i]]; }
+    S.shuffled = { board: S.board, order: ids }; $("#main").scrollTop = 0; return renderBoard(S.board);
+  }
   if (c("#keysBtn")) return $("#keys").classList.remove("hidden");
   if (c("#keysClose") || t.id === "keys") return $("#keys").classList.add("hidden");
 });
