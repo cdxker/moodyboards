@@ -1,9 +1,9 @@
-// The MoodyBoards design system workbench: three dark-first directions for the app, switchable live, each drawn
-// with real boards and pictures. Pick one, copy its tokens into src/index.css, restyle the app from there.
+// The MoodyBoards design system: one look, drawn live with real boards and pictures. Dark by default, light as
+// the second mode (T). Every value comes from tokens.ts; "Copy CSS" hands back the block for src/index.css.
 // Served at /design.html (and #design in the app).
 import { useEffect, useMemo, useState } from "react";
 import { Check, Copy, Heart, Layers, Moon, MoreHorizontal, Plus, Search, Sun, X } from "lucide-react";
-import { DIRECTIONS, byId, exportCss, stylesheet, vars, type Direction, type DirectionId, type Mode } from "./directions";
+import { FORM, PALETTE, exportCss, stylesheet, type Mode, type Palette } from "./tokens";
 import { useLibrary, hasPicture, type Library } from "./data";
 import { AppPreview } from "./AppPreview";
 import { thumbUrl } from "@/lib/api";
@@ -11,43 +11,44 @@ import { ago } from "@/lib/format";
 import type { Board, Item } from "@/lib/types";
 import "./workbench.css";
 
-const KEY_DIR = "moody:ds-direction";
 const KEY_MODE = "moody:ds-mode";
 const CSS = stylesheet();
 
-function stored<T extends string>(key: string, ok: readonly T[], fallback: T): T {
-  try { const v = localStorage.getItem(key) as T | null; return v && ok.includes(v) ? v : fallback; } catch { return fallback; }
-}
+const RULES = [
+  "The art is the only colour. Chrome is monochrome: greys, hairlines and white.",
+  "Selection and the current place are white in dark, ink in light. The heart is the one coloured mark.",
+  "Surfaces separate by a step of grey, never a box. Hairlines sit at 7–13% white.",
+  "12px gallery gaps and 10px tile corners: every picture gets its own frame of dark.",
+  "One row of header per page. Rare actions live in the ⋯ menu, not in buttons.",
+  "Inter for everything you read and press. Newsreader only for poems on paper.",
+];
 
-/** The direction and mode live on <html>, so Radix menus (portalled to <body>) pick them up too. */
-function useLook() {
-  const [dir, setDir] = useState<DirectionId>(() => stored(KEY_DIR, ["obsidian", "darkroom", "studio"] as const, "obsidian"));
-  const [mode, setMode] = useState<Mode>(() => stored(KEY_MODE, ["dark", "light"] as const, "dark"));
+/** The mode lives on <html>, so Radix menus (portalled to <body>) pick it up too. T flips it. */
+function useMode() {
+  const [mode, setMode] = useState<Mode>(() => {
+    try { const v = localStorage.getItem(KEY_MODE); return v === "light" ? "light" : "dark"; } catch { return "dark"; }
+  });
   useEffect(() => {
     const h = document.documentElement;
-    const prev = { dir: h.dataset.direction, theme: h.dataset.theme };
-    h.dataset.direction = dir;
+    const prev = h.dataset.theme;
     h.dataset.theme = mode;
-    try { localStorage.setItem(KEY_DIR, dir); localStorage.setItem(KEY_MODE, mode); } catch { /* private mode */ }
-    return () => { if (prev.dir) h.dataset.direction = prev.dir; else delete h.dataset.direction; if (prev.theme) h.dataset.theme = prev.theme; };
-  }, [dir, mode]);
-  // 1 2 3 switch direction, T flips the mode. Instant, no animation: you press it to compare.
+    try { localStorage.setItem(KEY_MODE, mode); } catch { /* private mode */ }
+    return () => { if (prev) h.dataset.theme = prev; };
+  }, [mode]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey || (e.target instanceof Element && e.target.closest("input,textarea,[contenteditable],[role=menu]"))) return;
-      const i = ["1", "2", "3"].indexOf(e.key);
-      if (i >= 0) setDir(DIRECTIONS[i].id);
       if (e.key === "t" || e.key === "T") setMode((m) => (m === "dark" ? "light" : "dark"));
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
-  return { dir, setDir, mode, setMode };
+  return { mode, setMode };
 }
 
 /* ---------- pieces ---------- */
 
-function Section({ id, n, title, note, aside, children }: { id: string; n: string; title: string; note?: string; aside?: React.ReactNode; children: React.ReactNode }) {
+function Section({ id, n, title, note, children }: { id: string; n: string; title: string; note?: string; children: React.ReactNode }) {
   return (
     <section id={id} className="ds-section">
       <div className="ds-section-head">
@@ -56,7 +57,6 @@ function Section({ id, n, title, note, aside, children }: { id: string; n: strin
           <h2 className="ds-title m-0">{title}</h2>
           {note && <p>{note}</p>}
         </div>
-        {aside}
       </div>
       {children}
     </section>
@@ -68,7 +68,7 @@ function pictures(items: Item[], n: number) {
   return items.filter((it) => hasPicture(it) && !seen.has(it.id) && seen.add(it.id)).slice(0, n);
 }
 
-/** A board cover: up to four pictures as one clean collage. A board with no pictures shows its initial on a quiet surface. */
+/** A board cover: up to four of its pictures as one collage. No pictures: a poem on paper, or the board's initial. */
 export function Collage({ board, items }: { board: Pick<Board, "name">; items: Item[] }) {
   const pics = pictures(items, 4);
   if (!pics.length) {
@@ -89,10 +89,9 @@ export function Collage({ board, items }: { board: Pick<Board, "name">; items: I
 
 function Covers({ lib }: { lib: Library }) {
   const name = (id: string) => lib.boards.find((b) => b.id === id)?.name || "";
-  const covers = lib.covers.length ? lib.covers : [];
   return (
     <div className="ds-covers">
-      {covers.map(({ board: b, items }) => (
+      {lib.covers.map(({ board: b, items }) => (
         <div key={b.id} className="ds-cover" role="link" tabIndex={0}>
           <Collage board={b} items={items} />
           <div className="min-w-0 px-0.5">
@@ -107,7 +106,11 @@ function Covers({ lib }: { lib: Library }) {
         </div>
       ))}
       <button type="button" className="ds-cover">
-        <div className="ds-collage" data-n="1"><div className="ds-collage-empty !bg-none !bg-transparent !text-[0px]" style={{ boxShadow: "inset 0 0 0 1px var(--ds-line-strong)", borderRadius: "inherit" }}><Plus className="size-6 text-[var(--ds-text-3)]" /></div></div>
+        <div className="ds-collage" data-n="1">
+          <div className="grid place-items-center" style={{ boxShadow: "inset 0 0 0 1px var(--ds-line-strong)", borderRadius: "inherit", background: "transparent" }}>
+            <Plus className="size-6 text-[var(--ds-text-3)]" />
+          </div>
+        </div>
         <div className="px-0.5"><div className="ds-cover-name ds-muted">New board</div><div className="ds-cover-meta">Gather work around one feeling</div></div>
       </button>
       {!lib.ready && <p className="ds-muted">Loading boards…</p>}
@@ -115,59 +118,32 @@ function Covers({ lib }: { lib: Library }) {
   );
 }
 
-/** One direction, drawn in its own tokens: the overview's swatch card. */
-function CompareCard({ d, mode, active, onPick, pics }: { d: Direction; mode: Mode; active: boolean; onPick: () => void; pics: Item[] }) {
-  const p = d[mode];
-  return (
-    <button type="button" data-direction={d.id} data-theme={mode} className="ds-compare-card" aria-pressed={active} onClick={onPick}
-      style={{ ...(vars(d, mode) as React.CSSProperties) }}>
-      <div className="ds-compare-strip">
-        <span className="ds-title !text-[15px]">Out of This Skin</span>
-        <span className="ds-label ds-num">1,170</span>
-        <span className="ds-pill !h-6 !px-2 !text-[11px]" aria-pressed="true">All</span>
-        <span className="ds-pill !h-6 !px-2 !text-[11px]">Theme</span>
-        <MoreHorizontal className="ml-auto size-4 text-[var(--ds-text-3)]" />
-      </div>
-      <div className="ds-compare-grid">
-        {Array.from({ length: 8 }, (_, i) => <div key={i}>{pics[i] && <img src={thumbUrl(pics[i].id)} alt="" loading="lazy" />}</div>)}
-      </div>
-      <div className="flex items-end gap-3">
-        <div className="min-w-0 flex-1">
-          <div className="ds-label mb-1">0{DIRECTIONS.indexOf(d) + 1}{active ? " · Showing" : ""}</div>
-          <div className="ds-heading" style={{ fontFamily: "var(--ds-font-display)", fontSize: 18, fontWeight: "var(--ds-display-weight)" as unknown as number, letterSpacing: "var(--ds-display-tracking)" }}>{d.name}</div>
-        </div>
-        <div className="ds-compare-dots" aria-hidden>
-          {[p.ground, p.surface2, p.text, p.accent].map((c, i) => <i key={i} style={{ background: c }} />)}
-        </div>
-      </div>
-    </button>
-  );
-}
-
 /* ---------- tokens ---------- */
 
-const COLORS: [keyof Direction["dark"], string, string][] = [
-  ["ground", "Ground", "--ds-ground"],
+const COLORS: [keyof Palette, string, string][] = [
+  ["ground", "Ground", "--ds-ground · page"],
   ["ground2", "Ground 2", "--ds-ground-2 · sidebar"],
   ["surface1", "Surface 1", "--ds-surface-1 · controls"],
-  ["surface2", "Surface 2", "--ds-surface-2 · hover"],
+  ["surface2", "Surface 2", "--ds-surface-2 · hover, here"],
   ["surface3", "Surface 3", "--ds-surface-3 · pressed"],
   ["line", "Line", "--ds-line"],
   ["lineStrong", "Line strong", "--ds-line-strong"],
   ["text", "Text", "--ds-text"],
   ["text2", "Text 2", "--ds-text-2"],
   ["text3", "Text 3", "--ds-text-3"],
-  ["accent", "Accent", "--ds-accent · selection"],
-  ["accentSoft", "Accent soft", "--ds-accent-soft"],
-  ["accentText", "Accent text", "--ds-accent-text"],
+  ["accent", "Selection", "--ds-accent"],
+  ["accentSoft", "Selection soft", "--ds-accent-soft"],
+  ["liked", "Liked", "--ds-liked"],
   ["danger", "Danger", "--ds-danger"],
+  ["paper", "Paper", "--ds-paper · poems"],
+  ["ink", "Ink", "--ds-ink · poems"],
 ];
 
-function Tokens({ d, mode }: { d: Direction; mode: Mode }) {
-  const p = d[mode];
-  const f = d.form;
+function Tokens({ mode }: { mode: Mode }) {
+  const p = PALETTE[mode];
+  const f = FORM;
   const [copied, setCopied] = useState(false);
-  const css = useMemo(() => exportCss(d), [d]);
+  const css = useMemo(() => exportCss(), []);
   const copy = async () => {
     try { await navigator.clipboard.writeText(css); setCopied(true); setTimeout(() => setCopied(false), 1400); } catch { /* no clipboard */ }
   };
@@ -184,7 +160,7 @@ function Tokens({ d, mode }: { d: Direction; mode: Mode }) {
       <div className="ds-panel col-span-12">
         <div className="mb-4 flex items-center gap-3">
           <div className="ds-heading">Colour</div>
-          <span className="ds-label">{d.short} · {mode}</span>
+          <span className="ds-label">{mode}</span>
         </div>
         <div className="ds-swatches">
           {COLORS.map(([k, name, v]) => (
@@ -205,11 +181,15 @@ function Tokens({ d, mode }: { d: Direction; mode: Mode }) {
               <p className={cls}>{sample}</p>
             </div>
           ))}
+          <div className="ds-type-row">
+            <div><div className="ds-small font-medium">Poem</div><code className="ds-mono ds-faint text-[11px]">{f.scale.poem} / Newsreader</code></div>
+            <p className="ds-tile--paper !max-h-none rounded-[var(--ds-r-sm)] !py-3">I keep the window open so the rain can find me</p>
+          </div>
         </div>
         <dl className="ds-kv mt-4 border-t pt-4">
-          <dt>Display face</dt><dd>{f.fontDisplay.split(",")[0].replace(/"/g, "")}</dd>
-          <dt>UI face</dt><dd>{f.fontUi.split(",")[0].replace(/"/g, "")}</dd>
-          <dt>Labels</dt><dd>{f.labelFont === "mono" ? "mono" : "UI"}, {f.labelTransform}, {f.labelTracking}</dd>
+          <dt>Interface</dt><dd>Inter Variable</dd>
+          <dt>Poems</dt><dd>Newsreader Variable</dd>
+          <dt>Values and code</dt><dd>Geist Mono Variable</dd>
           <dt>Display tracking</dt><dd>{f.displayTracking}</dd>
         </dl>
       </div>
@@ -217,7 +197,7 @@ function Tokens({ d, mode }: { d: Direction; mode: Mode }) {
       <div className="ds-panel col-span-12 lg:col-span-5">
         <div className="ds-heading mb-4">Shape, space, motion</div>
         <div className="mb-5 flex flex-wrap items-end gap-4">
-          {([["xs", f.rXs], ["sm", f.rSm], ["md", f.rMd], ["lg", f.rLg], ["tile", f.tileRadius], ["cover", f.coverRadius]] as const).map(([n, r]) => (
+          {([["xs", f.rXs], ["sm", f.rSm], ["tile", f.tileRadius], ["md", f.rMd], ["cover", f.coverRadius], ["lg", f.rLg]] as const).map(([n, r]) => (
             <div key={n} className="ds-shape"><div style={{ borderRadius: r }} />{n} {r}</div>
           ))}
         </div>
@@ -225,7 +205,8 @@ function Tokens({ d, mode }: { d: Direction; mode: Mode }) {
           <dt>Gallery gap</dt><dd>{f.galleryGap}px</dd>
           <dt>Tile radius</dt><dd>{f.tileRadius}px</dd>
           <dt>Cover gap · radius</dt><dd>{f.coverGap}px · {f.coverRadius}px</dd>
-          <dt>Pill radius</dt><dd>{f.rPill === 999 ? "round" : `${f.rPill}px`}</dd>
+          <dt>Pills</dt><dd>round, 28px</dd>
+          <dt>Controls</dt><dd>32px</dd>
           <dt>Sidebar · header</dt><dd>{f.sidebarW}px · {f.headerH}px</dd>
           <dt>Hover / colour</dt><dd>{f.dur}ms</dd>
           <dt>Press</dt><dd>scale(0.97) · 120ms</dd>
@@ -236,7 +217,7 @@ function Tokens({ d, mode }: { d: Direction; mode: Mode }) {
       <div className="ds-panel col-span-12">
         <div className="mb-3 flex items-center gap-3">
           <div className="ds-heading">CSS</div>
-          <span className="ds-small ds-muted">Both modes of {d.name}, with the app's own variable names mapped. Paste into src/index.css when it ships.</span>
+          <span className="ds-small ds-muted">Dark and light, with the app's own variable names mapped. Paste into src/index.css to restyle the app.</span>
           <button type="button" className="ds-btn ml-auto" onClick={copy}>{copied ? <Check /> : <Copy />}{copied ? "Copied" : "Copy CSS"}</button>
         </div>
         <pre className="ds-code">{css}</pre>
@@ -249,15 +230,14 @@ function Tokens({ d, mode }: { d: Direction; mode: Mode }) {
 
 function Parts({ pics }: { pics: Item[] }) {
   const [on, setOn] = useState("Theme");
-  const pic = (i: number) => pics[i];
   const tile = (i: number, state: "rest" | "hover" | "selected" | "liked") => (
     <figure className="m-0 grid gap-2">
       <div className="ds-tile" aria-selected={state === "selected"} data-force={state !== "rest"} style={{ aspectRatio: "4 / 5", marginBottom: 0 }}>
-        {pic(i) && <img src={thumbUrl(pic(i).id)} alt="" data-loaded="true" />}
+        {pics[i] && <img src={thumbUrl(pics[i].id)} alt="" data-loaded="true" />}
         <div className="ds-tile-ui">
           <span className="ds-chip ds-chip--sel" aria-pressed={state === "selected"}>{state === "selected" ? <Check /> : <span className="ds-ring" />}</span>
           <span className="ds-chip ds-chip--like" aria-pressed={state === "liked"}><Heart /></span>
-          <div className="ds-tile-cap"><span>{pic(i)?.title || "Untitled"}</span></div>
+          <div className="ds-tile-cap"><span>{pics[i]?.title || "Untitled"}</span></div>
         </div>
       </div>
       <figcaption className="ds-label">{state}</figcaption>
@@ -275,7 +255,7 @@ function Parts({ pics }: { pics: Item[] }) {
           <button type="button" className="ds-btn ds-btn--danger">Delete</button>
           <button type="button" className="ds-btn ds-btn--ghost ds-btn--icon" aria-label="More"><MoreHorizontal /></button>
         </div>
-        <p className="ds-small ds-muted m-0">One 32px height. The accent fills only the single primary action on a screen; everything else is a surface step or ghost.</p>
+        <p className="ds-small ds-muted m-0">One 32px height. White fills only the single primary action on a screen; everything else is a surface step or ghost.</p>
         <div className="ds-heading mt-6 mb-3">Section pills</div>
         <div className="ds-pills !mask-none flex-wrap">
           {["All", "Favorites", "Theme", "Characters", "Storyboard"].map((n, i) => (
@@ -294,7 +274,7 @@ function Parts({ pics }: { pics: Item[] }) {
         <div className="grid grid-cols-4 gap-[var(--ds-gallery-gap)]">
           {tile(0, "rest")}{tile(1, "hover")}{tile(2, "selected")}{tile(3, "liked")}
         </div>
-        <p className="ds-small ds-muted mt-4 mb-0">Controls appear on hover as 28px glass chips. Selection draws the accent ring 2px outside the picture, in the gutter, so the art is never covered.</p>
+        <p className="ds-small ds-muted mt-4 mb-0">Controls appear on hover as 28px glass chips. Selection draws a white ring 2px outside the picture, in the gutter, so the art is never covered.</p>
         <div className="ds-heading mt-6 mb-3">Selection bar</div>
         <div className="relative h-14">
           <div className="ds-selbar !bottom-1">
@@ -311,12 +291,13 @@ function Parts({ pics }: { pics: Item[] }) {
 
 /* ---------- page ---------- */
 
+const TOC: [string, string][] = [["page", "Project page"], ["covers", "Moodboards"], ["tokens", "Tokens"], ["parts", "Parts"]];
+
 export function DesignPage({ standalone = false }: { standalone?: boolean }) {
-  const { dir, setDir, mode, setMode } = useLook();
-  const d = byId(dir);
+  const { mode, setMode } = useMode();
   const lib = useLibrary();
-  const pics = useMemo(() => pictures(lib.project?.items || [], 12), [lib.project]);
   const appUrl = standalone ? import.meta.env.VITE_APP_URL || "/" : "#organize";
+  const pics = useMemo(() => pictures(lib.project?.items || [], 8), [lib.project]);
 
   return (
     <div className="ds-root">
@@ -325,40 +306,32 @@ export function DesignPage({ standalone = false }: { standalone?: boolean }) {
         <span className="ds-wordmark">MoodyBoards</span>
         <span className="ds-label hidden sm:inline">Design system</span>
         <nav className="ds-toc" aria-label="Sections">
-          {[["overview", "Directions"], ["page", "Project page"], ["covers", "Moodboards"], ["tokens", "Tokens"], ["parts", "Parts"]].map(([id, l]) => <a key={id} href={`#${id}`}>{l}</a>)}
+          {TOC.map(([id, l]) => <a key={id} href={`#${id}`}>{l}</a>)}
         </nav>
         <div className="ml-auto flex items-center gap-2">
-          <div className="ds-seg" role="group" aria-label="Direction">
-            {DIRECTIONS.map((x, i) => (
-              <button key={x.id} type="button" aria-pressed={dir === x.id} onClick={() => setDir(x.id)} title={`${x.name} (${i + 1})`}>
-                {x.short}<kbd>{i + 1}</kbd>
-              </button>
-            ))}
-          </div>
           <div className="ds-seg" role="group" aria-label="Mode">
-            <button type="button" aria-pressed={mode === "dark"} onClick={() => setMode("dark")} aria-label="Dark" title="Dark (T)"><Moon /></button>
-            <button type="button" aria-pressed={mode === "light"} onClick={() => setMode("light")} aria-label="Light" title="Light (T)"><Sun /></button>
+            <button type="button" aria-pressed={mode === "dark"} onClick={() => setMode("dark")} title="Dark (T)"><Moon />Dark</button>
+            <button type="button" aria-pressed={mode === "light"} onClick={() => setMode("light")} title="Light (T)"><Sun />Light</button>
           </div>
           <a href={appUrl} className="ds-btn ds-btn--ghost hidden md:inline-flex">Open app</a>
         </div>
       </header>
 
       <main className="ds-wrap">
-        <section id="overview" className="ds-section !pt-14">
-          <div className="mb-10 grid gap-8 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] lg:items-end">
+        <section className="ds-section !pt-16">
+          <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:items-end">
             <div>
-              <div className="ds-index">MOODYBOARDS · DESIGN SYSTEM · {String(DIRECTIONS.indexOf(d) + 1).padStart(2, "0")} OF 03</div>
-              <h1 className="ds-display m-0 !text-[clamp(32px,4.4vw,52px)]">{d.name}</h1>
-              <p className="ds-muted mt-4 mb-0 max-w-[54ch] text-[16px] leading-relaxed">{d.ethos}</p>
+              <div className="ds-index">MOODYBOARDS · DESIGN SYSTEM</div>
+              <h1 className="ds-display m-0 !text-[clamp(34px,4.6vw,56px)]">A dark room for the art.</h1>
+              <p className="ds-muted mt-4 mb-0 max-w-[52ch] text-[16px] leading-relaxed">
+                Near-black ground, hairlines and quiet monochrome chrome, so the pictures are the only colour on screen.
+                One gallery, one set of parts. Press T for light.
+              </p>
             </div>
             <ul className="m-0 grid list-none gap-3 p-0">
-              {d.principles.map((r) => <li key={r} className="ds-rule"><Check /><span>{r}</span></li>)}
+              {RULES.map((r) => <li key={r} className="ds-rule"><Check /><span>{r}</span></li>)}
             </ul>
           </div>
-          <div className="ds-compare">
-            {DIRECTIONS.map((x) => <CompareCard key={x.id} d={x} mode={mode} active={x.id === dir} onPick={() => setDir(x.id)} pics={pics} />)}
-          </div>
-          <p className="ds-small ds-faint mt-4">Press 1, 2 or 3 to switch, T for light or dark. Your choice is remembered.</p>
         </section>
 
         <Section id="page" n="01" title="Project page" note="The sidebar, a single-row header and the gallery, with real boards. Pick a section from the pills or the tree; Filter, Sort and the ⋯ menu all open. Nothing is saved.">
@@ -369,8 +342,8 @@ export function DesignPage({ standalone = false }: { standalone?: boolean }) {
           <Covers lib={lib} />
         </Section>
 
-        <Section id="tokens" n="03" title="Tokens" note={`The complete set for ${d.name} in ${mode} mode. Every preview on this page reads only these values.`}>
-          <Tokens d={d} mode={mode} />
+        <Section id="tokens" n="03" title="Tokens" note={`Every value the system uses, shown in ${mode}. Each preview on this page reads only these.`}>
+          <Tokens mode={mode} />
         </Section>
 
         <Section id="parts" n="04" title="Parts" note="The small pieces the pages are built from, in their states.">
@@ -378,9 +351,9 @@ export function DesignPage({ standalone = false }: { standalone?: boolean }) {
         </Section>
 
         <footer className="ds-small ds-faint flex flex-wrap gap-x-6 gap-y-1 py-16">
-          <span>Tokens: web/src/design/directions.ts</span>
+          <span>Tokens: web/src/design/tokens.ts</span>
           <span>Styles: web/src/design/workbench.css</span>
-          <span>Workbench only. The app keeps its current look until a direction is picked.</span>
+          <span>The app adopts it by pasting Copy CSS into web/src/index.css.</span>
         </footer>
       </main>
     </div>

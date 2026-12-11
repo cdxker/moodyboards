@@ -1,4 +1,4 @@
-// A project page drawn in the active direction: the calm sidebar, the one-row header and the gallery, with real
+// A project page in the MoodyBoards design system: the calm sidebar, the one-row header and the gallery, with real
 // boards and pictures. Everything responds (sections, filters, sort, select, like) but nothing is saved.
 import { useMemo, useState } from "react";
 import {
