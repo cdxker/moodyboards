@@ -1,6 +1,7 @@
 // MoodyBoards: a Lightroom-style library and Midjourney-style moodboards for everything Denzell makes.
 // One process serves the page (/), the JSON API (/api), local media (/file, /thumb), print pages for the
 // reMarkable (/print) and an MCP endpoint for agents (/mcp). Node standard library only.
+// The page is the React app in web/, built to web/dist (cd web && npm run build).
 import http from "node:http";
 import { createReadStream, existsSync, statSync, readFileSync } from "node:fs";
 import { join, extname, resolve, basename } from "node:path";
@@ -14,7 +15,8 @@ import { renderEmail } from "./mail.mjs";
 
 const run = promisify(execFile);
 const PORT = Number(process.env.PORT || 5230);
-const PUBLIC = resolve(import.meta.dirname, "public");
+const PUBLIC = resolve(import.meta.dirname, "web", "dist");
+const APP = join(PUBLIC, "index.html");
 const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml",
   ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".mp4": "video/mp4",
   ".mov": "video/quicktime", ".webm": "video/webm", ".m4v": "video/mp4", ".mp3": "audio/mpeg", ".wav": "audio/wav",
@@ -26,8 +28,8 @@ const readBody = (req) => new Promise((ok, bad) => {
   req.on("end", () => { try { ok(s ? JSON.parse(s) : {}); } catch (e) { bad(e); } });
 });
 
-// Media (/file, /thumb, /audio, /exports) is cached for an hour; the app's own files in public/ are revalidated
-// on every load so page changes show up right away.
+// Media (/file, /thumb, /audio, /exports) is cached for an hour. The built app's /assets/* have content hashes in
+// their names, so they are cached for good; its HTML pages are revalidated on every load so a new build shows up right away.
 function sendFile(req, res, p, cache = "max-age=3600") {
   if (!p || !existsSync(p)) { res.writeHead(404); return res.end(); }
   const size = statSync(p).size, type = MIME[extname(p).toLowerCase()] || "application/octet-stream";
@@ -87,6 +89,15 @@ async function backfillShapes() {
       n += batch.length;
     }
   } finally { shaping = false; if (n) console.log(`shapes: ${n} thumbnails measured`); }
+}
+
+// The React app's page. Without a build there is nothing to serve, so say how to make one.
+function sendApp(req, res) {
+  if (!existsSync(APP)) {
+    res.writeHead(503, { "content-type": "text/plain; charset=utf-8" });
+    return res.end("MoodyBoards has no built page yet. Run: cd web && npm install && npm run build\n");
+  }
+  sendFile(req, res, APP, "no-cache");
 }
 
 async function api(req, res, url) {
@@ -167,14 +178,14 @@ const server = http.createServer(async (req, res) => {
         res.writeHead(200, { "content-type": "text/plain; charset=utf-8" });
         return res.end(`MoodyBoards selection ${s.id}: ${s.items.length} items Denzell picked as examples he likes.\n\n${lines.join("\n")}\n`);
       }
-      return sendFile(req, res, join(PUBLIC, "index.html"), "no-cache");
+      return sendApp(req, res);
     }
     if (head === "print") { res.writeHead(200, { "content-type": "text/html; charset=utf-8" }); return res.end(renderPrint(decodeURIComponent(id))); }
     if (head === "exports") return sendFile(req, res, join(D.EXPORT_DIR, basename(decodeURIComponent(id))));
-    let p = resolve(PUBLIC, "." + url.pathname);
+    const p = resolve(PUBLIC, "." + url.pathname);
     if (!p.startsWith(PUBLIC)) { res.writeHead(403); return res.end(); }
-    if (!extname(p)) p = join(PUBLIC, "index.html");
-    sendFile(req, res, p, "no-cache");
+    if (!extname(p)) return sendApp(req, res);
+    sendFile(req, res, p, url.pathname.startsWith("/assets/") ? "public, max-age=31536000, immutable" : "no-cache");
   } catch (e) {
     console.error(e);
     if (!res.headersSent) json(res, e.status || 500, { error: String(e.message || e) });
