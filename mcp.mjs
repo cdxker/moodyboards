@@ -1,5 +1,5 @@
 // MCP over Streamable HTTP (JSON responses only). Lets Claude, Codex and other agents search the
-// library, file new creations into the Inbox, and build boards. Agents never set a Pick or a rating:
+// library, file new creations into the Inbox, and build boards. Agents never like or dislike anything:
 // those are Denzell's choices.
 import { existsSync, statSync, readFileSync } from "node:fs";
 import { resolve, extname, basename } from "node:path";
@@ -24,7 +24,7 @@ const TOOLS = [
       query: { type: "string", description: "Words matched against title, project, lyrics/poem text, tags, notes, file path" },
       kind: { type: "string", description: "song | video | image | poem | audio | email (comma-separate several). email = an agent's delivery email; its body is the plaintext message" },
       project: { type: "string" }, tag: { type: "string" }, min_rating: { type: "integer" },
-      picks_only: { type: "boolean" }, unseen_only: { type: "boolean", description: "Only items still in the Inbox" },
+      picks_only: { type: "boolean", description: "Only items Denzell liked" }, unseen_only: { type: "boolean", description: "Only items still in the Inbox" },
       board: { type: "string", description: "Board id or name" },
       since: { type: "string", description: "ISO date" }, until: { type: "string", description: "ISO date" },
       sort: { type: "string", enum: ["new", "old", "rating", "added", "random"] }, limit: { type: "integer", default: 30 } } } },
@@ -40,7 +40,7 @@ const TOOLS = [
       thread: { type: "string", description: "Link to the agent thread that produced it" },
       tags: { type: "array", items: { type: "string" } },
       board: { type: "string", description: "Also add it to this board (created if missing)" } } } },
-  { name: "annotate_item", description: "Add tags or a note to an item. Cannot set ratings or Picks; only Denzell does that.",
+  { name: "annotate_item", description: "Add tags or a note to an item. Cannot like or dislike; only Denzell does that.",
     inputSchema: { type: "object", required: ["id"], properties: { id: { type: "string" }, tags: { type: "array", items: { type: "string" } },
       note: { type: "string" }, thread: { type: "string" } } } },
   { name: "list_boards", description: "List moodboards with item counts.", inputSchema: { type: "object", properties: {} } },
@@ -125,7 +125,7 @@ export async function handleMcp(req, res, ctx) {
     const ok = (result) => ({ jsonrpc: "2.0", id: m.id, result });
     if (m.method === "initialize") return ok({ protocolVersion: m.params?.protocolVersion || "2025-06-18", capabilities: { tools: {} },
       serverInfo: { name: "moodyboards", version: "0.1.0" },
-      instructions: "MoodyBoards is Denzell's library of everything he and his agents make. When you finish a video, image, song or poem for him, call add_item with its path or link and the thread link. Ratings and Picks are his alone." });
+      instructions: "MoodyBoards is Denzell's library of everything he and his agents make. When you finish a video, image, song or poem for him, call add_item with its path or link and the thread link. Likes and dislikes are his alone." });
     if (m.method === "ping") return ok({});
     if (m.method === "tools/list") return ok({ tools: TOOLS });
     if (m.method === "tools/call") {

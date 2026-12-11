@@ -137,8 +137,9 @@ export function searchItems(q = {}) {
   const limit = Math.min(Number(q.limit) || 200, 2000), offset = Number(q.offset) || 0;
   const sql = `FROM items WHERE ${where.join(" AND ")}`;
   const total = db.prepare(`SELECT count(*) n ${sql}`).get(p).n;
-  const rows = db.prepare(`SELECT id, kind, title, path, url, audio, thumb_url, project, source, created_at, rating, flag, color, tags, seen, thread, substr(body, 1, 400) AS body ${sql} ORDER BY ${order} LIMIT ${limit} OFFSET ${offset}`).all(p);
-  return { total, items: rows.map((r) => ({ ...r, tags: r.tags ? r.tags.split(",") : [] })) };
+  const rows = db.prepare(`SELECT id, kind, title, path, url, audio, thumb_url, project, source, created_at, rating, flag, color, tags, seen, thread, substr(body, 1, 400) AS body,
+    (SELECT group_concat(board_id) FROM board_items WHERE item_id = items.id) AS board_ids ${sql} ORDER BY ${order} LIMIT ${limit} OFFSET ${offset}`).all(p);
+  return { total, items: rows.map((r) => ({ ...r, tags: r.tags ? r.tags.split(",") : [], board_ids: r.board_ids ? r.board_ids.split(",") : [] })) };
 }
 
 export function facets() {

@@ -13,10 +13,12 @@ const KIND = { song: "Clip", video: "Video", image: "Image", poem: "Poem", audio
 const KIND_PL = { song: "Clips", video: "Videos", image: "Images", poem: "Poems", audio: "Audio", email: "Emails" };
 const kindName = (k, n = 1) => (n === 1 ? KIND : KIND_PL)[k] || k.charAt(0).toUpperCase() + k.slice(1);
 const TEXTY = new Set(["poem", "email"]);
-const COLORS = ["red", "yellow", "green", "blue", "purple"];
 const PAGE = 120;
 const ICON = {
-  flag: `<svg viewBox="0 0 24 24"><path d="M6 20.5V4.5M6 5h11l-2.5 4L17 13H6"/></svg>`,
+  heart: `<svg viewBox="0 0 24 24"><path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 7.5 2.6C19.5 15.4 12 20 12 20z"/></svg>`,
+  down: `<svg viewBox="0 0 24 24"><path d="M9.5 14.5v4.2a2 2 0 0 0 2 2l.6-.1 3.4-6.1V4.5H7.4a1.8 1.8 0 0 0-1.8 1.5l-1.1 6.2a1.8 1.8 0 0 0 1.8 2.3zM15.5 4.5h3v10h-3"/></svg>`,
+  caret: `<svg viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></svg>`,
+  plus: `<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>`,
   x: `<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>`,
   ext: `<svg viewBox="0 0 24 24"><path d="M14 4.5h5.5V10M19.5 4.5 11 13M18 14v4.5a1 1 0 0 1-1 1H5.5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1H10"/></svg>`,
   dl: `<svg viewBox="0 0 24 24"><path d="M12 4v11M7.5 11 12 15.5 16.5 11M5 19.5h14"/></svg>`,
@@ -26,7 +28,7 @@ const ICON = {
 };
 
 const S = {
-  route: "explore", tab: store.get("tab", "recent"), f: { kind: null, minRating: 0, color: null, project: null, tag: null, query: "" },
+  route: "explore", tab: store.get("tab", "recent"), f: { kind: null, project: null, tag: null, query: "" },
   items: [], total: 0, offset: 0, sel: new Set(), anchor: null, focus: null, sort: "new",
   boards: [], target: store.get("target", null), facets: null, board: null, detail: null,
 };
@@ -47,7 +49,7 @@ function params(extra = {}) {
   const p = new URLSearchParams({ limit: PAGE });
   const f = S.f;
   if (f.query) p.set("query", f.query); if (f.kind) p.set("kind", f.kind); if (f.project) p.set("project", f.project);
-  if (f.tag) p.set("tag", f.tag); if (f.minRating) p.set("min_rating", f.minRating); if (f.color) p.set("color", f.color);
+  if (f.tag) p.set("tag", f.tag);
   for (const [k, v] of Object.entries(extra)) if (v !== undefined && v !== null) p.set(k, v);
   return p;
 }
@@ -58,12 +60,11 @@ function routeQuery() {
   if (r === "rediscover") return { sort: "random", until: Date.now() - 30 * 864e5, flag: 0 };
   if (r === "organize") return { sort: S.sort };
   if (r === "timeline") return { sort: "new" };
-  return { recent: { sort: "new" }, random: { sort: "random" }, top: { sort: "rating", min_rating: Math.max(1, S.f.minRating) }, unrated: { sort: "new", flag: 0 } }[S.tab] || { sort: "new" };
+  return { recent: { sort: "new" }, random: { sort: "random" } }[S.tab] || { sort: "new" };
 }
 async function fetchItems(append) {
   const r = await api("/items?" + params({ ...routeQuery(), offset: append ? S.offset : 0 }));
-  S.offset = (append ? S.offset : 0) + r.items.length; // raw rows read, so paging stays right when Unrated drops rows
-  if (S.route === "explore" && S.tab === "unrated") r.items = r.items.filter((i) => !i.rating);
+  S.offset = (append ? S.offset : 0) + r.items.length;
   S.items = append ? S.items.concat(r.items) : r.items; S.total = r.total;
   if (!append) { S.sel.clear(); S.focus = null; }
 }
@@ -83,44 +84,48 @@ function miniHTML(it, chars = 120) {
   if (it.kind === "audio" && !it.thumb_url) return `<div class="sound">${ICON.note}</div>`;
   return `<img loading="lazy" src="/thumb/${it.id}" alt="" onerror="this.outerHTML='${NOTE_FALLBACK}'">`;
 }
+// Pinterest-style tile: board picker and Save on top, like and dislike at the bottom.
+const boardName = (id) => S.boards.find((b) => b.id === id)?.name;
+function saveBar(it) {
+  const tb = S.target && boardName(S.target) ? S.target : null;
+  const saved = tb && (it.board_ids || []).includes(tb);
+  return `<div class="savebar"><button class="bpick" data-bpick="${it.id}" title="Choose a board">${esc(tb ? boardName(tb) : "Board")}${ICON.caret}</button>
+    <button class="savebtn ${saved ? "saved" : ""}" data-qsave="${it.id}" title="${saved ? "Saved. Click to remove" : "Save (B)"}">${saved ? "Saved" : "Save"}</button></div>`;
+}
 function tileHTML(it, extra = "") {
-  const flag = it.flag === 1 ? `<span class="flagged">Pick</span>` : !it.seen && S.route === "inbox" ? `<span class="newdot" title="New, in your Inbox"></span>` : "";
-  const color = it.color ? `<span class="colorbar" style="background:var(--${it.color})"></span>` : "";
-  return `<div class="tile ${S.focus === it.id ? "sel" : ""}" data-id="${it.id}">${media(it)}${it.kind !== "image" && it.kind !== "poem" ? `<span class="tag">${kindName(it.kind)}</span>` : ""}${flag}${color}
-    <div class="hov"><div class="tt">${esc(it.title || "Untitled")}<small>${esc(it.project || "")}${it.rating ? " · " + "★".repeat(it.rating) : ""}</small></div>
-    <button data-qpick="${it.id}" class="${it.flag === 1 ? "picked" : ""}" title="Pick (P)">${ICON.flag}</button>
-    <button data-qboard="${it.id}" title="Add to target board (B)">${ICON.board}</button></div>${extra}</div>`;
+  const mark = it.flag === 1 ? `<span class="liked" title="Liked">${ICON.heart}</span>` : !it.seen && S.route === "inbox" ? `<span class="newdot" title="New, in your Inbox"></span>` : "";
+  return `<div class="tile ${S.focus === it.id ? "sel" : ""}" data-id="${it.id}">${media(it)}${it.kind !== "image" && it.kind !== "poem" ? `<span class="tag">${kindName(it.kind)}</span>` : ""}${mark}${saveBar(it)}
+    <div class="hov"><div class="tt">${esc(it.title || "Untitled")}<small>${esc(it.project || "")}</small></div>
+    <button data-qlike="${it.id}" class="${it.flag === 1 ? "on" : ""}" title="Like (L)">${ICON.heart}</button>
+    <button data-qdislike="${it.id}" class="${it.flag === -1 ? "on" : ""}" title="Dislike (D)">${ICON.down}</button></div>${extra}</div>`;
 }
 function cellHTML(it) {
   return `<div class="cell ${S.sel.has(it.id) ? "sel" : ""} ${it.flag === -1 ? "rej" : ""}" data-id="${it.id}">
     <div class="th">${media(it, "cell")}</div>${it.kind !== "image" ? `<span class="tag">${kindName(it.kind)}</span>` : ""}
-    ${it.flag === 1 ? `<span class="flagged">Pick</span>` : !it.seen ? `<span class="newdot"></span>` : ""}
-    <div class="cm" ${it.color ? `style="box-shadow: inset 0 3px 0 var(--${it.color})"` : ""}><div class="t">${esc(it.title || "Untitled")}</div>
-    <div class="s"><span>${esc(it.project || "")}</span><span class="stars">${"★".repeat(it.rating)}</span></div></div></div>`;
+    ${it.flag === 1 ? `<span class="liked">${ICON.heart}</span>` : !it.seen ? `<span class="newdot"></span>` : ""}
+    <div class="cm"><div class="t">${esc(it.title || "Untitled")}</div>
+    <div class="s"><span>${esc(it.project || "")}</span></div></div></div>`;
 }
 
 // ---------- views ----------
 async function renderExplore(append = false) {
   await fetchItems(append);
   const tabs = S.route === "explore"
-    ? [["recent", "Recent"], ["random", "Random"], ["top", "Top rated"], ["unrated", "Unrated"]].map(([k, l]) => `<button data-tab="${k}" class="${S.tab === k ? "on" : ""}">${l}</button>`).join("")
-    : `<button class="on">${{ inbox: "Inbox", picks: "Picks", rediscover: "Rediscover" }[S.route]}</button>`;
-  const note = { inbox: "New work since you last looked. Opening something marks it seen.", picks: "Only what you chose.", rediscover: "Older than a month, never picked or rejected, shuffled.", explore: "" }[S.route];
-  const unrated = S.route === "explore" && S.tab === "unrated";
-  $("#tabs").innerHTML = tabs + `<span class="tabnote">${note ? esc(note) + " · " : ""}${unrated ? "" : S.total.toLocaleString()}</span>` +
+    ? [["recent", "Recent"], ["random", "Random"]].map(([k, l]) => `<button data-tab="${k}" class="${S.tab === k ? "on" : ""}">${l}</button>`).join("")
+    : `<button class="on">${{ inbox: "Inbox", picks: "Liked", rediscover: "Rediscover" }[S.route]}</button>`;
+  const note = { inbox: "New work since you last looked. Opening something marks it seen.", picks: "Everything you liked.", rediscover: "Older than a month, never liked or disliked, shuffled.", explore: "" }[S.route];
+  $("#tabs").innerHTML = tabs + `<span class="tabnote">${note ? esc(note) + " · " : ""}${S.total.toLocaleString()}</span>` +
     (S.route === "inbox" && S.items.length ? `<button class="act" id="markSeen" style="flex:none">Mark all seen</button>` : "") +
     (S.route === "rediscover" ? `<button class="act" id="reshuffle" style="flex:none">Shuffle again</button>` : "");
   $("#masonry").innerHTML = S.items.map((i) => tileHTML(i)).join("") || `<p class="lede empty">${emptyText()}</p>`;
   $("#more").innerHTML = S.offset < S.total && S.route !== "rediscover" ? `<button class="act" style="flex:none;padding:8px 18px" id="loadMore">Show more</button>` : "";
 }
 function emptyText() {
-  const filtered = S.f.query || S.f.kind || S.f.project || S.f.tag || S.f.color || S.f.minRating;
+  const filtered = S.f.query || S.f.kind || S.f.project || S.f.tag;
   if (filtered) return "Nothing matches these filters. Clear a chip in the search bar to see more.";
   if (S.route === "inbox") return "Your Inbox is empty. New work lands here when agents file it or a rescan finds it.";
-  if (S.route === "picks") return "No Picks yet. Press P on anything you choose.";
+  if (S.route === "picks") return "Nothing liked yet. Tap the heart on anything you love, or press L.";
   if (S.route === "rediscover") return "Nothing older than a month is waiting. Check back later.";
-  if (S.tab === "top") return "Nothing rated yet. Press 1–5 on anything to rate it.";
-  if (S.tab === "unrated") return "Everything here is rated.";
   return "Nothing here yet.";
 }
 async function renderOrganize(append = false) {
@@ -180,15 +185,13 @@ async function renderBoards() {
   await loadBoards();
   const full = await Promise.all(S.boards.map((b) => api("/boards/" + b.id)));
   $("#boardGrid").innerHTML = full.map((b) => `<div class="bcard" data-board="${b.id}">${collage(b.items)}
-    <div class="bm"><b>${esc(b.name)}</b><span>${b.items.length} items${S.target === b.id ? " · target" : ""}</span></div>${b.description ? `<div class="desc">${esc(b.description)}</div>` : ""}</div>`).join("");
+    <div class="bm"><b>${esc(b.name)}</b><span>${b.items.length} saved · ${ago(b.updated_at)}</span></div>${b.description ? `<div class="desc">${esc(b.description)}</div>` : ""}</div>`).join("");
 }
 let boardData = null;
 async function renderBoard(id) {
   boardData = await api("/boards/" + id); S.board = boardData.id;
   S.items = boardData.items; S.total = S.items.length;
   $("#boardName").value = boardData.name; $("#boardDesc").value = boardData.description;
-  $("#boardTarget").textContent = S.target === boardData.id ? "Target board" : "Set as target";
-  $("#boardTarget").classList.toggle("on", S.target === boardData.id);
   $("#bstrip").innerHTML = boardData.items.slice(0, 14).map((it) => `<div class="mini">${miniHTML(it)}</div>`).join("");
   $("#boardItems").innerHTML = boardData.items.map((it) => {
     const inner = it.kind === "video" ? `<video src="/file/${it.id}" poster="/thumb/${it.id}" muted loop playsinline preload="none"></video>` : media(it);
@@ -206,6 +209,7 @@ async function openDetail(id) {
   S.detail = id; S.focus = id;
   const it = await api("/items/" + id);
   if (S.detail !== id) return;
+  detailBoards = it.boards.map((b) => b.id);
   $("#detail").classList.remove("hidden");
   if (!it.seen) { api("/items/" + id, { method: "PATCH", body: { seen: 1 } }); const l = S.items.find((x) => x.id === id); if (l) l.seen = 1; loadFacets(); }
   const blur = !TEXTY.has(it.kind) && !(it.kind === "audio" && !it.thumb_url) ? `<div class="blur" style="background-image:url('/thumb/${it.id}')"></div>` : "";
@@ -224,11 +228,12 @@ async function openDetail(id) {
     it.url ? `<a href="${esc(it.url)}" target="_blank" rel="noopener" title="${it.url.includes("suno") ? "Open on Suno" : it.url.includes("poetry") ? "Open in Poetry Studio" : "Open link"}">${ICON.ext}</a>` : "",
     it.thread ? `<a href="${esc(it.thread)}" title="Thread that made it">${ICON.thread}</a>` : "",
     it.path ? `<a href="/file/${it.id}" download title="Download file">${ICON.dl}</a>` : "",
-    `<button data-dflag="1" class="${it.flag === 1 ? "picked" : ""}" title="Pick (P)">${ICON.flag}</button>`,
   ].join("");
   const body = it.kind === "song" ? it.body : it.kind === "poem" ? null : it.note ? null : null;
   const style = it.kind === "song" && it.meta?.style ? it.meta.style.split(/,\s*/).filter(Boolean).slice(0, 10) : [];
   $("#dpanel").innerHTML = `
+    <div class="dsave"><button class="dlike ${it.flag === 1 ? "on" : ""}" data-dflag="1" title="Like (L)">${ICON.heart}</button><button class="dlike down ${it.flag === -1 ? "on" : ""}" data-dflag="-1" title="Dislike (D)">${ICON.down}</button>
+      <span class="sp"></span>${saveBar({ ...it, board_ids: it.boards.map((b) => b.id) })}</div>
     <div class="dh"><b>${kindName(it.kind)}</b><span class="age">${ago(it.created_at)}</span><span class="icons">${links}</span></div>
     <h2>${esc(it.title || "Untitled")}</h2>
     <div class="proj">${it.project ? `<a href="#" data-goproject="${esc(it.project)}">${esc(it.project)}</a> · ` : ""}${new Date(it.created_at).toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })}</div>
@@ -236,12 +241,8 @@ async function openDetail(id) {
     ${style.length || it.tags.length ? `<div class="pills">${style.map((s) => `<span class="pill">${esc(s)}</span>`).join("")}${it.tags.map((t) => `<span class="pill" style="color:var(--accent-text);background:var(--accent-soft)">#${esc(t)}<button data-untag="${esc(t)}">×</button></span>`).join("")}</div>` : ""}
     <textarea id="noteIn" placeholder="Note to future you: why this one matters">${esc(it.note)}</textarea>
     <div class="acts">
-      <h4>Curate <span>${it.boards.length ? "On " + it.boards.map((b) => `<a href="#board/${b.id}">${esc(b.name)}</a>`).join(", ") : "Not on a board yet"}</span></h4>
-      <div class="arow"><span>Rating</span><div class="stars-in">${[1, 2, 3, 4, 5].map((n) => `<button data-drate="${n}" class="${n <= it.rating ? "on" : ""}">★</button>`).join("")}</div></div>
-      <div class="arow"><span>Flag</span><button class="act ${it.flag === 1 ? "on" : ""}" data-dflag="1">Pick</button><button class="act ${it.flag === -1 ? "on" : ""}" data-dflag="-1">Reject</button></div>
-      <div class="arow"><span>Color</span><div class="colors"><button class="none ${!it.color ? "on" : ""}" data-dcolor="" title="None"></button>${COLORS.map((c) => `<button data-dcolor="${c}" class="${it.color === c ? "on" : ""}" style="background:var(--${c})" title="${c}"></button>`).join("")}</div></div>
-      <div class="arow"><span>Board</span><select id="dBoard"><option value="">Add to…</option>${S.boards.filter((b) => !it.boards.some((x) => x.id === b.id)).map((b) => `<option value="${b.id}">${esc(b.name)}</option>`).join("")}<option value="__new">New moodboard…</option></select>
-        ${it.boards.length ? `<button class="act" style="flex:none" data-dunboard="${it.boards[0].id}" title="Remove from ${esc(it.boards[0].name)}">Remove</button>` : ""}</div>
+      <h4>Saved to</h4>
+      <div class="onboards">${it.boards.map((b) => `<span class="pill"><a href="#board/${b.id}">${esc(b.name)}</a><button data-dunboard="${b.id}" title="Remove from ${esc(b.name)}">×</button></span>`).join("") || `<span class="muted" style="font-size:13px">No board yet</span>`}</div>
       <div class="arow"><span>Tag</span><input class="tagin" id="tagIn" placeholder="add a tag, Enter"></div>
       ${it.path ? `<div class="path">${esc(it.path)}</div>` : ""}
     </div>`;
@@ -264,28 +265,56 @@ async function patch(ids, body) {
   if (S.detail) openDetail(S.detail);
   refreshMarks();
   if ("flag" in body) loadFacets();
-  const what = "rating" in body ? (body.rating ? "★".repeat(body.rating) : "Rating cleared") : "flag" in body ? ({ 1: "Picked", "-1": "Rejected", 0: "Flag cleared" })[body.flag] : "color" in body ? (body.color ? body.color + " label" : "Label cleared") : null;
+  const what = "flag" in body ? ({ 1: "Liked", "-1": "Disliked, hidden from your library", 0: "Cleared" })[body.flag] : null;
   if (what) toast(ids.length > 1 ? `${what} · ${ids.length} items` : what);
 }
 function refreshMarks() {
   for (const el of $$("#masonry .tile, #days .tile")) { const it = S.items.find((x) => x.id === el.dataset.id); if (it) { const n = document.createElement("div"); n.innerHTML = tileHTML(it); el.replaceWith(n.firstElementChild); } }
   for (const el of $$("#grid .cell")) { const it = S.items.find((x) => x.id === el.dataset.id); if (it) { const n = document.createElement("div"); n.innerHTML = cellHTML(it); el.replaceWith(n.firstElementChild); } }
 }
-async function toggleTarget(ids = targetIds()) {
-  if (!S.target) { toast("Pick a target board first: open a moodboard and click “Set as target”."); return; }
+// Save, like Pinterest: the Save button uses the last board you saved to; the board name opens the picker.
+function setTarget(id) { S.target = id; store.set("target", id); }
+async function saveTo(boardId, ids, { toggle = false } = {}) {
   if (!ids.length) return;
-  const board = await api("/boards/" + S.target);
-  const inIt = new Set(board.items.map((i) => i.id)), allIn = ids.every((id) => inIt.has(id));
-  await api(`/boards/${S.target}/items`, { method: allIn ? "DELETE" : "POST", body: { ids } });
-  toast(`${allIn ? "Removed from" : "Added to"} ${board.name}`);
-  loadBoards(); if (S.detail) openDetail(S.detail);
+  let remove = false;
+  if (toggle) {
+    const board = await api("/boards/" + boardId); const have = new Set(board.items.map((i) => i.id));
+    remove = ids.every((id) => have.has(id));
+  }
+  await api(`/boards/${boardId}/items`, { method: remove ? "DELETE" : "POST", body: { ids } });
+  for (const id of ids) { const it = S.items.find((x) => x.id === id); if (it) { const set = new Set(it.board_ids || []); remove ? set.delete(boardId) : set.add(boardId); it.board_ids = [...set]; } }
+  setTarget(boardId);
+  await loadBoards(); refreshMarks(); if (S.detail) openDetail(S.detail);
+  toast(`${remove ? "Removed from" : "Saved to"} ${boardName(boardId) || "board"}${ids.length > 1 ? ` · ${ids.length} items` : ""}`);
 }
-async function addToBoard(boardId, ids) {
-  if (boardId === "__new") { const name = prompt("Name the new moodboard"); if (!name) return; boardId = (await api("/boards", { method: "POST", body: { name } })).id; }
-  const r = await api(`/boards/${boardId}/items`, { method: "POST", body: { ids } });
-  await loadBoards(); toast(`Added ${r.added} to ${S.boards.find((b) => b.id === boardId)?.name}`);
-  if (S.detail) openDetail(S.detail);
+async function quickSave(ids) {
+  if (S.target && boardName(S.target)) return saveTo(S.target, ids, { toggle: true });
+  openPicker(null, ids);
 }
+// Board picker popover
+let pickerIds = [];
+function openPicker(anchor, ids) {
+  pickerIds = ids;
+  const pk = $("#picker");
+  pk.innerHTML = `<div class="pkh">Save to board</div><input id="pkSearch" placeholder="Search boards" autocomplete="off"><div class="pklist" id="pkList"></div>
+    <button class="pknew" data-pknew>${ICON.plus}<span>Create board</span></button>`;
+  renderPickerList("");
+  pk.classList.remove("hidden");
+  const r = anchor ? anchor.getBoundingClientRect() : { left: innerWidth / 2 - 150, bottom: innerHeight / 3, top: innerHeight / 3 };
+  const w = 300, h = Math.min(pk.offsetHeight, innerHeight - 24);
+  let left = Math.min(Math.max(12, r.left), innerWidth - w - 12);
+  let top = r.bottom + 6; if (top + h > innerHeight - 12) top = Math.max(12, r.top - h - 6);
+  Object.assign(pk.style, { left: left + "px", top: top + "px" });
+  setTimeout(() => $("#pkSearch")?.focus(), 0);
+}
+function renderPickerList(q) {
+  const ids = new Set(pickerIds.length === 1 ? (S.detail === pickerIds[0] ? detailBoards : S.items.find((x) => x.id === pickerIds[0])?.board_ids || []) : []);
+  const list = S.boards.filter((b) => b.name.toLowerCase().includes(q.toLowerCase()));
+  $("#pkList").innerHTML = list.map((b) => `<button class="pkrow" data-pkboard="${b.id}"><span class="pkcov">${b.cover_id ? `<img src="/thumb/${b.cover_id}" alt="" onerror="this.remove()">` : ""}</span><span class="pkname">${esc(b.name)}</span>${ids.has(b.id) ? `<span class="pksaved">Saved</span>` : `<span class="pkgo">Save</span>`}</button>`).join("")
+    || `<p class="muted" style="font-size:13px;padding:8px 10px">No board called that yet.</p>`;
+}
+function closePicker() { $("#picker").classList.add("hidden"); pickerIds = []; }
+let detailBoards = [];
 
 // ---------- chrome: facets, boards, filters ----------
 async function loadFacets() {
@@ -296,20 +325,18 @@ async function loadFacets() {
 async function loadBoards() {
   S.boards = await api("/boards");
   if (S.target && !S.boards.some((b) => b.id === S.target)) { S.target = null; store.set("target", null); }
-  $("#boardNav").innerHTML = S.boards.map((b) => `<a class="nav ${S.route === "board" && S.board === b.id ? "on" : ""}" href="#board/${b.id}"><span class="dot ${S.target === b.id ? "target" : ""}" title="${S.target === b.id ? "Target board (B adds here)" : ""}"></span><span class="bn">${esc(b.name)}</span><span class="n">${b.count}</span></a>`).join("")
+  $("#boardNav").innerHTML = S.boards.map((b) => `<a class="nav ${S.route === "board" && S.board === b.id ? "on" : ""}" href="#board/${b.id}"><span class="dot ${S.target === b.id ? "target" : ""}" title="${S.target === b.id ? "Last board you saved to (B saves here)" : ""}"></span><span class="bn">${esc(b.name)}</span><span class="n">${b.count}</span></a>`).join("")
     || `<p class="muted" style="font-size:12.5px;padding:0 12px">None yet</p>`;
 }
 function renderFilters() {
   const f = S.f, fc = S.facets; if (!fc) return;
   $("#fKind").innerHTML = `<button data-fkind="" class="${!f.kind ? "on" : ""}">All</button>` + fc.kinds.map((x) => x.kind).sort((a, b) => ["song", "video", "image", "poem", "audio", "email"].indexOf(a) - ["song", "video", "image", "poem", "audio", "email"].indexOf(b)).map((k) => `<button data-fkind="${k}" class="${f.kind === k ? "on" : ""}">${kindName(k, 2)}</button>`).join("");
-  $("#fRating").innerHTML = [0, 1, 2, 3, 4, 5].map((n) => `<button data-frating="${n}" class="${f.minRating === n ? "on" : ""}">${n ? n + "★" : "Any"}</button>`).join("");
-  $("#fColor").innerHTML = `<button data-fcolor="" class="${!f.color ? "on" : ""}">Any</button>` + COLORS.map((c) => `<button data-fcolor="${c}" class="${f.color === c ? "on" : ""}"><span class="sw" style="background:var(--${c})"></span></button>`).join("");
   const q = $("#projectFilter").value.toLowerCase();
   $("#projects").innerHTML = fc.projects.filter((p) => p.project.toLowerCase().includes(q)).map((p) => `<button data-fproject="${esc(p.project)}" class="${f.project === p.project ? "on" : ""}">${esc(p.project)}<span>${p.n}</span></button>`).join("");
   $("#tags").innerHTML = fc.tags.map((t) => `<button data-ftag="${esc(t.tag)}" class="${f.tag === t.tag ? "on" : ""}">#${esc(t.tag)}</button>`).join("") || `<span class="muted" style="font-size:13px">Tags you add show up here.</span>`;
   const chips = [];
-  if (f.kind) chips.push(["kind", kindName(f.kind, 2)]); if (f.minRating) chips.push(["minRating", f.minRating + "★+"]);
-  if (f.color) chips.push(["color", f.color]); if (f.project) chips.push(["project", f.project]); if (f.tag) chips.push(["tag", "#" + f.tag]);
+  if (f.kind) chips.push(["kind", kindName(f.kind, 2)]);
+  if (f.project) chips.push(["project", f.project]); if (f.tag) chips.push(["tag", "#" + f.tag]);
   $("#chips").innerHTML = chips.map(([k, l]) => `<span class="chip">${esc(l)}<button data-unf="${k}" aria-label="Remove filter">×</button></span>`).join("");
   $("#filterBtn").classList.toggle("on", !$("#filters").classList.contains("hidden") || chips.length > 0);
 }
@@ -339,8 +366,15 @@ async function route() {
 // ---------- events ----------
 document.addEventListener("click", async (e) => {
   const t = e.target, c = (s) => t.closest(s);
-  if (c("[data-qpick]")) { e.stopPropagation(); const id = c("[data-qpick]").dataset.qpick; const it = S.items.find((x) => x.id === id); return patch([id], { flag: it?.flag === 1 ? 0 : 1 }); }
-  if (c("[data-qboard]")) { e.stopPropagation(); return toggleTarget([c("[data-qboard]").dataset.qboard]); }
+  if (c("#picker")) {
+    if (c("[data-pkboard]")) { const ids = pickerIds; closePicker(); return saveTo(c("[data-pkboard]").dataset.pkboard, ids); }
+    if (c("[data-pknew]")) { const ids = pickerIds; const name = prompt("Name the new board", $("#pkSearch")?.value || ""); if (!name) return; closePicker(); const b = await api("/boards", { method: "POST", body: { name } }); await loadBoards(); return saveTo(b.id, ids); }
+    return;
+  }
+  if (!$("#picker").classList.contains("hidden")) { closePicker(); if (!c("[data-bpick]")) return; }
+  if (c("[data-bpick]")) { e.stopPropagation(); const id = c("[data-bpick]").dataset.bpick; return openPicker(c("[data-bpick]"), [id]); }
+  if (c("[data-qsave]")) { e.stopPropagation(); return quickSave([c("[data-qsave]").dataset.qsave]); }
+  if (c("[data-qlike]") || c("[data-qdislike]")) { e.stopPropagation(); const el = c("[data-qlike]") || c("[data-qdislike]"); const id = el.dataset.qlike || el.dataset.qdislike; const f = el.dataset.qlike ? 1 : -1; const it = S.items.find((x) => x.id === id); return patch([id], { flag: it?.flag === f ? 0 : f }); }
   if (c("[data-rm]")) { await api(`/boards/${S.board}/items`, { method: "DELETE", body: { ids: [c("[data-rm]").dataset.rm] } }); return renderBoard(S.board); }
   if (c("[data-tab]")) { S.tab = c("[data-tab]").dataset.tab; store.set("tab", S.tab); $("#main").scrollTop = 0; return render(); }
   if (c(".tile") && !c("input,video[controls],audio,.cap") && !c("#v-board .tile video")) { S.focus = c(".tile").dataset.id; return openDetail(S.focus); }
@@ -354,19 +388,15 @@ document.addEventListener("click", async (e) => {
   }
   if (c("[data-film]")) return openDetail(c("[data-film]").dataset.film);
   if (c("#dclose")) return closeDetail();
-  if (c("[data-drate]")) { const n = Number(c("[data-drate]").dataset.drate); const it = S.items.find((x) => x.id === S.detail); const cur = it?.rating ?? 0; return patch([S.detail], { rating: cur === n ? 0 : n }); }
   if (c("[data-dflag]")) { const f = Number(c("[data-dflag]").dataset.dflag); const it = await api("/items/" + S.detail); return patch([S.detail], { flag: it.flag === f ? 0 : f }); }
-  if (c("[data-dcolor]")) return patch([S.detail], { color: c("[data-dcolor]").dataset.dcolor || null });
   if (c("[data-untag]")) { const it = await api("/items/" + S.detail); await patch([S.detail], { tags: it.tags.filter((x) => x !== c("[data-untag]").dataset.untag) }); return loadFacets(); }
-  if (c("[data-dunboard]")) { await api(`/boards/${c("[data-dunboard]").dataset.dunboard}/items`, { method: "DELETE", body: { ids: [S.detail] } }); loadBoards(); return openDetail(S.detail); }
+  if (c("[data-dunboard]")) { const bid = c("[data-dunboard]").dataset.dunboard; await api(`/boards/${bid}/items`, { method: "DELETE", body: { ids: [S.detail] } }); const it = S.items.find((x) => x.id === S.detail); if (it) it.board_ids = (it.board_ids || []).filter((x) => x !== bid); loadBoards(); return openDetail(S.detail); }
   if (c("[data-goproject]")) { e.preventDefault(); closeDetail(); S.f.project = c("[data-goproject]").dataset.goproject; location.hash = "timeline"; renderFilters(); return render(); }
   if (c("[data-gproject]")) { S.f.project = c("[data-gproject]").dataset.gproject || null; location.hash = "explore"; renderFilters(); return; }
   if (c("[data-fkind]")) return setFilter("kind", c("[data-fkind]").dataset.fkind || null);
-  if (c("[data-frating]")) return setFilter("minRating", Number(c("[data-frating]").dataset.frating));
-  if (c("[data-fcolor]")) return setFilter("color", c("[data-fcolor]").dataset.fcolor || null);
   if (c("[data-fproject]")) { const p = c("[data-fproject]").dataset.fproject; return setFilter("project", S.f.project === p ? null : p); }
   if (c("[data-ftag]")) { const g = c("[data-ftag]").dataset.ftag; return setFilter("tag", S.f.tag === g ? null : g); }
-  if (c("[data-unf]")) { const k = c("[data-unf]").dataset.unf; return setFilter(k, k === "minRating" ? 0 : null); }
+  if (c("[data-unf]")) { const k = c("[data-unf]").dataset.unf; return setFilter(k, null); }
   if (c("#filterBtn")) { $("#filters").classList.toggle("hidden"); return renderFilters(); }
   if (c("#loadMore")) return renderExplore(true);
   if (c("#loadMoreGrid")) return renderOrganize(true);
@@ -378,8 +408,7 @@ document.addEventListener("click", async (e) => {
   }
   if (c("#reshuffle")) return render();
   if (c(".bcard")) { location.hash = "board/" + c(".bcard").dataset.board; return; }
-  if (c("#newBoard")) { const name = prompt("Name the new moodboard"); if (!name) return; const b = await api("/boards", { method: "POST", body: { name } }); S.target = b.id; store.set("target", b.id); location.hash = "board/" + b.id; return; }
-  if (c("#boardTarget")) { S.target = S.target === S.board ? null : S.board; store.set("target", S.target); return renderBoard(S.board); }
+  if (c("#newBoard")) { const name = prompt("Name the new board"); if (!name) return; const b = await api("/boards", { method: "POST", body: { name } }); setTarget(b.id); location.hash = "board/" + b.id; return; }
   if (c("#boardDelete")) { if (!confirm(`Delete “${boardData.name}”? The work stays in your library.`)) return; await api("/boards/" + S.board, { method: "DELETE" }); location.hash = "boards"; return; }
   if (c("#boardPdf") || c("#boardSend")) {
     const send = !!c("#boardSend");
@@ -399,7 +428,6 @@ document.addEventListener("click", async (e) => {
 });
 document.addEventListener("dblclick", (e) => { const cell = e.target.closest(".cell"); if (cell) openDetail(cell.dataset.id); });
 document.addEventListener("change", (e) => {
-  if (e.target.id === "dBoard" && e.target.value) addToBoard(e.target.value, [S.detail]);
   if (e.target.id === "sort") { S.sort = e.target.value; render(); }
   if (e.target.dataset.cap) api(`/boards/${S.board}/caption`, { method: "PUT", body: { id: e.target.dataset.cap, caption: e.target.value } });
 });
@@ -409,6 +437,7 @@ $("#boardDesc").addEventListener("change", (e) => api("/boards/" + S.board, { me
 let searchT;
 $("#search").addEventListener("input", (e) => { clearTimeout(searchT); searchT = setTimeout(() => { S.f.query = e.target.value.trim(); $("#main").scrollTop = 0; if (["boards", "board"].includes(S.route)) location.hash = "explore"; else render(); }, 230); });
 $("#projectFilter").addEventListener("input", renderFilters);
+document.addEventListener("input", (e) => { if (e.target.id === "pkSearch") renderPickerList(e.target.value); });
 $("#size").addEventListener("input", (e) => { document.documentElement.style.setProperty("--cell", e.target.value + "px"); store.set("size", e.target.value); });
 // hover-play videos on boards
 $("#boardItems").addEventListener("mouseover", (e) => { const v = e.target.closest(".tile")?.querySelector("video"); if (v && v.paused) v.play().catch(() => {}); });
@@ -438,22 +467,24 @@ const cols = () => S.route === "organize" ? Math.max(1, getComputedStyle($("#gri
 document.addEventListener("keydown", async (e) => {
   if (e.target.closest?.("input,textarea,select")) {
     if (e.key === "Enter" && e.target.id === "tagIn" && e.target.value.trim()) { const it = await api("/items/" + S.detail); await patch([S.detail], { tags: [...it.tags, e.target.value.trim()] }); loadFacets(); setTimeout(() => $("#tagIn")?.focus(), 50); }
+    if (e.target.id === "pkSearch" && e.key === "Enter") { e.preventDefault(); $("#pkList [data-pkboard]")?.click(); return; }
+    if (e.target.id === "pkSearch" && e.key === "Escape") return closePicker();
     if (e.key === "Escape") e.target.blur();
     return;
   }
+  if (!$("#picker").classList.contains("hidden") && e.key === "Escape") return closePicker();
   if (!$("#keys").classList.contains("hidden")) { if (e.key === "Escape") $("#keys").classList.add("hidden"); return; }
   if (e.metaKey || e.ctrlKey || e.altKey) { if (e.key === "a" && S.route === "organize") { e.preventDefault(); S.sel = new Set(S.items.map((x) => x.id)); $$(".cell").forEach((c) => c.classList.add("sel")); } return; }
   const k = e.key, ids = targetIds();
   if (k === "/") { e.preventDefault(); return $("#search").focus(); }
   if (k === "?") return $("#keys").classList.remove("hidden");
   if (["boards", "board"].includes(S.route) && !S.detail) return;
-  if (k >= "0" && k <= "5") return patch(ids, { rating: Number(k) });
-  if (k >= "6" && k <= "9") return patch(ids, { color: COLORS[Number(k) - 6] });
   const lower = k.toLowerCase();
-  if (lower === "p") return patch(ids, { flag: 1 });
-  if (lower === "x") return patch(ids, { flag: -1 });
+  if (lower === "l" || lower === "p") return patch(ids, { flag: 1 });
+  if (lower === "d" || lower === "x") return patch(ids, { flag: -1 });
   if (lower === "u") return patch(ids, { flag: 0 });
-  if (lower === "b") return toggleTarget(ids);
+  if (lower === "b") return ids.length && quickSave(ids);
+  if (lower === "s") return ids.length && openPicker(null, ids);
   if (S.detail) {
     if (k === "ArrowRight" || k === "ArrowDown" || k === "j") { e.preventDefault(); return stepDetail(1); }
     if (k === "ArrowLeft" || k === "ArrowUp" || k === "k") { e.preventDefault(); return stepDetail(-1); }

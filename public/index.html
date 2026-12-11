@@ -19,9 +19,9 @@
     <a class="nav" data-route="timeline" href="#timeline"><svg viewBox="0 0 24 24"><path d="M5 4.5h14M5 19.5h14"/><rect x="4" y="8" width="7" height="8" rx="1.5"/><path d="M14 9h6M14 12h6M14 15h4"/></svg>Timeline</a>
     <div class="sect">Curate</div>
     <a class="nav" data-route="inbox" href="#inbox"><svg viewBox="0 0 24 24"><path d="M3.5 13.5 6 5.5h12l2.5 8v5h-17z"/><path d="M3.5 13.5h5l1 2h5l1-2h5"/></svg>Inbox <span class="count" data-count="unseen"></span></a>
-    <a class="nav" data-route="picks" href="#picks"><svg viewBox="0 0 24 24"><path d="M6 20.5V4.5M6 5h11l-2.5 4L17 13H6"/></svg>Picks <span class="count" data-count="picks"></span></a>
+    <a class="nav" data-route="picks" href="#picks"><svg viewBox="0 0 24 24"><path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 7.5 2.6C19.5 15.4 12 20 12 20z"/></svg>Liked <span class="count" data-count="picks"></span></a>
     <a class="nav" data-route="rediscover" href="#rediscover"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 0 1 13.7-5.6L20 8.5M20 4.5v4h-4M20 12a8 8 0 0 1-13.7 5.6L4 15.5M4 19.5v-4h4"/></svg>Rediscover</a>
-    <a class="nav" data-route="boards" href="#boards"><svg viewBox="0 0 24 24"><rect x="7.5" y="3.5" width="13" height="15" rx="2"/><path d="M4.5 7v11.5a2 2 0 0 0 2 2H16"/></svg>Moodboards</a>
+    <a class="nav" data-route="boards" href="#boards"><svg viewBox="0 0 24 24"><rect x="7.5" y="3.5" width="13" height="15" rx="2"/><path d="M4.5 7v11.5a2 2 0 0 0 2 2H16"/></svg>Boards</a>
     <div class="sect">Boards</div>
     <div id="boardNav" class="boardnav"></div>
   </nav>
@@ -48,14 +48,12 @@
 
   <section id="filters" class="filters hidden">
     <div class="fcard"><h4>Kind</h4><div class="seg" id="fKind"></div></div>
-    <div class="fcard"><h4>Rating at least</h4><div class="seg" id="fRating"></div></div>
-    <div class="fcard"><h4>Color label</h4><div class="seg" id="fColor"></div></div>
     <div class="fcard"><h4>Project</h4><input id="projectFilter" type="search" placeholder="Filter projects"><div id="projects" class="plist"></div></div>
     <div class="fcard"><h4>Tags</h4><div id="tags" class="seg wrap"></div></div>
   </section>
 
   <main id="main">
-    <!-- Explore / Inbox / Picks / Rediscover: masonry -->
+    <!-- Explore / Inbox / Liked / Rediscover: masonry -->
     <section id="v-explore" class="view">
       <div class="tabs" id="tabs"></div>
       <div id="masonry" class="masonry"></div>
@@ -64,8 +62,8 @@
 
     <!-- Organize: Lightroom grid for culling -->
     <section id="v-organize" class="view hidden">
-      <div class="orgbar"><span id="orgCount" class="muted"></span><span class="muted keyhint"><kbd>1</kbd>–<kbd>5</kbd> rate · <kbd>P</kbd> pick · <kbd>X</kbd> reject · <kbd>B</kbd> board · <kbd>Enter</kbd> open</span>
-        <select id="sort"><option value="new">Newest</option><option value="old">Oldest</option><option value="rating">Rating</option><option value="added">Recently added</option><option value="random">Shuffle</option></select></div>
+      <div class="orgbar"><span id="orgCount" class="muted"></span><span class="muted keyhint"><kbd>L</kbd> like · <kbd>D</kbd> dislike · <kbd>B</kbd> save · <kbd>S</kbd> choose board · <kbd>Enter</kbd> open</span>
+        <select id="sort"><option value="new">Newest</option><option value="old">Oldest</option><option value="added">Recently added</option><option value="random">Shuffle</option></select></div>
       <div id="grid" class="grid"></div>
       <div id="moreGrid" class="more"></div>
     </section>
@@ -75,8 +73,8 @@
 
     <!-- Moodboards -->
     <section id="v-boards" class="view hidden">
-      <div class="phead"><h1>Moodboards</h1><button class="primary" id="newBoard">New moodboard</button></div>
-      <p class="lede">A moodboard gathers work around one feeling. Make one the target, then press <kbd>B</kbd> on anything to add it.</p>
+      <div class="phead"><h1>Boards</h1><button class="primary" id="newBoard">Create board</button></div>
+      <p class="lede">A board gathers work around one feeling. Hover anything and press Save, or pick a board from the name beside it.</p>
       <div id="boardGrid" class="boardgrid"></div>
     </section>
 
@@ -88,14 +86,13 @@
           <div class="bstrip" id="bstrip"></div>
         </div>
         <div class="bside">
-          <div class="arow"><span>Target</span><button class="act" id="boardTarget">Set as target</button></div>
           <div class="arow"><span>Export</span><button class="act" id="boardPdf">PDF</button><button class="act" id="boardSend">reMarkable</button></div>
           <div class="arow"><span>Board</span><button class="act danger" id="boardDelete">Delete</button></div>
           <p id="boardStatus" class="status"></p>
         </div>
       </div>
       <div id="boardItems" class="masonry board"></div>
-      <p class="lede hidden" id="boardEmpty">Nothing here yet. Set this as the target board, then press <kbd>B</kbd> on work in Explore or Organize. Agents can fill it too.</p>
+      <p class="lede hidden" id="boardEmpty">Nothing saved here yet. Hover anything in Explore, choose this board from the name on the left, and press Save. Agents can fill it too.</p>
     </section>
   </main>
 </div>
@@ -108,13 +105,14 @@
   <div class="dfilm" id="dfilm"></div>
 </div>
 
+<div id="picker" class="picker hidden"></div>
+
 <div id="keys" class="modal hidden"><div class="mcard">
   <h3>Shortcuts</h3>
   <dl>
-    <dt><kbd>1</kbd>–<kbd>5</kbd></dt><dd>Rate (<kbd>0</kbd> clears)</dd>
-    <dt><kbd>P</kbd> <kbd>X</kbd> <kbd>U</kbd></dt><dd>Pick, reject, clear flag</dd>
-    <dt><kbd>6</kbd>–<kbd>9</kbd></dt><dd>Red, yellow, green, blue label</dd>
-    <dt><kbd>B</kbd></dt><dd>Add to or remove from the target board</dd>
+    <dt><kbd>L</kbd> <kbd>D</kbd> <kbd>U</kbd></dt><dd>Like, dislike, clear</dd>
+    <dt><kbd>B</kbd></dt><dd>Save to the last board you used, again to remove</dd>
+    <dt><kbd>S</kbd></dt><dd>Choose a board to save to</dd>
     <dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Move</dd>
     <dt><kbd>Enter</kbd> <kbd>Space</kbd></dt><dd>Open large</dd>
     <dt><kbd>Esc</kbd></dt><dd>Close</dd>
