@@ -30,7 +30,7 @@ const ICON = {
 const S = {
   route: "explore", tab: store.get("tab", "recent"), f: { kind: null, project: null, tag: null, query: "" },
   items: [], total: 0, offset: 0, sel: new Set(), anchor: null, focus: null, sort: "new",
-  boards: [], target: store.get("target", null), facets: null, board: null, detail: null,
+  bsel: new Set(), boards: [], target: store.get("target", null), facets: null, board: null, detail: null,
 };
 const toast = (msg) => { const t = $("#toast"); t.textContent = msg; t.classList.add("on"); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("on"), 1900); };
 const ago = (ms) => {
@@ -188,16 +188,29 @@ async function renderBoards() {
     <div class="bm"><b>${esc(b.name)}</b><span>${b.items.length} saved · ${ago(b.updated_at)}</span></div>${b.description ? `<div class="desc">${esc(b.description)}</div>` : ""}</div>`).join("");
 }
 let boardData = null;
+// Board tiles: only a select circle and a heart. Removing lives in the selection bar.
+function boardTileHTML(it) {
+  const inner = it.kind === "video" ? `<video src="/file/${it.id}" poster="/thumb/${it.id}" muted loop playsinline preload="none"></video>` : media(it);
+  const on = S.bsel.has(it.id);
+  return `<div class="tile ${on ? "picked" : ""}" draggable="true" data-id="${it.id}">${inner}
+    <button class="bsel ${on ? "on" : ""}" data-bsel="${it.id}" title="Select">${on ? `<svg viewBox="0 0 24 24"><path d="m6 12.5 4 4 8-9"/></svg>` : ""}</button>
+    <button class="blike ${it.flag === 1 ? "on" : ""}" data-qlike="${it.id}" title="Like (L)">${ICON.heart}</button>
+    <div class="cap"><input data-cap="${it.id}" value="${esc(it.caption)}" placeholder="${esc(it.title)}"></div></div>`;
+}
+function renderBsel() {
+  const n = S.bsel.size, bar = $("#bselBar");
+  $("#boardItems").classList.toggle("selecting", n > 0);
+  bar.classList.toggle("hidden", !n);
+  if (n) bar.innerHTML = `<b>${n} selected</b><button class="act" data-bact="like">Like</button><button class="act" data-bact="move">Save to another board</button><button class="act danger" data-bact="remove">Remove from board</button><button class="act" data-bact="all">Select all</button><button class="act" data-bact="clear">Done</button>`;
+}
 async function renderBoard(id) {
   boardData = await api("/boards/" + id); S.board = boardData.id;
   S.items = boardData.items; S.total = S.items.length;
   $("#boardName").value = boardData.name; $("#boardDesc").value = boardData.description;
   $("#bstrip").innerHTML = boardData.items.slice(0, 14).map((it) => `<div class="mini">${miniHTML(it)}</div>`).join("");
-  $("#boardItems").innerHTML = boardData.items.map((it) => {
-    const inner = it.kind === "video" ? `<video src="/file/${it.id}" poster="/thumb/${it.id}" muted loop playsinline preload="none"></video>` : media(it);
-    return `<div class="tile" draggable="true" data-id="${it.id}">${inner}<button class="rm" data-rm="${it.id}" title="Remove from board">${ICON.x}</button>
-      <div class="cap"><input data-cap="${it.id}" value="${esc(it.caption)}" placeholder="${esc(it.title)}"></div></div>`;
-  }).join("");
+  for (const id of [...S.bsel]) if (!boardData.items.some((i) => i.id === id)) S.bsel.delete(id);
+  $("#boardItems").innerHTML = boardData.items.map(boardTileHTML).join("");
+  renderBsel();
   $("#boardEmpty").classList.toggle("hidden", boardData.items.length > 0);
   $("#boardStatus").textContent = "";
   loadBoards();
@@ -269,6 +282,7 @@ async function patch(ids, body) {
   if (what) toast(ids.length > 1 ? `${what} · ${ids.length} items` : what);
 }
 function refreshMarks() {
+  for (const el of $$("#boardItems .tile")) { const it = S.items.find((x) => x.id === el.dataset.id); if (it) { const n = document.createElement("div"); n.innerHTML = boardTileHTML(it); el.replaceWith(n.firstElementChild); } }
   for (const el of $$("#masonry .tile, #days .tile")) { const it = S.items.find((x) => x.id === el.dataset.id); if (it) { const n = document.createElement("div"); n.innerHTML = tileHTML(it); el.replaceWith(n.firstElementChild); } }
   for (const el of $$("#grid .cell")) { const it = S.items.find((x) => x.id === el.dataset.id); if (it) { const n = document.createElement("div"); n.innerHTML = cellHTML(it); el.replaceWith(n.firstElementChild); } }
 }
@@ -375,7 +389,16 @@ document.addEventListener("click", async (e) => {
   if (c("[data-bpick]")) { e.stopPropagation(); const id = c("[data-bpick]").dataset.bpick; return openPicker(c("[data-bpick]"), [id]); }
   if (c("[data-qsave]")) { e.stopPropagation(); return quickSave([c("[data-qsave]").dataset.qsave]); }
   if (c("[data-qlike]") || c("[data-qdislike]")) { e.stopPropagation(); const el = c("[data-qlike]") || c("[data-qdislike]"); const id = el.dataset.qlike || el.dataset.qdislike; const f = el.dataset.qlike ? 1 : -1; const it = S.items.find((x) => x.id === id); return patch([id], { flag: it?.flag === f ? 0 : f }); }
-  if (c("[data-rm]")) { await api(`/boards/${S.board}/items`, { method: "DELETE", body: { ids: [c("[data-rm]").dataset.rm] } }); return renderBoard(S.board); }
+  if (c("[data-bsel]")) { e.stopPropagation(); const id = c("[data-bsel]").dataset.bsel; S.bsel.has(id) ? S.bsel.delete(id) : S.bsel.add(id); refreshMarks(); return renderBsel(); }
+  if (c("#boardItems.selecting .tile") && !c("input,.cap,[data-qlike]")) { const id = c(".tile").dataset.id; S.bsel.has(id) ? S.bsel.delete(id) : S.bsel.add(id); refreshMarks(); return renderBsel(); }
+  if (c("[data-bact]")) {
+    const a = c("[data-bact]").dataset.bact, ids = [...S.bsel];
+    if (a === "clear") { S.bsel.clear(); refreshMarks(); return renderBsel(); }
+    if (a === "all") { S.items.forEach((x) => S.bsel.add(x.id)); refreshMarks(); return renderBsel(); }
+    if (a === "like") return patch(ids, { flag: 1 });
+    if (a === "move") return openPicker(c("[data-bact]"), ids);
+    if (a === "remove") { await api(`/boards/${S.board}/items`, { method: "DELETE", body: { ids } }); S.bsel.clear(); toast(`Removed ${ids.length} from ${boardData.name}`); return renderBoard(S.board); }
+  }
   if (c("[data-tab]")) { S.tab = c("[data-tab]").dataset.tab; store.set("tab", S.tab); $("#main").scrollTop = 0; return render(); }
   if (c(".tile") && !c("input,video[controls],audio,.cap") && !c("#v-board .tile video")) { S.focus = c(".tile").dataset.id; return openDetail(S.focus); }
   if (c("#v-board .tile video")) { const v = c("video"); v.paused ? v.play() : v.pause(); return; }

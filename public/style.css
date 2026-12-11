@@ -189,9 +189,6 @@ kbd { font: 500 11px var(--sans); background: var(--soft); border: 1px solid var
 .masonry.board .cap { position: absolute; left: 0; right: 0; bottom: 0; padding: 26px 12px 9px; background: linear-gradient(transparent, rgba(0, 0, 0, 0.6)); }
 .masonry.board .cap input { width: 100%; border: 0; background: none; color: #fff; font-size: 13px; outline: none; }
 .masonry.board .cap input::placeholder { color: rgba(255, 255, 255, 0.6); }
-.masonry.board .rm { position: absolute; top: 8px; right: 8px; background: rgba(255, 255, 255, 0.92); color: #333; width: 26px; height: 26px; border-radius: 8px; display: none; place-items: center; }
-.masonry.board .tile:hover .rm { display: grid; }
-.masonry.board .rm svg { width: 15px; height: 15px; }
 
 /* Detail */
 .detail { position: fixed; inset: 0; z-index: 40; background: var(--bg); display: grid; grid-template-columns: minmax(0, 1fr) 330px 76px; }
@@ -313,3 +310,18 @@ kbd { font: 500 11px var(--sans); background: var(--soft); border: 1px solid var
 .pksaved { color: var(--muted); font-size: 13px; padding-right: 6px; }
 .pknew { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 6px; margin-top: 4px; border-top: 1px solid var(--line); font-weight: 500; font-size: 14px; }
 .pknew svg { width: 44px; height: 44px; padding: 11px; border-radius: 9px; background: var(--soft2); }
+
+/* Board tiles: select circle + heart, nothing else */
+.masonry.board .bsel { position: absolute; top: 10px; left: 10px; width: 26px; height: 26px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.9); background: rgba(0, 0, 0, 0.25); display: grid; place-items: center; opacity: 0; transition: opacity 0.15s ease; }
+.masonry.board .bsel svg { width: 16px; height: 16px; stroke: #fff; stroke-width: 2.4; }
+.masonry.board .bsel.on { background: #e60023; border-color: #e60023; opacity: 1; }
+.masonry.board .blike { position: absolute; top: 8px; right: 8px; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; color: #fff; opacity: 0; transition: opacity 0.15s ease; filter: drop-shadow(0 1px 4px rgba(0, 0, 0, 0.6)); }
+.masonry.board .blike svg { width: 21px; height: 21px; }
+.masonry.board .blike.on { color: #ff4d5e; opacity: 1; }
+.masonry.board .blike.on svg { fill: currentColor; }
+.masonry.board .tile:hover .bsel, .masonry.board .tile:hover .blike, .masonry.board.selecting .bsel { opacity: 1; }
+.masonry.board.selecting .tile { cursor: pointer; }
+.masonry.board .tile.picked { outline: 3px solid #e60023; outline-offset: -3px; }
+.bselbar { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; margin-bottom: 10px; background: var(--bg); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); }
+.bselbar b { font-weight: 600; margin-right: auto; }
+.bselbar .act { flex: none; }
