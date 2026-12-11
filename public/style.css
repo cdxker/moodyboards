@@ -92,7 +92,12 @@ textarea.field { height: auto; min-height: 72px; padding: var(--sp-3) var(--sp-4
 
 /* ---------- sidebar ---------- */
 .side { width: var(--sidew); flex: none; display: flex; flex-direction: column; padding: var(--sp-6) var(--sp-3) var(--sp-3); overflow-y: auto; background: var(--bg); transition: width var(--t-base) var(--ease), padding var(--t-base) var(--ease), opacity var(--t-fast) var(--ease); }
-.brand { font-size: var(--fs-xl); font-weight: var(--fw-medium); letter-spacing: -0.01em; padding: 0 var(--sp-3) var(--sp-6); }
+/* the sidebar's own header: hide button, then the name */
+.brandrow { display: flex; align-items: center; gap: var(--sp-1); padding: 0 0 var(--sp-5) 2px; }
+.brand { font-size: var(--fs-xl); font-weight: var(--fw-medium); letter-spacing: -0.01em; white-space: nowrap; }
+/* with the sidebar hidden, the same button sits at the start of the top bar to bring it back */
+.sideshow { display: none; }
+.noside .sideshow { display: inline-grid; }
 .nav { display: flex; align-items: center; gap: var(--sp-3); width: 100%; height: var(--h-md); padding: 0 var(--sp-3); border-radius: var(--r-sm); font-size: var(--fs-md); font-weight: var(--fw-medium); color: var(--text); text-align: left; transition: background var(--t-fast) var(--ease); }
 .nav:hover { background: var(--surface-1); }
 .nav.on { background: var(--accent-soft); color: var(--accent-text); }
@@ -115,9 +120,8 @@ textarea.field { height: auto; min-height: 72px; padding: var(--sp-3) var(--sp-4
 
 /* ---------- top bar ---------- */
 .page { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.bar { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-4) var(--gutter) var(--sp-2) var(--sp-2); }
+.bar { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-4) var(--gutter) var(--sp-2) var(--sp-5); }
 .noside .bar { padding-left: var(--gutter); }
-.noside .sidetoggle { color: var(--accent); }
 .searchbox { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-2); height: var(--h-lg); padding: 0 var(--sp-2) 0 var(--sp-4); border: 1px solid var(--line); border-radius: var(--r-md); background: var(--bg); box-shadow: var(--shadow-1); }
 .searchbox > svg { color: var(--text-2); }
 .searchbox input { flex: 1; min-width: 60px; height: 100%; border: 0; background: none; font-size: var(--fs-lg); outline: none; }
@@ -279,7 +283,7 @@ textarea.field { height: auto; min-height: 72px; padding: var(--sp-3) var(--sp-4
   body.app { flex-direction: column; overflow: auto; }
   .side, .noside .side { width: 100%; flex-direction: row; align-items: center; gap: var(--sp-1); padding: var(--sp-2) var(--sp-4); overflow-x: auto; scrollbar-width: none; flex: none; opacity: 1; pointer-events: auto; }
   .side nav { display: flex; gap: 2px; }
-  .side .sect, .side .boardnav, .side .foot, .brand, .sidetoggle { display: none; }
+  .side .sect, .side .boardnav, .side .foot, .brandrow, .sideshow, .noside .sideshow { display: none; }
   .nav { white-space: nowrap; }
   .bar, .noside .bar { padding: var(--sp-2) var(--sp-4); }
   .sizebox { display: none; }

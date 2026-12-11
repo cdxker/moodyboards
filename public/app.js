@@ -1,6 +1,6 @@
 // MoodyBoards page: one gallery (Organize = the whole library, and every board), the Moodboards
 // list, and a detail view. Every gallery has the same tiles, toolbar (filter, sort) and selection bar.
-import { ICON } from "/icons.js?v=17";
+import { ICON } from "/icons.js?v=18";
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s = "") => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -543,7 +543,7 @@ document.addEventListener("click", async (e) => {
     const dark = getComputedStyle(document.documentElement).colorScheme === "dark";
     document.documentElement.dataset.theme = dark ? "light" : "dark"; store.set("theme", dark ? "light" : "dark"); themeLabel(); return;
   }
-  if (c("#sideToggle")) return toggleSide();
+  if (c("#sideToggle") || c("#sideShow")) return toggleSide();
   if (c("#keysBtn")) return $("#keys").classList.remove("hidden");
   if (c("#keysClose") || t.id === "keys") return $("#keys").classList.add("hidden");
 });
@@ -633,7 +633,7 @@ document.addEventListener("keydown", async (e) => {
   if (k === "Escape") { if (S.sel.size) { S.sel.clear(); refreshMarks(); return renderSel(); } $("#filters").classList.add("hidden"); renderFilters(); if (VIEW[S.route] === "v-gallery") renderGalbar(); }
 });
 window.addEventListener("hashchange", route);
-function toggleSide() { const hid = document.documentElement.classList.toggle("noside"); store.set("sideHidden", hid); $("#sideToggle").title = hid ? "Show sidebar ([)" : "Hide sidebar ([)"; }
+function toggleSide() { const hid = document.documentElement.classList.toggle("noside"); store.set("sideHidden", hid); (hid ? $("#sideShow") : $("#sideToggle")).focus({ preventScroll: true }); }
 function themeLabel() { $("#themeLabel").textContent = getComputedStyle(document.documentElement).colorScheme === "dark" ? "Light Mode" : "Dark Mode"; }
 
 // ---------- boot ----------
