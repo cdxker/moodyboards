@@ -1,7 +1,7 @@
 // The one gallery: Organize (the whole library), every board and shared selections all use it.
 // Same toolbar, same selection bar, same tiles.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ExternalLink, Heart, Layers, Link2, Shuffle, SlidersHorizontal } from "lucide-react";
+import { X, ExternalLink, Heart, Layers, Link2, Shuffle, SlidersHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
@@ -14,7 +14,7 @@ import {
   reorder, reshuffle, selIds, selectAll, setSort, toggleLiked, useMoody, natural,
 } from "@/lib/store";
 import { toast } from "sonner";
-import { askReview } from "../Review";
+import { Comments } from "../Comments";
 import { Tile } from "./Tile";
 
 const SORTS: Record<"organize" | "board", [Sort, string][]> = {
@@ -63,7 +63,11 @@ function SelectionBar() {
   const n = useMoody((s) => selIds(s).length);
   const onBoard = useMoody((s) => s.route.name === "board");
   const history = useMoody(s=>s.historyItems !== null);
+  const board = useMoody(s=>s.board);
+  const [commenting, setCommenting] = useState(false);
+  useEffect(()=>setCommenting(false),[board,history,n===0]);
   if (!n) return null;
+
   const at = (e: React.MouseEvent) => (e.currentTarget as HTMLElement).getBoundingClientRect();
   return (
     <div className="sticky top-0 z-10 mb-3 flex flex-wrap items-center gap-2 rounded-md border bg-background py-2 pr-2 pl-4 shadow-rest">
@@ -71,8 +75,13 @@ function SelectionBar() {
       <Button size="sm" onClick={() => patch(selIds(), { flag: 1 })}><Heart />Like</Button>
       <Button size="sm" onClick={(e) => openPicker(at(e), selIds())}><Layers />Save to board</Button>
       <Button size="sm" title="Copy one link to these items for an agent" onClick={() => copySelection(selIds())}><Link2 />Copy link</Button>
-      {onBoard && <Button size="sm" onClick={() => askReview("feedback", selIds())}>Give feedback</Button>}
-      {onBoard && n === 1 && <Button size="sm" onClick={() => askReview("pin", selIds())}>Pin result</Button>}
+      {onBoard && board && <>
+        <Button size="sm" aria-expanded={commenting} onClick={()=>setCommenting(!commenting)}>Comment</Button>
+        {commenting && <div className="absolute top-full left-4 w-[min(400px,90%)] border bg-background px-4 pt-3 shadow-lg">
+          <div className="flex items-center justify-between">Comment on {n} selected{n===1?" item":" items"}<Button size="icon-sm" variant="ghost" aria-label="Cancel comment" onClick={()=>setCommenting(false)}><X/></Button></div>
+          <Comments key={selIds().join(",")} board={board} ids={selIds()} onPosted={()=>{setCommenting(false);clearSel()}}/>
+        </div>}
+      </>}
       {onBoard && !history && (
         <>
           <Button size="sm" title="Take these off this board and put them on another, or into a section" onClick={(e) => openPicker(at(e), selIds(), "move")}><Layers />Move to…</Button>
