@@ -1,7 +1,7 @@
 // The one gallery: Organize (the whole library), every board and shared selections all use it.
 // Same tiles, same selection strip. It opens straight into the work: its controls are in the top strip (TopBar).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowUpRight, ChevronRight, X } from "lucide-react";
+import { ChevronRight, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { layout, type Entry } from "@/lib/layout";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -67,7 +67,7 @@ function SectionHead({ section, count, style }: { section: string; count: number
   const path = rel.join(" / ") || name;
   const folded = useMoody((s) => s.folded.has(section));
   return (
-    <h2 style={style} className="absolute top-0 left-0 flex items-end gap-1 pb-2 text-xl text-ink">
+    <h2 style={style} className="absolute top-0 left-0 flex items-end pb-2 text-xl text-ink">
       <button type="button" aria-expanded={!folded} title={path} onClick={() => toggleSection(section)}
         className="group/fold flex h-8 min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left max-sm:gap-1">
         <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground group-hover/fold:text-ink group-aria-expanded/fold:rotate-90 motion-safe:transition-transform" />
@@ -78,12 +78,6 @@ function SectionHead({ section, count, style }: { section: string; count: number
         <span className="truncate font-medium tracking-tight">{name}</span>
         <span className="shrink-0 text-md text-muted-foreground tabular-nums">{count.toLocaleString()}</span>
       </button>
-      {section !== board && (
-        <a href={`#board/${section}`} title={`Open ${path}`} aria-label={`Open ${path}`}
-          className="grid size-8 shrink-0 place-items-center text-muted-foreground hover:text-ink">
-          <ArrowUpRight className="size-4" />
-        </a>
-      )}
     </h2>
   );
 }
