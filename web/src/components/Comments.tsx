@@ -5,8 +5,23 @@ import { Textarea } from "./ui/textarea";
 import { api } from "@/lib/api";
 import { ago, playbackClock } from "@/lib/format";
 
-export type Note = { id: string; time: number; version?: number; ids: string[]; text: string; at?: number };
-export const useComments = create<{ board: string; notes: Note[] }>(() => ({ board: "", notes: [] }));
+export type Note = { id: string; time: number; version?: number; ids: string[]; text: string; at?: number; tracked?: number; fetchedAt?: number; fetchedBy?: string };
+export type AgentLinkData = { thread: string; title: string; provider: string; error: string | null; url?: string };
+export const useComments = create<{ board: string; notes: Note[]; link?: AgentLinkData | null }>(() => ({ board: "", notes: [] }));
+export const agentName = (link: AgentLinkData) =>
+  link.provider === "codex" ? "Codex" : link.provider === "Fable" ? "Fable" : "Claude";
+
+export function Receipt({ note }: { note: Note }) {
+  const link = useComments(s => s.link);
+  if (!note.tracked) return null;
+  const by = link && link.thread === note.fetchedBy ? agentName(link) : null;
+  if (!note.fetchedAt) return <span>{link ? "Waiting for pickup" : "Saved to board"}</span>;
+  return (
+    <span title={new Date(note.fetchedAt).toLocaleString() + " · Retrieved from the comment feed"}>
+      {by ? "Picked up by " + by : "Fetched"} · {Date.now() - note.fetchedAt < 60000 ? "just now" : ago(note.fetchedAt) + " ago"}
+    </span>
+  );
+}
 const clock = (at: number) => playbackClock(at, true);
 const requestId = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) => n.toString(16).padStart(2, "0")).join("");
@@ -46,6 +61,7 @@ export function Comments({ board, ids = [], version, player, autoFocus, focusAt,
     if (saved) sessionStorage.setItem(key, JSON.stringify({ ...JSON.parse(saved), at: next }));
   }, [focusAt, key]);
   const data = useComments();
+  const link = data.board === board ? data.link : undefined;
   const notes =
     data.board !== board || onPosted
       ? []
@@ -82,6 +98,11 @@ export function Comments({ board, ids = [], version, player, autoFocus, focusAt,
   }
   return (
     <section aria-label="Comments" className="my-3 min-w-0 text-sm">
+      {link !== undefined && (
+        <p className="mb-2 text-xs text-muted-foreground" title={link?.title}>
+          {link ? `${agentName(link)} can pick this up on its next check.` : "Comments stay on this board. No thread linked."}
+        </p>
+      )}
       <form
         className="rounded-xs border focus-within:border-foreground/60"
         onSubmit={(e) => {
@@ -130,7 +151,7 @@ export function Comments({ board, ids = [], version, player, autoFocus, focusAt,
       <div aria-live="polite" className="max-h-52 overflow-auto">
         {notes.map((n) => (
           <article key={n.id} className="mt-3 border-b pb-3 last:border-0">
-            <div className="mb-1 flex items-center gap-2 text-xs text-muted-foreground">
+            <div className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
               {n.at != null && player && n.version === version && (
                 <button
                   className="font-mono text-foreground underline underline-offset-2"
@@ -147,7 +168,8 @@ export function Comments({ board, ids = [], version, player, autoFocus, focusAt,
                   {clock(n.at)}
                 </button>
               )}
-              <span>{ago(n.time)}</span>
+              <span>{ago(n.time)} ago</span>
+              <Receipt note={n} />
               {n.ids.length > 1 && <span>On {n.ids.length} items</span>}
             </div>
             <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{n.text || "Shared references"}</p>

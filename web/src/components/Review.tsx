@@ -5,7 +5,8 @@ import { VideoPlayer } from "./VideoPlayer";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
 import { Textarea } from "./ui/textarea";
-import { Comments, useComments, type Note } from "./Comments";
+import { agentName, Comments, Receipt, useComments, type AgentLinkData, type Note } from "./Comments";
+import { ago } from "@/lib/format";
 import { api, fileUrl, thumbUrl } from "@/lib/api";
 import { useMoody, showHistory, renderBoard, openDetail, positionKey } from "@/lib/store";
 import type { Item } from "@/lib/types";
@@ -17,7 +18,7 @@ type Version = Pick<Item, "id" | "kind"> & {
   take: number;
 };
 type Data = {
-  link: { thread: string; title: string; provider: string; error: string | null } | null;
+  link: AgentLinkData | null;
   versions: Version[];
   notes: Note[];
   history: Item[];
@@ -42,6 +43,11 @@ function AgentLink({
   link: Data["link"];
   lastPoll: number | null;
 }) {
+  const notes = useComments(s => s.notes);
+  const ready = useComments(s => s.board === board && s.link !== undefined);
+  const fetched = notes.filter(n => n.fetchedAt).length;
+  const waiting = notes.filter(n => n.tracked && !n.fetchedAt).length;
+  const lastCheck = lastPoll ? "Feed checked " + (Date.now() - lastPoll < 60000 ? "just now" : ago(lastPoll) + " ago") : "No checks yet";
   const [open, setOpen] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const skill = useRef<HTMLTextAreaElement>(null);
@@ -54,8 +60,8 @@ function AgentLink({
       board +
       '" and after 0. ' +
       (!link
-        ? "Include your own local T3 thread UUID as thread on the first call to capture media in History if available. "
-        : "") +
+        ? "Include your own local T3 thread UUID as thread on each call to capture media in History and identify your comment pickups. "
+        : "If you are the linked thread, include your own thread UUID as thread on each call to identify comment pickups. ") +
       "Keep the returned after cursor. Check for new comments between edits and before expensive renders. While waiting use waitSeconds 20 and repeat with the new cursor.",
     "If MCP is unavailable, poll " +
       host +
@@ -95,25 +101,49 @@ function AgentLink({
       toast.error((e as Error).message);
     }
   }
+  if (!ready) return null;
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <Button
         {...word}
-        className="ml-auto"
+        className="ml-auto h-auto min-w-0 max-w-full flex-wrap justify-end gap-x-2 gap-y-1 py-1"
+        title={link?.title}
         onClick={() => {
           setConfirm(false);
           setOpen(true);
         }}
       >
-        <Link2 />
-        Link to agent
+        <span className="flex min-w-0 items-center gap-1.5">
+          <Link2 />
+          {link ? (
+            <>
+              <span className="text-foreground">{agentName(link)} linked</span>
+              <span className="min-w-0 truncate">· {link.title}</span>
+            </>
+          ) : "Link to agent"}
+        </span>
+        {(link || lastPoll) && (
+          <span className="text-xs">
+            {waiting > 0 ? `${waiting} waiting · ` : fetched > 0 ? `${fetched} fetched · ` : ""}
+            {lastCheck}
+          </span>
+        )}
       </Button>
       <DialogContent className="max-h-[88vh] overflow-y-auto rounded-xs">
-        <DialogTitle>Link to agent</DialogTitle>
+        <DialogTitle>{link ? agentName(link) + " linked" : "Link to agent"}</DialogTitle>
+        {link && (link.url ? <a className="text-sm underline underline-offset-4" href={link.url}>{link.title} ↗</a>
+          : <p className="text-sm">{link.title}</p>)}
         <DialogDescription>
-          Paste these instructions into Codex, Claude or Fable once. The agent checks for comments as it
-          works. Posting a comment never starts a turn.
+          {link ? "This thread supplies the media in History. " : "Paste the instructions into Codex, Claude or Fable. "}
+          Comments go to the board’s feed. The agent checks between tasks. Posting won’t start or interrupt a turn.
         </DialogDescription>
+        {(link || lastPoll) && <div className="border-y py-3 text-sm">
+          <p>{fetched} fetched · {waiting} waiting for pickup</p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Fetched means a reader retrieved the comment. A name appears when the reader identifies the linked thread.
+            Only the agent can confirm what it changed.
+          </p>
+        </div>}
         <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
           <span>{lastPoll ? "Last checked " + date(lastPoll) : "No recent comment checks"}</span>
           <Button variant="default" onClick={copy}>
@@ -127,11 +157,6 @@ function AgentLink({
         </details>
         {link && (
           <div className="border-t pt-3 text-sm">
-            <p>
-              Capturing media from{" "}
-              {link.provider === "codex" ? "Codex" : link.provider === "Fable" ? "Fable" : "Claude"} ·{" "}
-              {link.title}
-            </p>
             {confirm ? (
               <>
                 <p className="my-2">
@@ -157,9 +182,8 @@ function Player({ board, current, prior }: { board: string; current: Version; pr
   const other = useRef<HTMLVideoElement>(null);
   const [comment, setComment] = useState<{ at: number }>();
   const detail = useMoody((s) => s.detail?.id);
-  const count = useComments((s) =>
-    s.board === board ? s.notes.filter((n) => n.version === current.version).length : 0,
-  );
+  const notes = useComments((s) => s.notes).filter((n) => n.version === current.version);
+  const count = notes.length;
   const key = positionKey(board, current.version);
   function inspect() {
     player.current?.pause();
@@ -245,11 +269,16 @@ function Player({ board, current, prior }: { board: string; current: Version; pr
       ) : comment ? (
         <Comments board={board} version={current.version} player={() => player.current} focusAt={comment}
           onDismiss={() => setComment(undefined)}
-          onPosted={() => { setComment(undefined); toast.success("Comment posted"); }} />
+          onPosted={() => setComment(undefined)} />
       ) : (
-        <Button {...word} className="mt-2" onClick={inspect} aria-haspopup="dialog">
-          <MessageSquare /> Details &amp; comments {count || ""}
-        </Button>
+        <div className="mt-2 flex flex-wrap items-center gap-x-3">
+          <Button {...word} onClick={inspect} aria-haspopup="dialog">
+            <MessageSquare /> Details &amp; comments {count || ""}
+          </Button>
+          <span role="status" className="text-xs text-muted-foreground">
+            {notes[0]?.tracked ? <Receipt note={notes[0]} /> : null}
+          </span>
+        </div>
       )}
     </div>
   );
@@ -288,7 +317,7 @@ export function Review({ board }: { board: string }) {
       : 0;
   useEffect(() => {
     let active = true;
-    useComments.setState({ board, notes: [] });
+    useComments.setState({ board, notes: [], link: undefined });
     async function update() {
       try {
         const d = await api<Data>("/boards/" + board + "/review");
@@ -297,7 +326,7 @@ export function Review({ board }: { board: string }) {
         setWatching((prev) => prev ?? d.versions[0]?.version);
         const now = useComments.getState();
         if (now.board === board && d.notes.length >= now.notes.length)
-          useComments.setState({ notes: d.notes });
+          useComments.setState({ notes: d.notes, link: d.link });
         const items = useMoody.getState().historyItems;
         if (items && !items.length && d.history.length) showHistory(d.history);
       } catch (e) {

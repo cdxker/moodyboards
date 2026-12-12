@@ -47,6 +47,14 @@ function query(file, sql, ...params) {
   }
 }
 const state = (sql, ...args) => query(join(t3, "statev2.sqlite"), sql, ...args);
+export function threadUrl(id) {
+  try {
+    const env = readFileSync(join(t3, "environment-id"), "utf8").trim();
+    return uuid.test(env) && uuid.test(id) ? `t3-thread://v2/${env}/${id}` : null;
+  } catch {
+    return null;
+  }
+}
 export function connect(board, value) {
   if (value === null) {
     db.prepare("DELETE FROM connections WHERE board=?").run(board);

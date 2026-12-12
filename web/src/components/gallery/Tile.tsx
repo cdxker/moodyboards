@@ -9,7 +9,7 @@ import { fileUrl, thumbUrl } from "@/lib/api";
 import { kindName } from "@/lib/format";
 import type { Box } from "@/lib/layout";
 import type { Item } from "@/lib/types";
-import { learnRatio, openDetail, seenPics, setCaption, toggleLike, toggleSel, useMoody } from "@/lib/store";
+import { learnRatio, openDetail, seenPics, setCaption, toggleLike, toggleSel, useMoody, useRating } from "@/lib/store";
 import { SoundArt } from "@/components/media";
 
 export interface TileProps {
@@ -35,6 +35,7 @@ const chip = "absolute top-2.5 grid size-8 place-items-center rounded-full bg-me
 
 function TileImpl(p: TileProps) {
   const { item: it, tileKey, box } = p;
+  const { flag, failed } = useRating(it);
   const board = useMoody(s=>s.route.name==="board"?s.board:null);
   const count = useComments(s=>board===s.board?s.notes.filter(n=>n.ids.includes(it.id)).length:0);
   const [loaded, setLoaded] = useState(() => seenPics.has(it.id));
@@ -168,12 +169,14 @@ function TileImpl(p: TileProps) {
       <button
         type="button"
         onClick={(e) => { e.stopPropagation(); toggleLike(it.id); }}
-        title="Like (L)"
+        title={failed ? "Couldn’t save. Click to try again" : flag === 1 ? "Unlike" : "Like (L)"}
         aria-label="Like"
-        aria-pressed={it.flag === 1}
-        className={cn(chip, "right-2.5", it.flag === 1 ? "bg-on-media text-brand opacity-100 hover:bg-on-media" : "opacity-0 group-hover/tile:opacity-100", p.focused && "opacity-100")}
+        aria-description={failed ? "Couldn’t save. Try again." : undefined}
+        aria-pressed={flag === 1}
+        className={cn(chip, "like-button right-2.5 z-10 opacity-0 group-hover/tile:opacity-100 focus-visible:opacity-100", (p.focused || flag === 1 || failed) && "opacity-100")}
       >
-        <Heart className={cn("size-[18px]", it.flag === 1 && "fill-current")} />
+        <Heart className="size-[18px]" />
+        {failed && <span className="like-error" aria-hidden>!</span>}
       </button>
       <div className={cn(
         "absolute inset-x-0 bottom-0 flex items-baseline gap-2 bg-linear-to-t from-black/60 to-transparent px-3 pt-8 pb-3 text-sm font-medium text-on-media opacity-0 transition-opacity group-hover/tile:opacity-100",

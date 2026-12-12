@@ -168,3 +168,26 @@ test("Video timestamps stay with the chosen take or individual board clip", asyn
   assert.equal(comments[1].items[0].id, clip);
   assert.equal(review(b.id).notes.find((n) => n.id === note.id).version, draft.version);
 });
+
+test("Only returned comments get receipts, and anonymous reads do not identify a thread", async () => {
+  const b = setup(), thread = connection(b.id).thread;
+  const clip = D.upsertItem({ id: "receipt-clip", source: "manual", kind: "video", path: "/r.mp4" });
+  D.addToBoard(b.id, [clip]);
+  const post = (text) => comment(b.id, { id: randomUUID().replaceAll("-", ""), ids: [clip], text });
+  const first = post("one");
+  post("two");
+  const note = (text) => review(b.id).notes.find((n) => n.text === text);
+  assert.ok(note("one").tracked);
+  await watchBoard(b.id, { after: first });
+  assert.equal(note("one").fetchedAt, null);
+  assert.ok(note("two").fetchedAt);
+  assert.equal(note("two").fetchedBy, null);
+  await watchBoard(b.id, { thread });
+  assert.equal(note("one").fetchedBy, thread);
+  assert.equal(note("two").fetchedBy, thread);
+  await watchBoard(b.id);
+  assert.equal(note("two").fetchedBy, thread);
+  post("three");
+  assert.equal(note("three").fetchedAt, null);
+  assert.ok(review(b.id).lastPoll);
+});

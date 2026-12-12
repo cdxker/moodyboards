@@ -14,7 +14,7 @@ import { api, fileUrl, thumbUrl } from "@/lib/api";
 import { ago, isBareAudio, isTexty, kindName } from "@/lib/format";
 import type { ItemDetail } from "@/lib/types";
 import {
-  addTag, boardName, closeDetail, goProject, keyOf, loadBoards, openDetail, openPicker, positionKey, quickSave, refreshDetail, removeTag, saveNote, setFlag, useMoody, visibleItems,
+  addTag, boardName, closeDetail, goProject, keyOf, loadBoards, openDetail, openPicker, positionKey, quickSave, refreshDetail, removeTag, saveNote, setFlag, useMoody, useRating, visibleItems,
 } from "@/lib/store";
 import { MiniThumb, SoundArt } from "@/components/media";
 
@@ -88,6 +88,7 @@ function SaveBar({ it }: { it: ItemDetail }) {
 
 function Panel({ it, media, version, title, focusAt }: { it: ItemDetail; media: MediaRef; version?: number; title: string; focusAt?: { at: number } }) {
   const board = useMoody(s=>s.route.name === "board" ? s.board : null);
+  const { flag, failed, dislikeFailed } = useRating(it);
   const focusComment = useMoody(s => s.detail?.focusComment);
   const [note, setNote] = useState(it.note || "");
   const [tag, setTag] = useState("");
@@ -97,10 +98,15 @@ function Panel({ it, media, version, title, focusAt }: { it: ItemDetail; media: 
   return (
     <aside className="flex flex-col gap-1 overflow-y-auto border-l p-5 max-md:border-l-0">
       <div className="mb-4 flex items-center gap-2">
-        <Button size="icon" aria-pressed={it.flag === 1} title="Like (L)" onClick={() => setFlag(it.id, 1)}
-          className={cn("bg-surface hover:bg-surface-2 aria-pressed:bg-surface aria-pressed:text-brand", it.flag === 1 && "[&_svg]:fill-current")}><Heart /></Button>
-        <Button size="icon" aria-pressed={it.flag === -1} title="Dislike (D)" onClick={() => setFlag(it.id, -1)}
-          className="bg-surface hover:bg-surface-2 aria-pressed:bg-surface aria-pressed:text-brand"><ThumbsDown /></Button>
+        <Button size="icon" aria-pressed={flag === 1} aria-label="Like"
+          title={failed ? "Couldn’t save. Click to try again" : flag === 1 ? "Unlike" : "Like (L)"}
+          aria-description={failed ? "Couldn’t save. Try again." : undefined}
+          onClick={() => setFlag(it.id, 1)} className="like-button relative bg-surface hover:bg-surface-2 aria-pressed:bg-surface">
+          <Heart />
+          {failed && <span className="like-error" aria-hidden>!</span>}
+        </Button>
+        <Button size="icon" aria-pressed={flag === -1} title={dislikeFailed ? "Couldn’t save. Click to try again" : "Dislike (D)"} onClick={() => setFlag(it.id, -1)}
+          className="relative bg-surface hover:bg-surface-2 aria-pressed:bg-surface aria-pressed:text-brand"><ThumbsDown />{dislikeFailed && <span className="like-error" aria-hidden>!</span>}</Button>
         <span className="flex-1" />
         <SaveBar it={it} />
       </div>
