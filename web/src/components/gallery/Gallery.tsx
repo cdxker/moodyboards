@@ -1,6 +1,6 @@
 // The one gallery: Organize (the whole library), every board and shared selections all use it.
 // Same toolbar, same selection bar, same tiles.
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ChevronRight, X, ExternalLink, Heart, Layers, Link2, Shuffle, SlidersHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -111,11 +111,32 @@ function SectionHead({ section, count, style }: { section: string; count: number
   const rel = b && bd ? b.path.slice(bd.path.length + 1).concat(section === board ? [] : [b.name]) : [];
   const name = rel.at(-1) ?? `On ${bd?.name}`;
   const path = rel.join(" / ") || name;
+  const anchor = `board/${board}/section/${section}`;
+  const heading = useRef<HTMLAnchorElement>(null);
+  const jump = useMoody((s) => s.pendingSection === section);
+  useLayoutEffect(() => {
+    if (!jump || !heading.current) return;
+    heading.current.focus({ preventScroll: true });
+    heading.current.scrollIntoView({ block: "start" });
+    useMoody.setState({ pendingSection: null });
+  }, [jump]);
   const folded = useMoody((s) => s.folded.has(section));
   return (
     <h2 style={style} className="absolute top-0 left-0 flex items-end pb-2 text-xl text-ink">
-      <button type="button" aria-expanded={!folded} title={path} onClick={() => toggleSection(section)}
-        className="group/fold flex h-8 min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left max-sm:gap-1">
+      {/* Native link copying and new tabs, with disclosure behavior for ordinary activation. */}
+      <a ref={heading} id={anchor} href={`#${anchor}`} role="button" aria-expanded={!folded} title={path}
+        onClick={(e) => {
+          if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+          e.preventDefault();
+          toggleSection(section);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === " ") {
+            e.preventDefault();
+            if (!e.repeat) toggleSection(section);
+          }
+        }}
+        className="group/fold flex h-8 scroll-mt-3 min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left max-sm:gap-1">
         <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground group-hover/fold:text-ink group-aria-expanded/fold:rotate-90 motion-safe:transition-transform" />
         {rel.length > 1 && <>
           <span className="shrink-[999] truncate text-muted-foreground">{rel.slice(0, -1).join(" / ")}</span>
@@ -123,7 +144,7 @@ function SectionHead({ section, count, style }: { section: string; count: number
         </>}
         <span className="truncate font-medium tracking-tight">{name}</span>
         <span className="shrink-0 text-md text-muted-foreground tabular-nums">{count.toLocaleString()}</span>
-      </button>
+      </a>
     </h2>
   );
 }

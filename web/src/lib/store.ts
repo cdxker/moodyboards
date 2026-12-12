@@ -60,6 +60,7 @@ export interface MoodyState {
   loadingMore: boolean;
   boards: Board[];
   facets: Facets | null;
+  pendingSection: string | null;
   folded: Set<string>;
   historyItems: Item[] | null;
   /** the open board, with every section's items (?deep=1) */
@@ -106,6 +107,7 @@ export const useMoody = create<MoodyState>(() => ({
   loadingMore: false,
   boards: [],
   facets: null,
+  pendingSection: null,
   folded: new Set(),
   historyItems: null,
   boardData: null,
@@ -333,14 +335,15 @@ export async function render() {
 
 // ---------- routing ----------
 // Hash routes, the same as the old page so links keep working: #organize, #boards, #board/<id>, #item/<id>,
-// #design; a shared selection is the path /s/<id>.
+// #board/<id>/section/<id>, #design; a shared selection is the path /s/<id>.
 const ROUTES = new Set<RouteName>(["organize", "boards", "board", "design"]);
 const selPath = () => location.pathname.match(/^\/s\/([0-9a-f]+)/)?.[1];
 
 let routeSeq = 0;
 export async function route() {
   const seq = ++routeSeq; // a newer navigation wins; an older one stops after its next await
-  let [head, arg] = location.hash.slice(1).split("/") as [string, string | undefined];
+  const parts = location.hash.slice(1).split("/");
+  let [head, arg] = parts;
   const sp = selPath();
   if (!head && sp) { head = "selection"; arg = sp; }
   if (head === "item" && arg) {
@@ -359,10 +362,27 @@ export async function route() {
   const next: Route = { name, arg: name === "board" || name === "selection" ? arg : undefined };
   if (next.name !== cur.name || next.arg !== cur.arg) set({ sel: new Set(), focus: null, historyItems:null });
   if (next.name !== "board") set({ boardData: null, board: null });
-  set({ route: next });
+  const anchor = name === "board" && arg && parts[2] === "section" && parts[3];
+  set({ route: next, pendingSection: null });
+  // Section links always open the grouped board, even from History or a different sort.
+  if (anchor) set({ historyItems: null, bsort: "board" });
   if (name !== "selection" && sp) history.replaceState(null, "", "/" + location.hash); // left the shared page
   scrollTop();
   await render();
+  if (!anchor || seq !== routeSeq) return;
+  const s = get();
+  if (!hasSections(s) || !s.boardData?.items.some((it) => it.section === anchor && it.flag >= 0)) {
+    toast("This section is empty or no longer on this board.");
+    return;
+  }
+  // Clear filters only if they hide the destination. Leave saved sort and fold preferences alone.
+  if (!s.items.some((it) => it.section === anchor)) {
+    set({ likedOnly: false, f: { kind: null, project: null, tag: null, query: "" } });
+    applyBoardView();
+  }
+  const folded = new Set(s.folded);
+  folded.delete(anchor);
+  set({ folded, pendingSection: anchor });
 }
 
 export const go = (hash: string) => { location.hash = hash; };
