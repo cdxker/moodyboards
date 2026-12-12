@@ -47,7 +47,7 @@ export interface Filters { kind: Kind | null; project: string | null; tag: strin
 export type PickerMode = "save" | "move" | "nest";
 export interface Picker { mode: PickerMode; ids: string[]; rect: DOMRect | null }
 export type Dialog =
-  | { kind: "name"; title: string; description?: string; initial: string; confirmLabel: string; resolve: (v: string | null) => void }
+  | { kind: "name"; title: string; description?: string; initial: string; confirmLabel: string; placeholder?: string; multiline?: boolean; resolve: (v: string | null) => void }
   | { kind: "confirm"; title: string; description: string; confirmLabel: string; resolve: (ok: boolean) => void };
 
 export interface MoodyState {
@@ -71,7 +71,6 @@ export interface MoodyState {
   detailItem: ItemDetail | null;
   picker: Picker | null;
   dialog: Dialog | null;
-  boardStatus: { text: string; href?: string } | null;
   /** bumps when the board list changes shape, so the Moodboards page refetches its covers */
   boardsVersion: number;
   /** bumps when a picture teaches the layout its shape */
@@ -114,7 +113,6 @@ export const useMoody = create<MoodyState>(() => ({
   detailItem: null,
   picker: null,
   dialog: null,
-  boardStatus: null,
   boardsVersion: 0,
   naturalVersion: 0,
   openedFor: null,
@@ -177,9 +175,9 @@ export const setMainEl = (el: HTMLElement | null) => { mainEl = el; };
 export const scrollTop = () => mainEl?.scrollTo({ top: 0 });
 
 // ---------- dialogs (in place of prompt() and confirm()) ----------
-export const askName = (title: string, initial = "", opts: { description?: string; confirmLabel?: string } = {}) =>
+export const askName = (title: string, initial = "", opts: { description?: string; confirmLabel?: string; placeholder?: string; multiline?: boolean } = {}) =>
   new Promise<string | null>((resolve) =>
-    set({ dialog: { kind: "name", title, initial, description: opts.description, confirmLabel: opts.confirmLabel || "Create", resolve } }));
+    set({ dialog: { kind: "name", title, initial, ...opts, confirmLabel: opts.confirmLabel || "Create", resolve } }));
 export const askConfirm = (title: string, description: string, confirmLabel = "Delete") =>
   new Promise<boolean>((resolve) => set({ dialog: { kind: "confirm", title, description, confirmLabel, resolve } }));
 export const closeDialog = () => set({ dialog: null });
@@ -278,7 +276,7 @@ function applyBoardView() {
 export async function renderBoard(id: string) {
   const bd = await api<BoardWithItems>(`/boards/${encodeURIComponent(id)}?deep=1`);
   for (const it of bd.items) { it.board_ids = it.in_boards || [it.section!]; it.key = it.section + ":" + it.id; }
-  set({ boardData: bd, board: bd.id, boardStatus: null });
+  set({ boardData: bd, board: bd.id });
   await loadBoards(); // fresh tree: an agent may have added or moved sections since the last paint
   applyBoardView();
 }
@@ -555,40 +553,53 @@ export async function createBoard() {
   setTarget(b.id);
   go("board/" + b.id);
 }
-export async function addSection() {
-  const bd = get().boardData;
-  if (!bd) return;
-  const name = await askName(`New section in “${bd.name}”`, "", { confirmLabel: "Add section" });
+// Every board action takes the board's id, so it works from the sidebar on any board, open or not.
+/** After a board changed: redraw the open board, or the Moodboards page's covers. */
+async function refreshBoards() {
+  const r = get().route;
+  if (r.name === "board") return renderBoard(get().board!);
+  await loadBoards();
+  if (r.name === "boards") set((s) => ({ boardsVersion: s.boardsVersion + 1 }));
+}
+export async function addSection(id: string) {
+  const b = boardById(id);
+  if (!b) return;
+  const name = await askName(`New section in “${b.name}”`, "", { confirmLabel: "Add section" });
   if (!name) return;
-  await api("/boards", { method: "POST", body: { name, parent: bd.id } });
-  const open = new Set(get().open).add(bd.id);
+  await api("/boards", { method: "POST", body: { name, parent: id } });
+  const open = new Set(get().open).add(id);
   prefs.set("openBoards", [...open]);
   set({ open });
-  await renderBoard(bd.id);
+  await refreshBoards();
 }
-export async function deleteBoard() {
-  const bd = get().boardData;
-  if (!bd) return;
-  const ok = await askConfirm(`Delete “${bd.name}”?`, `The work stays in your library${bd.children.length ? ", and its sections move up a level" : ""}.`);
+export async function deleteBoard(id: string) {
+  const b = boardById(id);
+  if (!b) return;
+  const ok = await askConfirm(`Delete “${b.name}”?`, `The work stays in your library${b.children.length ? ", and its sections move up a level" : ""}.`);
   if (!ok) return;
-  await api("/boards/" + bd.id, { method: "DELETE" });
-  // Drop it locally first so the Boards page never asks for the deleted board.
-  set((st) => ({ boards: st.boards.filter((b) => b.id !== bd.id), board: st.board === bd.id ? null : st.board, boardData: null }));
+  await api("/boards/" + id, { method: "DELETE" });
+  const wasOpen = get().route.name === "board" && get().board === id;
+  // Drop it locally first so the Moodboards page never asks for the deleted board.
+  set((st) => ({ boards: st.boards.filter((x) => x.id !== id), ...(wasOpen ? { board: null, boardData: null } : {}) }));
+  if (!wasOpen) return refreshBoards();
   await loadBoards();
   go("boards");
 }
-export async function renameBoard(name: string) {
-  const bd = get().boardData;
-  if (!bd || !name.trim() || name === bd.name) return;
-  await api("/boards/" + bd.id, { method: "PATCH", body: { name } });
-  set({ boardData: { ...bd, name } });
-  loadBoards();
+export async function renameBoard(id: string) {
+  const b = boardById(id);
+  if (!b) return;
+  const name = await askName("Rename board", b.name, { confirmLabel: "Rename" });
+  if (!name || name === b.name) return;
+  await api("/boards/" + id, { method: "PATCH", body: { name } });
+  await refreshBoards();
 }
-export async function describeBoard(description: string) {
-  const bd = get().boardData;
-  if (!bd || description === bd.description) return;
-  await api("/boards/" + bd.id, { method: "PATCH", body: { description } });
-  set({ boardData: { ...bd, description } });
+export async function describeBoard(id: string) {
+  const b = boardById(id);
+  if (!b) return;
+  const description = await askName(b.name, b.description, { confirmLabel: "Save", placeholder: "What this board feels like", multiline: true });
+  if (description == null || description === b.description) return;
+  await api("/boards/" + id, { method: "PATCH", body: { description } });
+  await refreshBoards();
 }
 export async function setCaption(itemId: string, boardId: string, caption: string) {
   await api(`/boards/${boardId}/caption`, { method: "PUT", body: { id: itemId, caption } });
@@ -603,15 +614,18 @@ export async function reorder(dragId: string, overId: string) {
   await api(`/boards/${s.board}/order`, { method: "PUT", body: { ids } });
   return renderBoard(s.board!);
 }
-export async function exportBoard(send: boolean) {
-  const id = get().board;
-  if (!id) return;
-  set({ boardStatus: { text: send ? "Making the PDF and sending it to the reMarkable…" : "Making the PDF…" } });
+/** Make a board's PDF, and send it to the reMarkable if asked. The toast stays until closed, with the link to open it. */
+export async function exportBoard(id: string, send: boolean) {
+  const name = boardName(id) || "board";
+  const t = toast.loading(send ? `Making the PDF of ${name} and sending it to the reMarkable…` : `Making the PDF of ${name}…`);
   try {
     const r = await api<{ pdf: string; download: string; remarkable?: string }>(`/boards/${id}/export`, { method: "POST", body: { send } });
-    set({ boardStatus: { text: r.pdf.split("/").pop()! + (r.remarkable ? " · " + r.remarkable : ""), href: r.download.replace("http://moody.localhost", "") } });
+    const href = r.download.replace("http://moody.localhost", "");
+    toast.success(r.pdf.split("/").pop()! + (r.remarkable ? " · " + r.remarkable : ""), {
+      id: t, duration: Infinity, closeButton: true, action: { label: "Open", onClick: () => window.open(href, "_blank", "noreferrer") },
+    });
   } catch (err) {
-    set({ boardStatus: { text: "Export failed: " + (err as Error).message } });
+    toast.error("Export failed: " + (err as Error).message, { id: t });
   }
 }
 

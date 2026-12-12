@@ -6,7 +6,7 @@ The server is Node's standard library only. The page is a React app in `web/` (V
 
 ## Using it
 
-The sidebar has two places, **Organize** (the whole library) and **Moodboards** (every board as a card), plus the board tree. `[` hides and shows the sidebar. Organize and every board use the same gallery, toolbar and selection bar.
+The sidebar has two places, **Organize** (the whole library) and **Moodboards** (every board as a card), plus the board tree. `[` hides and shows the sidebar, and `T` switches light and dark. Organize and every board use the same gallery, top strip (search, Liked, Filter, Sort, layout) and selection strip. A board has no header of its own: it opens straight into the work.
 
 - **Like or dislike.** That's the only rating. The heart on a tile likes it, `L` likes, `D` dislikes and `U` clears. **Liked** in the toolbar shows only liked work. Agents never like or dislike anything.
 - **Layout and size.** The buttons at the top right switch between **Staggered** (Pinterest columns), **Square** (an even grid of square crops) and **Full** (even rows, every picture whole at one height per row). The chevron menu also sets the size: Tiny, Small, Medium or Large. Your choice is remembered.
@@ -14,7 +14,7 @@ The sidebar has two places, **Organize** (the whole library) and **Moodboards** 
 - **Filter and sort.** Search with `/`. **Filter** narrows by kind, project and tag. **Sort** has Newest, Oldest and Shuffle (Shuffle again reseeds the order). Boards add Board order, where you can drag tiles to rearrange them.
 - **Select.** Use the circle on a tile, shift-click or ctrl-click, `X` on the focused tile, or `Ctrl+A`. The selection bar can like, save to a board, move, remove from this board, or **Copy link**.
 - **Selection links.** **Copy link** makes `http://moody.localhost/s/<id>` without touching any board, for showing a few examples to an agent. A browser opens it as a gallery. curl gets a plain-text list with titles, paths and image URLs, and MCP agents read it with `get_selection`.
-- **Boards, projects and sections.** A board can hold sections, which are boards themselves, so a project like *Out of This Skin* can have Theme, Characters / Drummer, Characters / Siren, Room, Storyboard and Resources. A project page shows every section in order under its own header, and the breadcrumb and section chips move between them. Drag a board in the sidebar onto another to nest it, or use **Move** on the board header. Renamed boards keep their old names as aliases, so older scripts still find them.
+- **Boards, projects and sections.** A board can hold sections, which are boards themselves, so a project like *Out of This Skin* can have Theme, Characters / Drummer, Characters / Siren, Room, Storyboard and Resources. A project page shows every section in order under its own header, and the sidebar tree moves between them. Drag a board in the sidebar onto another to nest it. The **⋯** on a board in the sidebar (or a right click) has Rename, description, Add section, Move to, Export PDF, Send to reMarkable and Delete. Renamed boards keep their old names as aliases, so older scripts still find them.
 - **Save.** `B` saves to the last board you used. `S` opens the picker, which searches boards by name or path and can create a new board.
 - **Detail view.** `E`, `Enter` or `Space` opens a tile, arrows or `J`/`K` step through, `Esc` or `G` goes back. It holds the note, tags, boards and links for the item.
 - `?` lists every shortcut.
@@ -46,8 +46,8 @@ npm run build        # tsc -b && vite build → web/dist (index.html, design.htm
 
 To try changes without touching the real library, run a second server on a copy of the data (`MOODY_DATA=<copy> PORT=5232 node server.mjs`) and start the dev server with `MOODY_API=http://127.0.0.1:5232`.
 
-- `src/index.css` is the design system: the MoodyBoards palette for light and dark, mapped onto shadcn's variables (`--primary` is the brand colour, `--accent` the hover surface), plus the type scale, radii, shadows and easing. Components take their look only from these tokens, never a one-off colour, size or radius.
-- `src/components/ui/` holds the shadcn components, added with `npx shadcn@latest add <name>` and then restyled (pill buttons, three control heights, the brand check in menus). Everything else in `src/components/` is MoodyBoards: the sidebar and board tree, top bar, filters, gallery and tiles, board header, boards page, detail view, board picker and dialogs.
+- `src/index.css` is the design system: black, white and neutral grays for light and dark, mapped onto shadcn's variables (`--primary` is ink, `--accent` the hover surface), with Space Grotesk for the interface, Newsreader for poems and JetBrains Mono for values, plus the type scale, radii, shadows and easing. Components take their look only from these tokens, never a one-off colour, size or radius.
+- `src/components/ui/` holds the shadcn components, added with `npx shadcn@latest add <name>` and then restyled (controls as words, 1px boxes, 2px corners). Everything else in `src/components/` is MoodyBoards: the sidebar and board tree, top bar, filters, gallery and tiles, board menu, boards page, detail view, board picker and dialogs.
 - `src/lib/store.ts` is one zustand store with every action: routing, loading, selection, likes, boards and sections. `src/lib/layout.ts` is the pure gallery layout (Staggered, Square and Full), and `src/hooks/use-keyboard.ts` has the shortcuts.
 - Routes are the old hashes, so links keep working: `#organize`, `#boards`, `#board/<id>`, `#item/<id>`, `#design`, and `/s/<id>` for selections. Preferences keep their `moody:*` keys in localStorage.
 - `src/design/DesignPage.tsx` is the design system page, built as `design.html`.

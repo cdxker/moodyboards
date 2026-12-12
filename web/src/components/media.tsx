@@ -5,11 +5,11 @@ import { cn } from "@/lib/utils";
 import { thumbUrl } from "@/lib/api";
 import type { Item } from "@/lib/types";
 
-/** Sound with no picture: a warm gradient and a note. */
+/** Sound with no picture: a quiet gray field and a small note. */
 export function SoundArt({ className, iconClassName }: { className?: string; iconClassName?: string }) {
   return (
-    <div className={cn("grid size-full place-items-center bg-linear-135 from-[#2a201d] to-[#4a2a20] text-[#f3d6c8]", className)}>
-      <Music className={cn("size-[40%] max-h-11 max-w-11 [stroke-width:1.25]", iconClassName)} />
+    <div className={cn("grid size-full place-items-center bg-surface text-faint", className)}>
+      <Music className={cn("size-[30%] max-h-6 max-w-6 [stroke-width:1.25]", iconClassName)} />
     </div>
   );
 }
@@ -22,7 +22,7 @@ export function MiniThumb({ item, chars = 120, textClassName }: { item: Item; ch
     return (
       <div className={cn(
         "size-full overflow-hidden p-2 text-left text-[10px] leading-[1.4] whitespace-pre-wrap",
-        item.kind === "poem" ? "bg-paper font-serif text-ink" : "bg-surface font-sans font-medium text-foreground",
+        item.kind === "poem" ? "bg-surface font-serif text-foreground" : "bg-surface font-sans text-foreground",
         textClassName,
       )}>
         {text.slice(0, chars)}

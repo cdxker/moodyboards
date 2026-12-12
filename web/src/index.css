@@ -2,65 +2,43 @@
    One source for colour, type, space, shape and motion. shadcn/ui components read the standard shadcn
    variables (--background, --primary, --muted, …); those are mapped here onto the MoodyBoards palette, so
    every component, ours or shadcn's, draws from the same tokens. Change a value here, never in a component.
-   Themes: light by default, dark with data-theme="dark" on <html> or on any wrapper (the design page shows both). */
+   Themes: light by default, dark with data-theme="dark" on <html> (T, or the sidebar). */
 @import "tailwindcss";
 @import "tw-animate-css";
-@import "@fontsource-variable/dm-sans";
+@import "@fontsource-variable/space-grotesk";
 @import "@fontsource-variable/newsreader";
+@import "@fontsource-variable/jetbrains-mono";
 
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
-/* ---------- palette ---------- */
+/* ---------- palette ----------
+   Black, white and neutral grays only: the artwork supplies all the colour. The same values are in
+   src/design/tokens.ts, which draws the design page; change both. */
 :root,
 [data-theme="light"] {
-  /* Ground and surfaces, lightest to strongest */
   --bg: #ffffff;
-  --surface-1: #f4f4f2;
-  --surface-2: #e9e9e6;
-  --line: #e4e4e0;
-  /* Ink */
-  --text: #1a1a19;
-  --text-2: #6f6f6b;
-  --text-3: #a9a9a4;
-  /* One brand colour: selection, primary actions, where you are, a liked heart. Nothing else is coloured. */
-  --brand: #e4572e;
-  --brand-hover: #cc4520;
-  --brand-soft: #fdebe4;
-  --brand-text: #c9431c;
-  --on-brand: #ffffff;
-  --danger: #d13b30;
-  /* Paper for poems */
-  --paper: #f6f1e7;
-  --ink: #2a2723;
-  /* On top of pictures */
-  --on-media: #ffffff;
-  --media-chip: rgba(18, 18, 18, 0.42);
-  --media-chip-hover: rgba(18, 18, 18, 0.62);
-  /* Elevation */
-  --shadow-rest: 0 1px 2px rgba(20, 20, 20, 0.04), 0 2px 10px rgba(20, 20, 20, 0.05);
-  --shadow-lift: 0 10px 36px rgba(20, 20, 20, 0.18), 0 0 0 1px var(--line);
-  --backdrop: rgba(0, 0, 0, 0.32);
+  --surface-1: #f5f5f5;    /* hover, empty frames, poems */
+  --surface-2: #ebebeb;    /* pressed */
+  --line: #e5e5e5;         /* 1px rules */
+  --line-strong: #c8c8c8;  /* hovered frames, field edges */
+  --ink: #000000;          /* titles, the chosen thing, the one primary action */
+  --text: #111111;
+  --text-2: #6b6b6b;
+  --text-3: #a3a3a3;
+  --shadow-menu: 0 6px 24px rgba(0, 0, 0, 0.08);
   color-scheme: light;
 }
 [data-theme="dark"] {
-  --bg: #111111;
-  --surface-1: #1c1c1b;
-  --surface-2: #272725;
-  --line: #2b2b29;
-  --text: #ecece9;
-  --text-2: #9b9b96;
-  --text-3: #5e5e59;
-  --brand: #ec6a3f;
-  --brand-hover: #f27e55;
-  --brand-soft: #3a1f15;
-  --brand-text: #ff9068;
-  --on-brand: #ffffff;
-  --danger: #ff6b5e;
-  --paper: #e9e3d6;
-  --ink: #2a2723;
-  --shadow-rest: 0 1px 2px rgba(0, 0, 0, 0.3), 0 2px 10px rgba(0, 0, 0, 0.35);
-  --shadow-lift: 0 12px 40px rgba(0, 0, 0, 0.55), 0 0 0 1px var(--line);
-  --backdrop: rgba(0, 0, 0, 0.55);
+  --bg: #000000;
+  --surface-1: #0f0f0f;
+  --surface-2: #181818;
+  --line: #222222;
+  --line-strong: #3a3a3a;
+  --ink: #ffffff;
+  --text: #f0f0f0;
+  --text-2: #8f8f8f;
+  --text-3: #5a5a5a;
+  --shadow-menu: 0 8px 28px rgba(0, 0, 0, 0.6);
   color-scheme: dark;
 }
 
@@ -73,29 +51,28 @@
   --card-foreground: var(--text);
   --popover: var(--bg);
   --popover-foreground: var(--text);
-  --primary: var(--brand);
-  --primary-foreground: var(--on-brand);
+  --primary: var(--ink);
+  --primary-foreground: var(--bg);
   --secondary: var(--surface-1);
   --secondary-foreground: var(--text);
   --muted: var(--surface-1);
   --muted-foreground: var(--text-2);
-  /* shadcn's "accent" is the hover surface, not the brand colour */
+  /* shadcn's "accent" is the hover surface */
   --accent: var(--surface-1);
-  --accent-foreground: var(--text);
-  --destructive: var(--danger);
+  --accent-foreground: var(--ink);
+  --destructive: var(--ink);
   --border: var(--line);
   --input: var(--line);
-  --ring: var(--brand);
-  --radius: 14px;
+  --ring: var(--ink);
+  --radius: 2px;
   --sidebar: var(--bg);
   --sidebar-foreground: var(--text);
-  --sidebar-primary: var(--brand);
-  --sidebar-primary-foreground: var(--on-brand);
-  /* the place you are: soft brand, like the old .nav.on */
+  --sidebar-primary: var(--ink);
+  --sidebar-primary-foreground: var(--bg);
   --sidebar-accent: var(--surface-1);
-  --sidebar-accent-foreground: var(--text);
+  --sidebar-accent-foreground: var(--ink);
   --sidebar-border: var(--line);
-  --sidebar-ring: var(--brand);
+  --sidebar-ring: var(--ink);
 }
 
 @theme inline {
@@ -130,20 +107,13 @@
   --color-surface: var(--surface-1);
   --color-surface-2: var(--surface-2);
   --color-faint: var(--text-3);
-  --color-brand: var(--brand);
-  --color-brand-hover: var(--brand-hover);
-  --color-brand-soft: var(--brand-soft);
-  --color-brand-text: var(--brand-text);
-  --color-paper: var(--paper);
   --color-ink: var(--ink);
-  --color-on-media: var(--on-media);
-  --color-media-chip: var(--media-chip);
-  --color-media-chip-hover: var(--media-chip-hover);
-  --color-backdrop: var(--backdrop);
+  --color-line-strong: var(--line-strong);
 
-  /* type: two faces, six sizes, three weights */
-  --font-sans: "DM Sans Variable", ui-sans-serif, system-ui, sans-serif;
+  /* type: Space Grotesk to read and press, Newsreader for poems, JetBrains Mono for values */
+  --font-sans: "Space Grotesk Variable", "Helvetica Neue", Arial, sans-serif;
   --font-serif: "Newsreader Variable", Georgia, serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, monospace;
   --text-xs: 12px;   /* counts, kind tags, kbd */
   --text-xs--line-height: 1.4;
   --text-sm: 13px;   /* secondary text, captions, small buttons */
@@ -159,20 +129,18 @@
   --text-2xl: 28px;  /* page and board titles */
   --text-2xl--line-height: 1.15;
 
-  /* shape: kbd, inputs and rows, panels, popovers, pills */
-  --radius-xs: 6px;
-  --radius-sm: 10px;
-  --radius-md: 14px;
-  --radius-lg: 20px;
-  --radius-xl: 20px;
+  /* shape: pictures and frames are square (rounded-none), controls and menus 2px */
+  --radius-xs: 2px;
+  --radius-sm: 2px;
+  --radius-md: 2px;
+  --radius-lg: 2px;
+  --radius-xl: 2px;
 
-  /* elevation: resting bars and lifted popovers */
-  --shadow-xs: var(--shadow-rest);
-  --shadow-sm: var(--shadow-rest);
-  --shadow-rest: var(--shadow-rest);
-  --shadow-md: var(--shadow-lift);
-  --shadow-lg: var(--shadow-lift);
-  --shadow-lift: var(--shadow-lift);
+  /* elevation: everything is flat except what floats over the page */
+  --shadow-xs: none;
+  --shadow-sm: none;
+  --shadow-md: var(--shadow-menu);
+  --shadow-lg: var(--shadow-menu);
 
   /* motion */
   --ease-moody: cubic-bezier(0.2, 0, 0, 1);
@@ -180,11 +148,11 @@
   --default-transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
 }
 
-/* Space is Tailwind's 4px grid (p-1 = 4px … p-8 = 32px). Controls come in three heights: h-8 (32), h-10 (40), h-12 (48).
-   Icons come in three sizes, 16, 20 and 24, with one stroke. */
+/* Space is Tailwind's 4px grid (p-1 = 4px … p-8 = 32px). Boxed controls are h-8 (32) or h-7 (28); most controls are words.
+   Icons are 16px or smaller, with one thin stroke. */
 @layer base {
   * {
-    @apply border-border outline-ring/50;
+    @apply border-border outline-ring;
     scrollbar-width: thin;
     scrollbar-color: var(--border) transparent;
   }
@@ -195,10 +163,13 @@
     @apply bg-background text-foreground font-sans text-md antialiased;
   }
   .lucide {
-    stroke-width: 1.75;
+    stroke-width: 1.5;
+  }
+  button, a, input, textarea {
+    @apply focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-ring;
   }
   kbd {
-    @apply inline-block min-w-5 h-5 px-1.5 rounded-xs border bg-surface text-xs font-medium leading-[18px] text-center text-muted-foreground;
+    @apply inline-block min-w-5 h-5 px-1.5 rounded-xs border font-mono text-[11px] font-medium leading-[18px] text-center text-muted-foreground;
   }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after {

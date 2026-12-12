@@ -1,21 +1,21 @@
-// Filter by kind, project and tag. Opened from Filter in the gallery bar.
+// Filter by kind, project and tag: three ruled columns of words under the top strip. Opened from Filter there.
 import { useState } from "react";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { cn } from "@/lib/utils";
 import { KIND_ORDER, kindName } from "@/lib/format";
-import type { Kind } from "@/lib/types";
 import { setFilter, useMoody } from "@/lib/store";
 
-const pill = "h-8 rounded-full bg-surface-2 px-3 text-sm font-medium text-muted-foreground hover:text-foreground data-[state=on]:bg-foreground data-[state=on]:text-background";
-
-function Card({ title, children }: { title: string; children: React.ReactNode }) {
+function Column({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div className="rounded-md bg-surface p-4">
-      <h4 className="mb-3 text-md font-semibold">{title}</h4>
+    <div className="min-w-0 border-t px-4 py-4 first:border-t-0 md:border-t-0 md:border-l md:px-6 md:first:border-l-0">
+      <h4 className="mb-2 text-xs text-faint">{title}</h4>
       {children}
     </div>
   );
+}
+
+function Choice({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
+  return <Button variant="word" size="word" aria-pressed={on} onClick={onClick}>{children}</Button>;
 }
 
 export function FiltersPanel() {
@@ -26,36 +26,34 @@ export function FiltersPanel() {
   if (!open || !facets) return null;
   const kinds = facets.kinds.map((x) => x.kind).sort((a, b) => KIND_ORDER.indexOf(a) - KIND_ORDER.indexOf(b));
   return (
-    <section className="mx-4 mt-1 mb-2 grid max-h-[45svh] shrink-0 overflow-y-auto grid-cols-[repeat(auto-fit,minmax(240px,1fr))] gap-3 rounded-md border bg-background p-4 shadow-rest md:mr-6 md:ml-2">
-      <Card title="Kind">
-        <ToggleGroup type="single" value={f.kind || "all"} onValueChange={(v) => v && setFilter("kind", v === "all" ? null : (v as Kind))} className="flex-wrap justify-start gap-1">
-          <ToggleGroupItem value="all" className={pill}>All</ToggleGroupItem>
-          {kinds.map((k) => <ToggleGroupItem key={k} value={k} className={pill}>{kindName(k, 2)}</ToggleGroupItem>)}
-        </ToggleGroup>
-      </Card>
-      <Card title="Project">
-        <Input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter projects" className="mb-2 h-8 rounded-full border-transparent bg-background text-sm" />
-        <div className="flex max-h-40 flex-col overflow-y-auto">
-          {facets.projects.filter((p) => p.project.toLowerCase().includes(q.toLowerCase())).map((p) => (
-            <button
-              key={p.project}
-              type="button"
-              onClick={() => setFilter("project", f.project === p.project ? null : p.project)}
-              className={cn("flex h-8 items-center justify-between rounded-sm px-2 text-left text-sm text-muted-foreground hover:bg-surface-2 hover:text-foreground",
-                f.project === p.project && "bg-brand-soft text-brand-text hover:bg-brand-soft hover:text-brand-text")}
-            >
-              {p.project}<span>{p.n}</span>
-            </button>
-          ))}
+    <section aria-label="Filters" className="grid max-h-[45svh] shrink-0 overflow-y-auto border-b md:grid-cols-3">
+      <Column title="Kind">
+        <div className="flex flex-wrap gap-x-4">
+          <Choice on={!f.kind} onClick={() => setFilter("kind", null)}>All</Choice>
+          {kinds.map((k) => <Choice key={k} on={f.kind === k} onClick={() => setFilter("kind", k)}>{kindName(k, 2)}</Choice>)}
         </div>
-      </Card>
-      <Card title="Tags">
-        <div className="flex max-h-40 flex-wrap gap-1 overflow-y-auto">
+      </Column>
+      <Column title="Project">
+        <Input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a project" aria-label="Find a project" className="mb-2 h-8 text-sm" />
+        <div className="flex max-h-40 flex-col overflow-y-auto">
+          {facets.projects.filter((p) => p.project.toLowerCase().includes(q.toLowerCase())).map((p) => {
+            const on = f.project === p.project;
+            return (
+              <button key={p.project} type="button" aria-pressed={on} onClick={() => setFilter("project", on ? null : p.project)}
+                className="flex min-h-7 items-center justify-between gap-3 pr-2 text-left text-sm text-muted-foreground underline decoration-transparent decoration-1 underline-offset-[5px] transition-colors hover:text-ink aria-pressed:text-ink aria-pressed:decoration-current">
+                <span className="truncate">{p.project}</span><span className="text-xs text-faint tabular-nums">{p.n}</span>
+              </button>
+            );
+          })}
+        </div>
+      </Column>
+      <Column title="Tags">
+        <div className="flex max-h-48 flex-wrap gap-x-4 overflow-y-auto">
           {facets.tags.length ? facets.tags.map((t) => (
-            <button key={t.tag} type="button" data-state={f.tag === t.tag ? "on" : "off"} onClick={() => setFilter("tag", f.tag === t.tag ? null : t.tag)} className={pill}>#{t.tag}</button>
+            <Choice key={t.tag} on={f.tag === t.tag} onClick={() => setFilter("tag", f.tag === t.tag ? null : t.tag)}>#{t.tag}</Choice>
           )) : <span className="text-sm text-muted-foreground">Tags you add show up here.</span>}
         </div>
-      </Card>
+      </Column>
     </section>
   );
 }

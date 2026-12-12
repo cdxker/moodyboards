@@ -7,8 +7,8 @@
 <meta name="color-scheme" content="light dark">
 <meta name="claude:search" content="The MoodyBoards design system: archival, Are.na-like minimalism with black, white and neutral grays, 1px rules, square corners and wide gutters; tokens and live previews of the sidebar, block gallery, moodboard covers and parts. Light by default, dark on T.">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect x='3.5' y='3.5' width='11' height='14' fill='none' stroke='%23111' stroke-width='2'/><rect x='17.5' y='3.5' width='11' height='9' fill='%23111'/><rect x='3.5' y='20.5' width='11' height='8' fill='%23111'/><rect x='17.5' y='15.5' width='11' height='13' fill='none' stroke='%23111' stroke-width='2'/></svg>">
-<!-- Light by default, dark if you chose it (T), set before first paint so the page never flashes. -->
-<script>(function () { var h = document.documentElement; h.dataset.theme = "light"; try { if (localStorage.getItem("moody:ds-theme") === "dark") h.dataset.theme = "dark"; } catch (e) {} })();</script>
+<!-- The app's theme (T), before first paint so the page never flashes. Light by default. -->
+<script>document.documentElement.dataset.theme = localStorage.getItem("moody:theme") === '"dark"' ? "dark" : "light";</script>
 </head>
 <body>
 <div id="root"></div>

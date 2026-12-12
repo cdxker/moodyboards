@@ -23,7 +23,7 @@ export async function get<T>(path: string): Promise<T | null> {
   }
 }
 
-export const hasPicture = (it: Item) => it.kind === "image" || it.kind === "video" || (it.kind === "audio" && !!it.thumb_url) || (it.kind === "song" && !!it.thumb_url);
+export { hasPicture } from "@/lib/format";
 
 function subtrees(boards: Board[]) {
   const kids = new Map<string, string[]>();

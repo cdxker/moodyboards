@@ -3,28 +3,31 @@ import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "@/lib/utils"
 import { Slot } from "radix-ui"
 
-// MoodyBoards buttons: pill shaped, bold label. Regular is 40px, small is 32px. Pressed (aria-pressed) reads as solid ink.
+// MoodyBoards buttons. "word" is the everyday control: text that darkens on hover and is underlined when pressed.
+// A 1px box for an action that needs an edge, and an ink fill for the one primary action on a screen.
 const buttonVariants = cva(
-  "inline-flex shrink-0 items-center justify-center gap-2 rounded-full text-md font-semibold whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-45 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 aria-pressed:bg-foreground aria-pressed:text-background aria-pressed:hover:bg-foreground/90",
+  "inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xs text-sm font-medium whitespace-nowrap transition-colors disabled:pointer-events-none disabled:opacity-45 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {
-        default: "bg-primary text-primary-foreground hover:bg-brand-hover",
-        secondary: "bg-secondary text-secondary-foreground hover:bg-surface-2",
-        ghost: "hover:bg-accent hover:text-accent-foreground",
-        outline: "border bg-background shadow-xs hover:bg-accent",
-        destructive: "bg-secondary text-destructive hover:bg-surface-2",
-        link: "text-brand-text underline-offset-4 hover:underline",
+        default: "bg-primary text-primary-foreground hover:opacity-85",
+        secondary: "border text-foreground hover:border-line-strong hover:text-ink aria-pressed:border-ink aria-pressed:text-ink",
+        ghost: "text-muted-foreground hover:text-ink",
+        word: "font-normal text-muted-foreground underline decoration-transparent decoration-1 underline-offset-[5px] hover:text-ink aria-pressed:text-ink aria-pressed:decoration-current",
+        outline: "border bg-background hover:border-line-strong hover:text-ink",
+        destructive: "border text-foreground hover:border-ink hover:text-ink",
+        link: "text-ink underline-offset-4 hover:underline",
       },
       size: {
-        default: "h-10 px-4",
-        sm: "h-8 px-3 text-sm gap-1.5",
+        default: "h-8 px-3",
+        sm: "h-7 px-2.5",
         xs: "h-6 px-2 text-xs gap-1 [&_svg:not([class*='size-'])]:size-3",
-        lg: "h-12 px-6 text-lg",
-        icon: "size-10 text-muted-foreground hover:text-foreground [&_svg:not([class*='size-'])]:size-5",
+        lg: "h-10 px-5 text-md",
+        word: "h-7 px-0",
+        icon: "size-8 text-muted-foreground hover:text-ink",
         "icon-xs": "size-6 [&_svg:not([class*='size-'])]:size-3",
-        "icon-sm": "size-8 text-muted-foreground hover:text-foreground",
-        "icon-lg": "size-12 text-muted-foreground hover:text-foreground [&_svg:not([class*='size-'])]:size-5",
+        "icon-sm": "size-7 text-muted-foreground hover:text-ink",
+        "icon-lg": "size-10 text-muted-foreground hover:text-ink",
       },
     },
     defaultVariants: {

@@ -1,91 +1,46 @@
 // The one gallery: Organize (the whole library), every board and shared selections all use it.
-// Same toolbar, same selection bar, same tiles.
+// Same tiles, same selection strip. It opens straight into the work: its controls are in the top strip (TopBar).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ExternalLink, Heart, Layers, Link2, Shuffle, SlidersHorizontal } from "lucide-react";
+import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { cn } from "@/lib/utils";
-import { copyText, plural } from "@/lib/format";
 import { layout, type Entry } from "@/lib/layout";
-import type { Sort } from "@/lib/types";
 import { useIsMobile } from "@/hooks/use-mobile";
 import {
-  boardById, clearSel, copySelection, hasSections, isBoardLike, keyOf, loadMore, openPicker, patch, removeFromBoard,
-  reorder, reshuffle, selIds, selectAll, setSort, toggleLiked, useMoody, natural,
+  boardById, clearSel, copySelection, hasSections, keyOf, loadMore, openPicker, patch, removeFromBoard,
+  reorder, selIds, selectAll, useMoody, natural,
 } from "@/lib/store";
-import { toast } from "sonner";
 import { Tile } from "./Tile";
 
-const SORTS: Record<"organize" | "board", [Sort, string][]> = {
-  organize: [["new", "Newest"], ["old", "Oldest"], ["added", "Recently added"], ["random", "Shuffle"]],
-  board: [["board", "Board order"], ["new", "Newest"], ["old", "Oldest"], ["random", "Shuffle"]],
-};
-
-function GalleryBar() {
-  const route = useMoody((s) => s.route);
-  const total = useMoody((s) => s.total);
-  const likedOnly = useMoody((s) => s.likedOnly);
-  const filtersOpen = useMoody((s) => s.filtersOpen);
-  const filtered = useMoody((s) => !!(s.f.query || s.f.kind || s.f.project || s.f.tag));
-  const boardLike = isBoardLike(route);
-  const sort = useMoody((s) => (boardLike ? s.bsort : s.sort));
-  return (
-    <div className="flex flex-wrap items-center gap-2 py-3">
-      <span className="mr-auto pl-1 text-muted-foreground">
-        {route.name === "selection" && "Shared selection · "}
-        {plural(total, "item")}
-      </span>
-      {route.name === "selection" && (
-        <Button onClick={() => copyText(location.origin + location.pathname).then(() => toast("Link copied"))}>
-          <ExternalLink />Copy link
-        </Button>
-      )}
-      <Button aria-pressed={likedOnly} onClick={toggleLiked}><Heart />Liked</Button>
-      <Button aria-pressed={filtersOpen || filtered} onClick={() => useMoody.setState({ filtersOpen: !filtersOpen })}>
-        <SlidersHorizontal />Filter
-      </Button>
-      <Select value={sort} onValueChange={(v) => setSort(v as Sort)}>
-        <SelectTrigger className="h-10 gap-1 rounded-full border-0 bg-secondary pr-3 pl-4 font-semibold shadow-none hover:bg-surface-2" aria-label="Sort">
-          <span className="font-medium text-muted-foreground">Sort</span>
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent align="end">
-          {SORTS[boardLike ? "board" : "organize"].map(([v, l]) => <SelectItem key={v} value={v}>{l}</SelectItem>)}
-        </SelectContent>
-      </Select>
-      {sort === "random" && <Button onClick={reshuffle}><Shuffle />Shuffle again</Button>}
-    </div>
-  );
-}
-
-function SelectionBar() {
+/** What to do with the selection: a strip over the bottom of the page, so picking never moves the gallery. */
+export function SelectionBar() {
   const n = useMoody((s) => selIds(s).length);
   const onBoard = useMoody((s) => s.route.name === "board");
   if (!n) return null;
   const at = (e: React.MouseEvent) => (e.currentTarget as HTMLElement).getBoundingClientRect();
+  const word = { variant: "word", size: "word" } as const;
   return (
-    <div className="sticky top-0 z-10 mb-3 flex flex-wrap items-center gap-2 rounded-md border bg-background py-2 pr-2 pl-4 shadow-rest">
-      <b className="mr-auto font-semibold">{n} selected</b>
-      <Button size="sm" onClick={() => patch(selIds(), { flag: 1 })}><Heart />Like</Button>
-      <Button size="sm" onClick={(e) => openPicker(at(e), selIds())}><Layers />Save to board</Button>
-      <Button size="sm" title="Copy one link to these items for an agent" onClick={() => copySelection(selIds())}><Link2 />Copy link</Button>
+    <div role="toolbar" aria-label="Selection" className="absolute inset-x-0 bottom-0 z-10 flex min-h-[52px] flex-wrap items-center gap-x-5 gap-y-1 border-t border-ink bg-background px-4 py-2 md:px-6">
+      <span className="mr-2 text-sm font-medium text-ink tabular-nums">{n} selected</span>
+      <Button {...word} title="Like (L)" onClick={() => patch(selIds(), { flag: 1 })}>Like</Button>
+      <Button {...word} title="Choose a board (S)" onClick={(e) => openPicker(at(e), selIds())}>Save to board</Button>
+      <Button {...word} title="Copy one link to these items for an agent" onClick={() => copySelection(selIds())}>Copy link</Button>
       {onBoard && (
         <>
-          <Button size="sm" title="Take these off this board and put them on another, or into a section" onClick={(e) => openPicker(at(e), selIds(), "move")}><Layers />Move to…</Button>
-          <Button size="sm" variant="destructive" onClick={removeFromBoard}>Remove from board</Button>
+          <Button {...word} title="Take these off this board and put them on another, or into a section" onClick={(e) => openPicker(at(e), selIds(), "move")}>Move to…</Button>
+          <Button {...word} onClick={removeFromBoard}>Remove from board</Button>
         </>
       )}
-      <Button size="sm" variant="ghost" onClick={selectAll}>Select all</Button>
-      <Button size="sm" aria-pressed onClick={clearSel}>Done</Button>
+      <Button {...word} className="sm:ml-auto" onClick={selectAll}>Select all</Button>
+      <Button variant="default" size="sm" onClick={clearSel}><X />Done</Button>
     </div>
   );
 }
 
 function emptyText(s: ReturnType<typeof useMoody.getState>) {
-  if (s.f.query || s.f.kind || s.f.project || s.f.tag || s.likedOnly) return "Nothing matches. Turn off Liked or clear a filter chip in the search bar.";
+  if (s.f.query || s.f.kind || s.f.project || s.f.tag || s.likedOnly) return "Nothing matches. Turn off Liked or clear a filter in the search strip.";
   if (s.route.name === "board") return s.boardData?.children.length
-    ? "Nothing in these sections yet. In Organize, tap the circle on anything, then Save to board and pick a section."
-    : "Nothing saved here yet. In Organize, tap the circle on anything, then Save to board. Agents can fill it too.";
+    ? "Nothing in these sections yet. In Organize, tap the square on anything, then Save to board and pick a section."
+    : "Nothing saved here yet. In Organize, tap the square on anything, then Save to board. Agents can fill it too.";
   return "Nothing here yet.";
 }
 
@@ -96,7 +51,7 @@ function SectionHead({ section, count, style }: { section: string; count: number
   const b = boardById(section);
   const rel = b && bd ? b.path.slice(bd.path.length + 1).concat(section === board ? [] : [b.name]) : [];
   return (
-    <div style={style} className="absolute top-0 left-0 flex items-end gap-2 bg-background px-1 pb-2 text-lg">
+    <div style={style} className="absolute top-0 left-0 flex items-end gap-2 pb-3 text-md text-ink">
       <a href={`#board/${section}`} className="group/h flex flex-wrap items-baseline gap-1">
         {rel.length ? rel.map((n, i) => (
           <span key={i} className="flex items-baseline gap-1">
@@ -105,7 +60,7 @@ function SectionHead({ section, count, style }: { section: string; count: number
           </span>
         )) : <b className="font-medium tracking-tight group-hover/h:underline">On {bd?.name}</b>}
       </a>
-      <span className="text-sm text-muted-foreground">{count}</span>
+      <span className="text-xs text-faint tabular-nums">{count.toLocaleString()}</span>
     </div>
   );
 }
@@ -167,7 +122,7 @@ function Canvas() {
 
   const selecting = sel.size > 0;
   return (
-    <div ref={ref} className="relative overflow-hidden rounded-md" style={{ height }}>
+    <div ref={ref} className="relative" style={{ height }}>
       {width > 0 && entries.map((e) => {
         const box = boxes.get(e.key);
         if (!box) return null;
@@ -209,7 +164,7 @@ function More({ root }: { root: HTMLElement | null }) {
     return () => io.disconnect();
   }, [root, route, hasMore]);
   return (
-    <div ref={ref} className="pt-5 pb-8 text-center">
+    <div ref={ref} className="pt-5 pb-24 text-center">
       {route === "organize" && hasMore && <Button onClick={loadMore}>Show more</Button>}
     </div>
   );
@@ -220,10 +175,8 @@ export function Gallery({ scrollRoot }: { scrollRoot: HTMLElement | null }) {
   const empty = useMoody((s) => emptyText(s));
   return (
     <section>
-      <GalleryBar />
-      <SelectionBar />
       <Canvas />
-      {count === 0 && <p className={cn("mx-1 mt-2 mb-5 text-muted-foreground")}>{empty}</p>}
+      {count === 0 && <p className="my-2 max-w-[60ch] text-muted-foreground">{empty}</p>}
       <More root={scrollRoot} />
     </section>
   );
