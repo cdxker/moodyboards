@@ -61,6 +61,7 @@ export interface MoodyState {
   boards: Board[];
   facets: Facets | null;
   /** the open board, with every section's items (?deep=1) */
+  historyItems: Item[] | null;
   boardData: BoardWithItems | null;
   board: string | null;
   selData: Selection | null;
@@ -104,6 +105,7 @@ export const useMoody = create<MoodyState>(() => ({
   loadingMore: false,
   boards: [],
   facets: null,
+  historyItems: null,
   boardData: null,
   board: null,
   selData: null,
@@ -152,7 +154,7 @@ export const subtreeIds = (id: string) => {
   return out;
 };
 export const isBoardLike = (r: Route) => r.name === "board" || r.name === "selection";
-export const hasSections = (s: MoodyState = get()) => s.route.name === "board" && (s.boardData?.children.length || 0) > 0;
+export const hasSections = (s: MoodyState = get()) => !s.historyItems && s.route.name === "board" && (s.boardData?.children.length || 0) > 0;
 export const selIds = (s: MoodyState = get()) => [...new Set([...s.sel].map(idOf))];
 export const targetIds = () => {
   const s = get();
@@ -259,6 +261,11 @@ function pruneSel(items: Item[]) {
 }
 
 /** Re-derive the gallery from the loaded board or selection (after a filter, sort or Liked change). */
+export function showHistory(items: Item[] | null) {
+  set({historyItems:items,focus:null,sel:new Set()});
+  applyBoardView();
+}
+
 function applyBoardView() {
   const s = get();
   if (s.route.name === "selection" && s.selData) {
@@ -266,7 +273,7 @@ function applyBoardView() {
     return set({ items, total: items.length, ...pruneSel(items) });
   }
   if (s.route.name !== "board" || !s.boardData) return;
-  let items = boardView(s.boardData.items);
+  let items = boardView(s.historyItems ?? s.boardData.items);
   // Board order on a project keeps each section whole (an image saved in two sections shows in both); other sorts show it once.
   if (!(hasSections(s) && s.bsort === "board")) {
     const seen = new Set<string>();
@@ -326,7 +333,7 @@ export async function route() {
   const name: RouteName = head === "selection" ? "selection" : ROUTES.has(head as RouteName) ? (head as RouteName) : "organize"; // old links (explore, timeline, inbox, picks) land in Organize
   const cur = get().route;
   const next: Route = { name, arg: name === "board" || name === "selection" ? arg : undefined };
-  if (next.name !== cur.name || next.arg !== cur.arg) set({ sel: new Set(), focus: null });
+  if (next.name !== cur.name || next.arg !== cur.arg) set({ sel: new Set(), focus: null, historyItems:null });
   if (next.name !== "board") set({ boardData: null, board: null });
   set({ route: next });
   if (name !== "selection" && sp) history.replaceState(null, "", "/" + location.hash); // left the shared page
@@ -404,6 +411,7 @@ export async function patch(ids: string[], body: Partial<Item>) {
   await Promise.all(ids.map((id) => api("/items/" + id, { method: "PATCH", body })));
   const s = get();
   const next: Partial<MoodyState> = { items: withPatch(s.items, ids, body) }; // every copy on a project
+  if (s.historyItems) next.historyItems = withPatch(s.historyItems,ids,body);
   if (s.boardData) next.boardData = { ...s.boardData, items: withPatch(s.boardData.items, ids, body) };
   if (s.selData) next.selData = { ...s.selData, items: withPatch(s.selData.items, ids, body) };
   if ("flag" in body && (body.flag === -1 || (s.likedOnly && body.flag === 0)) && !s.detail) { // gone from this view

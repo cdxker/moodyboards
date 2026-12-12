@@ -13,7 +13,7 @@ type Method = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
 export async function api<T = unknown>(path: string, opts: { method?: Method; body?: unknown } = {}): Promise<T> {
   const r = await fetch("/api" + path, {
     method: opts.method || "GET",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", ...(path.endsWith("/review") ? {"x-moody-review":"1"} : {}) },
     body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
   });
   if (!r.ok) {

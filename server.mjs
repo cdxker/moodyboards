@@ -2,6 +2,8 @@
 // One process serves the page (/), the JSON API (/api), local media (/file, /thumb), print pages for the
 // reMarkable (/print) and an MCP endpoint for agents (/mcp). Node standard library only.
 // The page is the React app in web/, built to web/dist (cd web && npm run build).
+import { startCapture } from "./capture.mjs";
+import { reviewRoute, recoverSends } from "./review.mjs";
 import http from "node:http";
 import { createReadStream, existsSync, statSync, readFileSync } from "node:fs";
 import { join, extname, resolve, basename } from "node:path";
@@ -15,7 +17,7 @@ import { renderEmail } from "./mail.mjs";
 
 const run = promisify(execFile);
 const PORT = Number(process.env.PORT || 5230);
-const PUBLIC = resolve(import.meta.dirname, "web", "dist");
+const PUBLIC = resolve(process.env.MOODY_WEB || join(import.meta.dirname, "web", "dist"));
 const APP = join(PUBLIC, "index.html");
 const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml",
   ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".mp4": "video/mp4",
@@ -117,7 +119,7 @@ async function api(req, res, url) {
   if (a === "selections" && b && req.method === "GET") { const s = D.getSelection(b); return s ? json(res, 200, s) : json(res, 404, { error: "no such selection" }); }
   if (a === "timeline") {
     const rows = D.db.prepare(`SELECT strftime('%Y-%W', created_at / 1000, 'unixepoch', 'localtime') wk, min(created_at) start, kind, count(*) n
-      FROM items WHERE missing = 0 AND flag >= 0 GROUP BY wk, kind ORDER BY wk DESC`).all();
+      FROM items WHERE missing = 0 AND source != 'review' AND flag >= 0 GROUP BY wk, kind ORDER BY wk DESC`).all();
     return json(res, 200, rows);
   }
   if (a === "reindex" && req.method === "POST") { const r = reindex(() => {}); backfillShapes(); return json(res, 200, r); }
@@ -126,6 +128,7 @@ async function api(req, res, url) {
   if (a === "boards" && b) {
     const board = D.findBoard(decodeURIComponent(b));
     if (!board) return json(res, 404, { error: "no such board" });
+    if (c === "review") return json(res, 200, await reviewRoute(req, board, body, PORT));
     if (!c && req.method === "GET") { // ?deep=1: also the items on every board inside it
       const meta = D.listBoards().find((x) => x.id === board.id);
       return json(res, 200, { ...meta, items: q.deep ? D.deepItems(board.id) : D.boardItems(board.id) });
@@ -194,6 +197,9 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(PORT, "127.0.0.1", () => {
   console.log(`MoodyBoards on http://127.0.0.1:${PORT}`);
+  recoverSends();
+  startCapture();
+  if (process.env.MOODY_SKIP_INDEX === "1") return;
   reindex();
   backfillShapes();
   setInterval(() => { try { reindex(() => {}); backfillShapes(); } catch (e) { console.error(e); } }, 15 * 60 * 1000);
