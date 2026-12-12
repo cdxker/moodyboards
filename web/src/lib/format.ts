@@ -33,3 +33,13 @@ export async function copyText(t: string) {
     ta.remove();
   }
 }
+
+export function playbackClock(t: number, precise = false) {
+  const millis = Math.round(t * 1000);
+  const m = Math.floor(millis / 60000);
+  const hours = m >= 60 ? Math.floor(m / 60) + ":" : "";
+  const minutes = String(m % 60).padStart(hours ? 2 : 1, "0");
+  const seconds = String(Math.floor(millis / 1000) % 60).padStart(2, "0");
+  const fraction = precise && millis % 1000 ? "." + String(millis % 1000).padStart(3, "0").replace(/0+$/, "") : "";
+  return hours + minutes + ":" + seconds + fraction;
+}

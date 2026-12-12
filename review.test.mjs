@@ -149,3 +149,22 @@ test("A history item can be commented on and saved elsewhere with the same id an
   assert.equal(review(other.id).notes.length, 1);
   await assert.rejects(watchBoard(b.id, { thread: randomUUID() }), /already capturing/);
 });
+
+test("Video timestamps stay with the chosen take or individual board clip", async () => {
+  const b = setup();
+  const path = join(dir, "clip.mp4");
+  writeFileSync(path, "clip");
+  const clip = D.upsertItem({ id: "clip", kind: "video", source: "manual", title: "Study", path });
+  D.addToBoard(b.id, [clip]);
+  const draft = await publish(b.id, clip);
+  const note = { id: randomUUID().replaceAll("-", ""), version: draft.version, at: 15.25, text: "Hold" };
+  comment(b.id, note);
+  await publish(b.id, clip, "Draft", "Another edit");
+  comment(b.id, { id: randomUUID().replaceAll("-", ""), ids: [clip], at: 0, text: "Start here" });
+  const { comments } = await watchBoard(b.id);
+  assert.equal(comments[0].at, 15.25);
+  assert.equal(comments[0].draft.id, draft.item);
+  assert.equal(comments[1].at, 0);
+  assert.equal(comments[1].items[0].id, clip);
+  assert.equal(review(b.id).notes.find((n) => n.id === note.id).version, draft.version);
+});

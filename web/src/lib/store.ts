@@ -70,7 +70,7 @@ export interface MoodyState {
   sel: Set<string>;
   anchor: string | null;
   focus: string | null;
-  detail: { id: string; key: string; version?: number } | null;
+  detail: { id: string; key: string; version?: number; focusComment?: boolean } | null;
   detailItem: ItemDetail | null;
   picker: Picker | null;
   dialog: Dialog | null;
@@ -390,10 +390,10 @@ export const go = (hash: string) => { location.hash = hash; };
 // ---------- detail ----------
 export const positionKey = (board: string, version: number) => "position:" + board + ":" + version;
 
-export async function openDetail(id: string, key?: string, version?: number) {
+export async function openDetail(id: string, key?: string, version?: number, focusComment = false) {
   const s = get();
   key = key || (s.detail?.id === id ? s.detail.key : keyOf(s.items.find((x) => x.id === id) || { id }));
-  const detail = { id, key, version };
+  const detail = { id, key, version, focusComment };
   set({ detail, focus: version == null ? key : s.focus });
   let it: ItemDetail;
   try {
