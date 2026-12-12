@@ -151,17 +151,7 @@ function AgentLink({
   );
 }
 
-function Player({
-  board,
-  current,
-  prior,
-  controls,
-}: {
-  board: string;
-  current: Version;
-  prior?: Version;
-  controls?: React.ReactNode;
-}) {
+function Player({ board, current, prior }: { board: string; current: Version; prior?: Version }) {
   const player = useRef<HTMLVideoElement & HTMLAudioElement>(null);
   const other = useRef<HTMLVideoElement>(null);
   const detail = useMoody((s) => s.detail?.id);
@@ -186,29 +176,19 @@ function Player({
     if (player.current && t > 0 && t < player.current.duration) player.current.currentTime = t;
   }
   return (
-    <div
-      className={
-        prior
-          ? "grid grid-cols-1 gap-4 md:grid-cols-2"
-          : "grid items-center gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(260px,1fr)]"
-      }
-    >
+    <div className={prior ? "grid grid-cols-1 gap-4 md:grid-cols-2" : undefined}>
       <div className="min-w-0">
-        {prior && (
-          <p className="mb-2 text-sm">
-            {label(current)} · {current.title}
-          </p>
-        )}
+        {prior && <p className="mb-2 text-sm">{label(current)}</p>}
         {current.kind === "image" ? (
           <img
             src={fileUrl(current.id)}
-            className="mx-auto max-h-[50vh] object-contain"
+            className="mx-auto max-h-[65svh] object-contain"
             alt={current.title || "Draft"}
           />
         ) : current.kind === "video" ? (
           <video
             ref={player}
-            className="aspect-video max-h-[52vh] w-full bg-black object-contain"
+            className="aspect-video max-h-[65svh] w-full bg-black object-contain"
             playsInline
             controls
             preload="metadata"
@@ -240,9 +220,7 @@ function Player({
       </div>
       {prior && (
         <div>
-          <p className="mb-2 text-sm">
-            {label(prior)} · {prior.title}
-          </p>
+          <p className="mb-2 text-sm">{label(prior)}</p>
           {prior.kind === "video" ? (
             <video
               key={prior.id}
@@ -250,18 +228,16 @@ function Player({
               playsInline
               muted
               onLoadedMetadata={sync}
-              className="aspect-video max-h-[52vh] w-full bg-black object-contain"
+              className="aspect-video max-h-[65svh] w-full bg-black object-contain"
               poster={thumbUrl(prior.id)}
               src={fileUrl(prior.id)}
             />
           ) : (
-            <img alt="Other take" src={fileUrl(prior.id)} className="mx-auto max-h-[50vh] object-contain" />
+            <img alt="Other take" src={fileUrl(prior.id)} className="mx-auto max-h-[65svh] object-contain" />
           )}
         </div>
       )}
-      <div className="min-w-0">
-        {controls}
-        {!prior && <h2 className="font-serif text-3xl tracking-tight">{current.title}</h2>}
+      <div className={prior ? "min-w-0 md:col-span-2" : "min-w-0"}>
         {prior && <p className="text-sm">Comment on {label(current)}</p>}
         <Comments board={board} version={current.version} player={() => player.current} />
       </div>
@@ -283,6 +259,7 @@ export function Review({ board }: { board: string }) {
   const [lastSeen, mark] = useState(() => Number(localStorage.getItem("review:" + board) || 0));
   const [watching, setWatching] = useState<number>();
   const panel = useRef<HTMLDivElement>(null);
+  const title = useMoody((s) => s.boards.find((b) => b.id === board)?.name ?? s.boardData?.name);
   const showing = useMoody((s) => s.historyItems);
   const { link, versions, history, lastPoll } = data;
   const latest = versions[0];
@@ -340,8 +317,12 @@ export function Review({ board }: { board: string }) {
   }
   return (
     <div ref={panel} className="mb-5">
-      <div className="mb-4 flex flex-wrap items-center gap-x-6 gap-y-1">
-        {(link || latest || showing) && (
+      <header className="mb-3 flex flex-wrap items-center gap-x-6 gap-y-1">
+        <h1 className="min-w-0 font-serif text-3xl tracking-tight [overflow-wrap:anywhere]">{title}</h1>
+        <AgentLink board={board} link={link} lastPoll={lastPoll} />
+      </header>
+      {(link || latest || showing) && (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
           <div role="group" aria-label="Board view" className="flex items-center gap-5">
             <Button
               {...word}
@@ -366,63 +347,34 @@ export function Review({ board }: { board: string }) {
               </Button>
             )}
           </div>
-        )}
-        <AgentLink board={board} link={link} lastPoll={lastPoll} />
-      </div>
+          {latest && !showing && (
+            <Button
+              {...word}
+              aria-expanded={!collapsed}
+              onClick={() => {
+                if (!collapsed) pause();
+                collapse(!collapsed);
+              }}
+            >
+              {collapsed ? <ChevronDown /> : <ChevronUp />}
+              {collapsed ? "Show player" : "Hide player"}
+            </Button>
+          )}
+        </div>
+      )}
       {link?.error && (
         <p role="status" className="mb-3 text-sm">
           {link.error}
         </p>
       )}
       {latest && !showing && (
-        <div className="mb-6 border-b pb-4">
-          {collapsed && (
-            <button
-              type="button"
-              className="flex w-full items-center justify-between gap-4 text-sm"
-              aria-label="Show player"
-              aria-expanded={false}
-              onClick={() => collapse(false)}
-            >
-              <span className="truncate font-medium">{current.title}</span>
-              <span className="flex shrink-0 items-center gap-1 text-muted-foreground">
-                <ChevronDown className="size-4" />
-                Show player
-              </span>
-            </button>
+        <div hidden={collapsed} className="mb-5 border-b pb-1">
+          {latest.version !== current.version && (
+            <Button className="mb-2" size="sm" onClick={() => setWatching(latest.version)}>
+              View latest draft
+            </Button>
           )}
-          <div hidden={collapsed}>
-            <Player
-              key={current.version}
-              board={board}
-              current={current}
-              controls={
-                <>
-                  <div className="mb-2 flex flex-wrap items-center justify-between gap-x-3 text-sm text-muted-foreground">
-                    <span>
-                      {label(current)} · {date(current.time)}
-                    </span>
-                    <Button
-                      {...word}
-                      aria-expanded
-                      onClick={() => {
-                        pause();
-                        collapse(true);
-                      }}
-                    >
-                      <ChevronUp />
-                      Hide player
-                    </Button>
-                  </div>
-                  {latest.version !== current.version && (
-                    <Button className="mb-2" size="sm" onClick={() => setWatching(latest.version)}>
-                      View latest draft
-                    </Button>
-                  )}
-                </>
-              }
-            />
-          </div>
+          <Player key={current.version} board={board} current={current} />
         </div>
       )}
       {showing && (
@@ -443,7 +395,7 @@ export function Review({ board }: { board: string }) {
                   <option value="">View drafts ({versions.length})</option>
                   {versions.map((v) => (
                     <option key={v.version} value={v.version}>
-                      {label(v)} · {date(v.time)} · {v.title}
+                      {label(v)} · {date(v.time)}
                     </option>
                   ))}
                 </select>
@@ -468,7 +420,7 @@ export function Review({ board }: { board: string }) {
                   >
                     {alternatives.map((v) => (
                       <option key={v.version} value={v.version}>
-                        {label(v)} · {v.title}
+                        {label(v)}
                       </option>
                     ))}
                   </select>
