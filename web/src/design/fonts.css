@@ -1,0 +1,14 @@
+/* Every family in fonts.ts. These are only @font-face rules: a file downloads when its family is first used. */
+@import "@fontsource-variable/inter";
+@import "@fontsource-variable/newsreader";
+@import "@fontsource-variable/geist-mono";
+@import "@fontsource-variable/ibm-plex-sans";
+@import "@fontsource/ibm-plex-mono/400.css";
+@import "@fontsource/ibm-plex-mono/500.css";
+@import "@fontsource-variable/instrument-sans";
+@import "@fontsource/instrument-serif";
+@import "@fontsource-variable/space-grotesk";
+@import "@fontsource-variable/jetbrains-mono";
+@import "@fontsource-variable/work-sans";
+@import "@fontsource-variable/fraunces/opsz.css";
+@import "@fontsource-variable/archivo";

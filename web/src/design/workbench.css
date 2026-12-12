@@ -1,8 +1,7 @@
 /* The MoodyBoards design system page.
    An archive's manners: paper and ink, 1px rules, square corners, wide gutters, typographic controls.
    Every rule reads the --ds-* tokens from tokens.ts. Nothing here hard-codes a colour, radius or size. */
-@import "@fontsource-variable/inter";
-@import "@fontsource-variable/geist-mono";
+@import "./fonts.css";
 
 .ds-root {
   min-height: 100svh;
@@ -12,7 +11,7 @@
   font-size: var(--ds-size-body);
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
-  font-feature-settings: "cv11", "ss03";
+  font-feature-settings: var(--ds-font-features);
 }
 .ds-root * {
   border-color: var(--ds-line);
@@ -25,7 +24,8 @@
 
 /* ---------- type ---------- */
 .ds-display {
-  font-size: var(--ds-size-display);
+  font-family: var(--ds-font-display);
+  font-size: calc(var(--ds-size-display) * var(--ds-display-scale));
   font-weight: var(--ds-display-weight);
   letter-spacing: var(--ds-display-tracking);
   line-height: 1.05;
@@ -452,9 +452,10 @@
   margin: 0;
   max-width: 21ch;
   color: var(--ds-ink);
-  font-size: clamp(34px, 5vw, 68px);
-  font-weight: 400;
-  letter-spacing: -0.03em;
+  font-family: var(--ds-font-display);
+  font-size: calc(clamp(34px, 5vw, 68px) * var(--ds-display-scale));
+  font-weight: var(--ds-hero-weight);
+  letter-spacing: calc(var(--ds-display-tracking) - 0.008em);
   line-height: 1.08;
   text-wrap: pretty;
 }
@@ -526,4 +527,58 @@
 .ds-plate-cap { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding-top: 10px; color: var(--ds-text-3); font-size: 12px; line-height: 1.4; }
 .ds-plate-name { min-width: 0; overflow: hidden; color: var(--ds-text-2); text-overflow: ellipsis; white-space: nowrap; }
 .ds-landing-foot { display: flex; justify-content: space-between; padding-top: 20px; border-top: 1px solid var(--ds-line); color: var(--ds-ink); font-size: var(--ds-size-small); }
-@media (max-width: 640px) { .ds-topbar { gap: 16px; padding: 0 20px; } .ds-landing { padding-left: 20px; padding-right: 20px; } }
+@media (max-width: 640px) { .ds-landing { padding-left: 20px; padding-right: 20px; } }
+
+/* ---------- fonts ---------- */
+.ds-display--hero { font-size: calc(clamp(40px, 5.6vw, 76px) * var(--ds-display-scale)); }
+
+/* The font menu is portalled to <body>, so it carries its own base. */
+.ds-fontmenu {
+  z-index: 50;
+  width: 300px;
+  max-width: calc(100vw - 24px);
+  background: var(--ds-ground);
+  border: 1px solid var(--ds-ink);
+  border-radius: var(--ds-radius-control);
+  color: var(--ds-text-2);
+  -webkit-font-smoothing: antialiased;
+}
+.ds-fontmenu [role="menuitemradio"] {
+  display: grid;
+  gap: 2px;
+  padding: 10px 14px;
+  font-size: var(--ds-size-meta);
+  line-height: 1.4;
+  cursor: default;
+  outline: none;
+  user-select: none;
+}
+.ds-fontmenu [role="menuitemradio"] + [role="menuitemradio"] { border-top: 1px solid var(--ds-line); }
+.ds-fontmenu b { justify-self: start; color: var(--ds-ink); font-size: 15px; font-weight: 500; text-decoration: underline transparent 1px; text-underline-offset: 4px; }
+.ds-fontmenu [data-state="checked"] b { text-decoration-color: var(--ds-ink); }
+.ds-fontmenu [data-highlighted] { background: var(--ds-wash-1); }
+
+/* The specimen: the pairing's three voices side by side, ruled apart. */
+.ds-specimen { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-top: 1px solid var(--ds-line); }
+.ds-specimen > div { min-width: 0; padding: 20px 32px 4px; }
+.ds-specimen > div:first-child { padding-left: 0; }
+.ds-specimen > div:last-child { padding-right: 0; }
+.ds-specimen > div + div { border-left: 1px solid var(--ds-line); }
+.ds-specimen-aa { margin: 20px 0 16px; color: var(--ds-ink); font-size: 96px; line-height: 1; letter-spacing: -0.03em; }
+.ds-specimen-set { margin: 0 0 16px; color: var(--ds-text); font-size: 17px; line-height: 1.5; overflow-wrap: anywhere; }
+.ds-specimen-line { margin: 0; color: var(--ds-text-2); line-height: 1.5; }
+@media (max-width: 800px) {
+  .ds-specimen { grid-template-columns: minmax(0, 1fr); }
+  .ds-specimen > div { padding: 20px 0; }
+  .ds-specimen > div + div { border-left: 0; border-top: 1px solid var(--ds-line); }
+}
+
+/* The top bar has five things in it on a phone. */
+@media (max-width: 640px) {
+  .ds-topbar { gap: 12px; padding: 0 16px; }
+  .ds-topbar nav, .ds-topbar-end { gap: 12px; }
+  .ds-wordmark { font-size: 14px; }
+  .ds-toggle button { padding: 0 7px; }
+}
+@media (max-width: 380px) { .ds-topbar { gap: 10px; padding: 0 12px; } .ds-topbar nav, .ds-topbar-end { gap: 10px; } .ds-wordmark { font-size: 13px; } }
+@media (max-width: 640px) { .ds-selbar { gap: 10px; padding-left: 12px; padding-right: 10px; } }

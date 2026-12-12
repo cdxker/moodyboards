@@ -5,6 +5,8 @@
 // One source: the design page injects these as CSS variables on <html>, lists them in the token tables, and
 // "Copy CSS" hands back the block to paste into src/index.css when the app is restyled.
 
+import type { Pairing } from "./fonts";
+
 export type Mode = "light" | "dark";
 
 /** Colours that change with the mode. */
@@ -22,15 +24,10 @@ export interface Palette {
   shadowMenu: string;
 }
 
-/** Shape, type and motion: the same in both modes. */
+/** Shape, type sizes and motion: the same in both modes. The families come from the chosen pairing in fonts.ts. */
 export const FORM = {
-  fontUi: '"Inter Variable", "Helvetica Neue", Arial, sans-serif',
-  fontPoem: '"Newsreader Variable", Georgia, serif',
-  fontMono: '"Geist Mono Variable", ui-monospace, monospace',
-  displayWeight: 500,
-  displayTracking: "-0.022em",
   /** px */
-  scale: { display: 44, title: 20, heading: 15, body: 14, small: 13, meta: 12, poem: 15 },
+  scale: { display: 44, title: 20, heading: 15, body: 14, small: 13, meta: 12 },
   radius: 0,          // frames, blocks, tiles, the app frame
   radiusControl: 2,   // fields, boxed buttons, menus
   galleryGap: 20,
@@ -58,9 +55,9 @@ export const PALETTE: Record<Mode, Palette> = {
   },
 };
 
-/** The CSS variables for one mode: --ds-* for the design page, plus the app's own names from src/index.css,
+/** The CSS variables for one mode and one font pairing: --ds-* for the design page, plus the app's own names from src/index.css,
  *  so shadcn components (menus, dialogs) read the same values. */
-export function vars(mode: Mode): Record<string, string> {
+export function vars(mode: Mode, font: Pairing): Record<string, string> {
   const p = PALETTE[mode];
   const f = FORM;
   const px = (n: number) => `${n}px`;
@@ -76,18 +73,22 @@ export function vars(mode: Mode): Record<string, string> {
     "--ds-text-2": p.text2,
     "--ds-text-3": p.text3,
     "--ds-shadow-menu": p.shadowMenu,
-    "--ds-font-ui": f.fontUi,
-    "--ds-font-poem": f.fontPoem,
-    "--ds-font-mono": f.fontMono,
-    "--ds-display-weight": String(f.displayWeight),
-    "--ds-display-tracking": f.displayTracking,
+    "--ds-font-ui": font.uiStack,
+    "--ds-font-poem": font.serifStack,
+    "--ds-font-mono": font.monoStack,
+    "--ds-font-display": font.display === "serif" ? font.serifStack : font.uiStack,
+    "--ds-font-features": font.features,
+    "--ds-display-weight": String(font.displayWeight),
+    "--ds-hero-weight": String(font.heroWeight),
+    "--ds-display-tracking": font.displayTracking,
+    "--ds-display-scale": String(font.displayScale),
     "--ds-size-display": px(f.scale.display),
     "--ds-size-title": px(f.scale.title),
     "--ds-size-heading": px(f.scale.heading),
     "--ds-size-body": px(f.scale.body),
     "--ds-size-small": px(f.scale.small),
     "--ds-size-meta": px(f.scale.meta),
-    "--ds-size-poem": px(f.scale.poem),
+    "--ds-size-poem": px(font.poemSize),
     "--ds-radius": px(f.radius),
     "--ds-radius-control": px(f.radiusControl),
     "--ds-gallery-gap": px(f.galleryGap),
@@ -120,12 +121,17 @@ export function vars(mode: Mode): Record<string, string> {
   };
 }
 
-const block = (sel: string, mode: Mode) =>
-  `${sel} {\n${Object.entries(vars(mode)).map(([k, x]) => `  ${k}: ${x};`).join("\n")}\n  color-scheme: ${mode};\n}`;
+const block = (sel: string, mode: Mode, font: Pairing) =>
+  `${sel} {\n${Object.entries(vars(mode, font)).map(([k, x]) => `  ${k}: ${x};`).join("\n")}\n  color-scheme: ${mode};\n}`;
 
 /** Both modes, keyed on <html data-theme>. html[…] outranks index.css's own [data-theme] palette. */
-export const stylesheet = () => [block('html[data-theme="light"]', "light"), block('html[data-theme="dark"]', "dark")].join("\n");
+export const stylesheet = (font: Pairing) => [block('html[data-theme="light"]', "light", font), block('html[data-theme="dark"]', "dark", font)].join("\n");
 
 /** The block to paste into src/index.css when the app adopts the system: light is the default. */
-export const exportCss = () =>
-  ["/* MoodyBoards design system */", block(':root,\n[data-theme="light"]', "light"), block('[data-theme="dark"]', "dark")].join("\n");
+export const exportCss = (font: Pairing) =>
+  [
+    `/* MoodyBoards design system. Fonts: ${font.ui}, ${font.serif}, ${font.mono}.\n   Add these at the top of the file, with the other imports:\n${font.packages.map((p) => `   @import "${p}";`).join("\n")} */`,
+    block(':root,\n[data-theme="light"]', "light", font),
+    block('[data-theme="dark"]', "dark", font),
+    "@theme inline {\n  --font-sans: var(--ds-font-ui);\n  --font-serif: var(--ds-font-poem);\n  --font-mono: var(--ds-font-mono);\n}",
+  ].join("\n");
