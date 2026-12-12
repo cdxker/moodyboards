@@ -31,6 +31,8 @@ export function layout(entries: Entry[], W: number, view: View, size: Size, natu
   const cell = SIZES[size] || SIZES.medium;
   const headH = (top: number) => (top === 0 ? HEAD_H_FIRST : HEAD_H);
 
+  const trailingGap = entries.at(-1)?.type === "head" ? 0 : GAP;
+
   if (view === "full") {
     // Even rows: fill a row at the target height until it is full, then scale it to the exact width.
     // A section's last row keeps the target height and sits left, so nothing gets blown up.
@@ -64,7 +66,7 @@ export function layout(entries: Entry[], W: number, view: View, size: Size, natu
       if (sum * h0 + GAP * (row.length - 1) >= W) flush(false);
     }
     flush(true);
-    return { boxes, height: Math.max(0, top - GAP) };
+    return { boxes, height: Math.max(0, top - trailingGap) };
   }
 
   // Staggered (masonry) and Square: columns of about `cell` width; each tile goes to the shortest column,

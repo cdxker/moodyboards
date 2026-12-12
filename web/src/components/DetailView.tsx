@@ -2,6 +2,7 @@
 // right; a filmstrip of its neighbours to step through. Arrows, J/K step; Esc or G go back.
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { ChevronDown, Download, ExternalLink, Heart, MessageSquare, ThumbsDown, X } from "lucide-react";
+import { useShallow } from "zustand/react/shallow";
 import { Comments } from "./Comments";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -12,7 +13,7 @@ import { api, fileUrl, thumbUrl } from "@/lib/api";
 import { ago, isBareAudio, isTexty, kindName } from "@/lib/format";
 import type { ItemDetail } from "@/lib/types";
 import {
-  addTag, boardName, closeDetail, goProject, keyOf, loadBoards, openDetail, openPicker, positionKey, quickSave, refreshDetail, removeTag, saveNote, setFlag, useMoody,
+  addTag, boardName, closeDetail, goProject, keyOf, loadBoards, openDetail, openPicker, positionKey, quickSave, refreshDetail, removeTag, saveNote, setFlag, useMoody, visibleItems,
 } from "@/lib/store";
 import { MiniThumb, SoundArt } from "@/components/media";
 
@@ -166,7 +167,7 @@ function Panel({ it, media, version, title }: { it: ItemDetail; media: MediaRef;
 }
 
 function Filmstrip() {
-  const items = useMoody((s) => s.items);
+  const items = useMoody(useShallow(visibleItems));
   const key = useMoody((s) => s.detail?.key);
   const ref = useRef<HTMLDivElement>(null);
   const idx = items.findIndex((x) => keyOf(x) === key);

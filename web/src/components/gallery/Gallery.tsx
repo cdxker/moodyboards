@@ -1,7 +1,7 @@
 // The one gallery: Organize (the whole library), every board and shared selections all use it.
 // Same toolbar, same selection bar, same tiles.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { X, ExternalLink, Heart, Layers, Link2, Shuffle, SlidersHorizontal } from "lucide-react";
+import { ArrowUpRight, ChevronRight, X, ExternalLink, Heart, Layers, Link2, Shuffle, SlidersHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
@@ -10,7 +10,7 @@ import { layout, type Entry } from "@/lib/layout";
 import type { Sort } from "@/lib/types";
 import { useIsMobile } from "@/hooks/use-mobile";
 import {
-  boardById, clearSel, copySelection, hasSections, isBoardLike, keyOf, loadMore, openPicker, patch, removeFromBoard,
+  boardById, toggleSection, clearSel, copySelection, hasSections, isBoardLike, keyOf, loadMore, openPicker, patch, removeFromBoard,
   reorder, reshuffle, selIds, selectAll, setSort, toggleLiked, useMoody, natural,
 } from "@/lib/store";
 import { toast } from "sonner";
@@ -110,16 +110,26 @@ function SectionHead({ section, count, style }: { section: string; count: number
   const b = boardById(section);
   const rel = b && bd ? b.path.slice(bd.path.length + 1).concat(section === board ? [] : [b.name]) : [];
   const name = rel.at(-1) ?? `On ${bd?.name}`;
+  const path = rel.join(" / ") || name;
+  const folded = useMoody((s) => s.folded.has(section));
   return (
-    <h2 style={style} className="absolute top-0 left-0 flex items-end gap-2 pb-3 text-xl text-ink">
-      <a href={`#board/${section}`} title={rel.join(" / ") || name} className="group/h flex min-w-0 items-baseline gap-1.5">
+    <h2 style={style} className="absolute top-0 left-0 flex items-end gap-1 pb-2 text-xl text-ink">
+      <button type="button" aria-expanded={!folded} title={path} onClick={() => toggleSection(section)}
+        className="group/fold flex h-8 min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left max-sm:gap-1">
+        <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground group-hover/fold:text-ink group-aria-expanded/fold:rotate-90 motion-safe:transition-transform" />
         {rel.length > 1 && <>
-          <span className="shrink-[3] truncate text-muted-foreground">{rel.slice(0, -1).join(" / ")}</span>
+          <span className="shrink-[999] truncate text-muted-foreground">{rel.slice(0, -1).join(" / ")}</span>
           <span className="text-faint">/</span>
         </>}
-        <b className="truncate font-medium tracking-tight group-hover/h:underline">{name}</b>
-      </a>
-      <span className="shrink-0 text-md leading-6 text-muted-foreground tabular-nums">{count.toLocaleString()}</span>
+        <span className="truncate font-medium tracking-tight">{name}</span>
+        <span className="shrink-0 text-md text-muted-foreground tabular-nums">{count.toLocaleString()}</span>
+      </button>
+      {section !== board && (
+        <a href={`#board/${section}`} title={`Open ${path}`} aria-label={`Open ${path}`}
+          className="grid size-8 shrink-0 place-items-center text-muted-foreground hover:text-ink">
+          <ArrowUpRight className="size-4" />
+        </a>
+      )}
     </h2>
   );
 }
@@ -134,6 +144,7 @@ function Canvas() {
   const routeName = useMoody((s) => s.route.name);
   const board = useMoody((s) => s.board);
   const bsort = useMoody((s) => s.bsort);
+  const folded = useMoody((s) => s.folded);
   const grouped = useMoody((s) => hasSections(s) && s.bsort === "board");
   const sections = useMoody((s) => hasSections(s));
   const narrow = useIsMobile();
@@ -157,10 +168,10 @@ function Canvas() {
     let last: string | undefined;
     for (const item of items) {
       if (item.section !== last) { last = item.section; out.push({ type: "head", key: "head:" + last, section: last!, count: counts.get(last!)! }); }
-      out.push({ type: "item", key: keyOf(item), item });
+      if (!folded.has(item.section!)) out.push({ type: "item", key: keyOf(item), item });
     }
     return out;
-  }, [items, grouped]);
+  }, [items, grouped, folded]);
 
   const { boxes, height } = useMemo(
     () => layout(entries, width, view, size, natural, narrow),
@@ -168,7 +179,14 @@ function Canvas() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [entries, width, view, size, narrow, naturalVersion],
   );
-  const eager = useMemo(() => new Set(items.slice(0, 16).map((x) => x.id)), [items]);
+  const eager = useMemo(() => {
+    const ids = new Set<string>();
+    for (const entry of entries) {
+      if (entry.type === "item") ids.add(entry.item.id);
+      if (ids.size === 16) break;
+    }
+    return ids;
+  }, [entries]);
 
   // Drag to reorder a board without sections (Board order only).
   const history = useMoody(s=>s.historyItems !== null);
