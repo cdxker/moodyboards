@@ -63,18 +63,18 @@ function SectionHead({ section, count, style }: { section: string; count: number
   const board = useMoody((s) => s.board);
   const b = boardById(section);
   const rel = b && bd ? b.path.slice(bd.path.length + 1).concat(section === board ? [] : [b.name]) : [];
+  const name = rel.at(-1) ?? `On ${bd?.name}`;
   return (
-    <div style={style} className="absolute top-0 left-0 flex items-end gap-2 pb-3 text-md text-ink">
-      <a href={`#board/${section}`} className="group/h flex flex-wrap items-baseline gap-1">
-        {rel.length ? rel.map((n, i) => (
-          <span key={i} className="flex items-baseline gap-1">
-            {i > 0 && <span className="text-faint">/</span>}
-            {i < rel.length - 1 ? <span className="text-muted-foreground">{n}</span> : <b className="font-medium tracking-tight group-hover/h:underline">{n}</b>}
-          </span>
-        )) : <b className="font-medium tracking-tight group-hover/h:underline">On {bd?.name}</b>}
+    <h2 style={style} className="absolute top-0 left-0 flex items-end gap-2 pb-3 text-xl text-ink">
+      <a href={`#board/${section}`} title={rel.join(" / ") || name} className="group/h flex min-w-0 items-baseline gap-1.5">
+        {rel.length > 1 && <>
+          <span className="shrink-[3] truncate text-muted-foreground">{rel.slice(0, -1).join(" / ")}</span>
+          <span className="text-faint">/</span>
+        </>}
+        <b className="truncate font-medium tracking-tight group-hover/h:underline">{name}</b>
       </a>
-      <span className="text-xs text-faint tabular-nums">{count.toLocaleString()}</span>
-    </div>
+      <span className="shrink-0 text-md leading-6 text-muted-foreground tabular-nums">{count.toLocaleString()}</span>
+    </h2>
   );
 }
 
