@@ -1,6 +1,6 @@
 // One item, large: the picture, video, poem, email or song on plain paper; details and saving on the
 // right; a filmstrip of its neighbours to step through. Arrows, J/K step; Esc or G go back.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { ChevronDown, Download, ExternalLink, Heart, MessageSquare, ThumbsDown, X } from "lucide-react";
 import { Comments } from "./Comments";
 import { Badge } from "@/components/ui/badge";
@@ -12,11 +12,23 @@ import { api, fileUrl, thumbUrl } from "@/lib/api";
 import { ago, kindName } from "@/lib/format";
 import type { ItemDetail } from "@/lib/types";
 import {
-  addTag, boardName, closeDetail, goProject, keyOf, loadBoards, openDetail, openPicker, quickSave, refreshDetail, removeTag, saveNote, setFlag, useMoody,
+  addTag, boardName, closeDetail, goProject, keyOf, loadBoards, openDetail, openPicker, positionKey, quickSave, refreshDetail, removeTag, saveNote, setFlag, useMoody,
 } from "@/lib/store";
 import { MiniThumb, SoundArt } from "@/components/media";
 
-function Stage({ it }: { it: ItemDetail }) {
+type MediaRef = RefObject<HTMLAudioElement & HTMLVideoElement | null>;
+
+function Stage({ it, media, position }: { it: ItemDetail; media: MediaRef; position?: string }) {
+  // A published draft shares its playhead with the player underneath the viewer.
+  useLayoutEffect(() => {
+    const el = media.current;
+    if (!position || !el) return;
+    const at = Number(sessionStorage.getItem(position));
+    if (at > 0) el.currentTime = at;
+    return () => {
+      if (el.readyState || el.seeking) sessionStorage.setItem(position, String(el.currentTime));
+    };
+  }, [media, position, it.id]);
   const frame = useRef<HTMLIFrameElement>(null);
   // Keys pressed inside the email frame still close and step the detail view.
   const onFrameLoad = () => {
@@ -26,26 +38,26 @@ function Stage({ it }: { it: ItemDetail }) {
       });
     } catch { /* cross-origin */ }
   };
-  const lifted = "relative max-h-[calc(100vh-64px)] max-w-full";
+  const lifted = "relative max-h-[calc(100vh-64px)] max-w-full max-md:max-h-[calc(55vh-64px)]";
   let stage: React.ReactNode;
-  if (it.kind === "video") stage = <video key={it.id} src={fileUrl(it.id)} poster={thumbUrl(it.id)} controls autoPlay playsInline className={cn(lifted, "block object-contain")} />;
+  if (it.kind === "video") stage = <video ref={media} key={it.id} src={fileUrl(it.id)} poster={thumbUrl(it.id)} controls autoPlay={!position} preload="metadata" playsInline className={cn(lifted, "block object-contain")} />;
   else if (it.kind === "image") stage = <img key={it.id} src={fileUrl(it.id)} alt="" className={cn(lifted, "block object-contain")} />;
   else if (it.kind === "poem") stage = <div className={cn(lifted, "w-[min(720px,100%)] overflow-y-auto border bg-background px-14 py-12 font-serif text-[18px] leading-[1.65] whitespace-pre-wrap text-foreground")}>{it.body}</div>;
   else if (it.kind === "email") stage = <iframe ref={frame} onLoad={onFrameLoad} src={`/email/${it.id}`} title={it.title || "Email"} className={cn(lifted, "h-[calc(100vh-64px)] w-[min(760px,100%)] border bg-white")} />;
   else if (it.kind === "song") stage = (
     <div className="relative flex flex-col items-center gap-5">
       <img src={thumbUrl(it.id)} alt="" className="w-[min(440px,60vh)] " />
-      {it.audio ? <audio src={`/audio/${it.id}`} controls preload="none" className="w-[min(440px,60vh)]" />
+      {it.audio ? <audio ref={media} src={`/audio/${it.id}`} controls preload="none" className="w-[min(440px,60vh)]" />
         : it.url && <Button asChild variant="default"><a href={it.url} target="_blank" rel="noopener">Listen on Suno</a></Button>}
     </div>
   );
   else stage = (
-    <div className="flex flex-col items-center gap-5">
-      <div className="size-[min(320px,50vh)]"><SoundArt /></div>
-      <audio src={fileUrl(it.id)} controls preload="none" />
+    <div className="flex min-w-0 flex-col items-center gap-5">
+      <div className="size-[min(320px,50vh)] max-md:size-[min(60vw,30vh)]"><SoundArt /></div>
+      <audio ref={media} className="max-w-full" src={fileUrl(it.id)} controls preload={position ? "metadata" : "none"} />
     </div>
   );
-  return <div className="grid min-h-0 place-items-center overflow-hidden p-8">{stage}</div>;
+  return <div className="grid min-h-0 min-w-0 grid-cols-1 place-items-center overflow-hidden p-8">{stage}</div>;
 }
 
 function SaveBar({ it }: { it: ItemDetail }) {
@@ -55,7 +67,7 @@ function SaveBar({ it }: { it: ItemDetail }) {
   const saved = !!tb && it.boards.some((b) => b.id === tb);
   return (
     <div className="flex min-w-0 items-center gap-1">
-      <Button variant="ghost" className="max-w-[150px] gap-0.5 px-2" title="Choose a board" onClick={(e) => openPicker(e.currentTarget.getBoundingClientRect(), [it.id])}>
+      <Button variant="ghost" className="max-w-[150px] shrink gap-0.5 px-2" title="Choose a board" onClick={(e) => openPicker(e.currentTarget.getBoundingClientRect(), [it.id])}>
         <span className="truncate">{tb ? boardName(tb) : "Board"}</span><ChevronDown />
       </Button>
       <Button variant={saved ? "secondary" : "default"} aria-pressed={saved} title={saved ? "Saved. Click to remove" : "Save (B)"} onClick={() => quickSave([it.id])}>
@@ -65,7 +77,7 @@ function SaveBar({ it }: { it: ItemDetail }) {
   );
 }
 
-function Panel({ it }: { it: ItemDetail }) {
+function Panel({ it, media, version, title }: { it: ItemDetail; media: MediaRef; version?: number; title: string }) {
   const board = useMoody(s=>s.route.name === "board" ? s.board : null);
   const [note, setNote] = useState(it.note || "");
   const [tag, setTag] = useState("");
@@ -91,7 +103,7 @@ function Panel({ it }: { it: ItemDetail }) {
           {it.path && <Button asChild variant="ghost" size="icon-sm" className={icon}><a href={fileUrl(it.id)} download title="Download file"><Download /></a></Button>}
         </span>
       </div>
-      <h2 className="mt-3 mb-1 text-xl font-medium tracking-tight text-ink [overflow-wrap:anywhere]">{it.title || "Untitled"}</h2>
+      <h2 className="mt-3 mb-1 text-xl font-medium tracking-tight text-ink [overflow-wrap:anywhere]">{title}</h2>
       <div className="text-sm text-muted-foreground">
         {it.project && <><a href="#" onClick={(e) => { e.preventDefault(); goProject(it.project!); }} className="hover:text-ink hover:underline">{it.project}</a> · </>}
         {new Date(it.created_at).toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })}
@@ -107,7 +119,10 @@ function Panel({ it }: { it: ItemDetail }) {
           ))}
         </div>
       )}
-      {board && <Comments key={it.id} board={board} ids={[it.id]} player={() => document.querySelector<HTMLMediaElement>('[role="dialog"] video, [role="dialog"] audio')} />}
+      {board && (
+        <Comments key={version ?? it.id} board={board} version={version}
+          ids={version == null ? [it.id] : undefined} player={() => media.current} />
+      )}
       <label htmlFor="noteIn" className="mt-3 text-sm text-muted-foreground">Library note</label>
       <Textarea
         id="noteIn"
@@ -168,14 +183,22 @@ function Filmstrip() {
 export function DetailView() {
   const detail = useMoody((s) => s.detail);
   const it = useMoody((s) => s.detailItem);
+  const media = useRef<HTMLAudioElement & HTMLVideoElement>(null);
+  const board = useMoody((s) => s.board);
+  const name = useMoody((s) => s.boards.find((b) => b.id === s.board)?.name ?? s.boardData?.name);
   if (!detail) return null;
+  const draft = detail.version != null;
+  const title = draft ? name || "Board" : it?.title || "Untitled";
+  const position = board && detail.version != null ? positionKey(board, detail.version) : undefined;
   return (
-    <div role="dialog" aria-modal="true" aria-label={it?.title || "Item"} className="fixed inset-0 z-40 grid grid-cols-[minmax(0,1fr)_340px_80px] bg-background max-md:grid-cols-1 max-md:grid-rows-[55vh_auto] max-md:overflow-y-auto">
-      {it ? <Stage it={it} /> : <div />}
+    <div role="dialog" aria-modal="true" aria-label={title}
+      className={cn("fixed inset-0 z-40 grid bg-background max-md:grid-cols-1 max-md:grid-rows-[55vh_auto] max-md:overflow-y-auto",
+        draft ? "md:grid-cols-[minmax(0,1fr)_340px]" : "md:grid-cols-[minmax(0,1fr)_340px_80px]")}>
+      {it ? <Stage it={it} media={media} position={position} /> : <div />}
       <Button size="icon" title="Close (Esc)" aria-label="Close" onClick={closeDetail}
-        className="absolute top-4 right-[calc(340px+80px+16px)] z-10 bg-background max-md:right-4"><X /></Button>
-      {it ? <Panel it={it} /> : <aside className="border-l" />}
-      <Filmstrip />
+        className={cn("absolute top-4 right-4 z-10 bg-background", draft ? "md:right-[356px]" : "md:right-[436px]")}><X /></Button>
+      {it ? <Panel it={it} media={media} version={detail.version} title={title} /> : <aside className="border-l" />}
+      {!draft && <Filmstrip />}
     </div>
   );
 }
