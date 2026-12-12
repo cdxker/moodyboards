@@ -60,8 +60,9 @@ export interface MoodyState {
   loadingMore: boolean;
   boards: Board[];
   facets: Facets | null;
-  /** the open board, with every section's items (?deep=1) */
+  folded: Set<string>;
   historyItems: Item[] | null;
+  /** the open board, with every section's items (?deep=1) */
   boardData: BoardWithItems | null;
   board: string | null;
   selData: Selection | null;
@@ -103,6 +104,7 @@ export const useMoody = create<MoodyState>(() => ({
   loadingMore: false,
   boards: [],
   facets: null,
+  folded: new Set(),
   historyItems: null,
   boardData: null,
   board: null,
@@ -252,9 +254,30 @@ function boardView(items: Item[]) {
   return out;
 }
 
+// Folded sections still contribute to board totals and filtered heading counts.
+export function visibleItems(s: MoodyState) {
+  if (!s.folded.size || !hasSections(s) || s.bsort !== "board") return s.items;
+  return s.items.filter((item) => !s.folded.has(item.section!));
+}
+
+export function toggleSection(section: string) {
+  const s = get();
+  if (!s.board || !hasSections(s) || s.bsort !== "board") return;
+  const folded = new Set(s.folded);
+  if (folded.has(section)) folded.delete(section);
+  else folded.add(section);
+  prefs.set("folded:" + s.board, [...folded]);
+  set({ folded, ...pruneSel(visibleItems({ ...s, folded })) });
+}
+
 function pruneSel(items: Item[]) {
   const keys = new Set(items.map(keyOf)), sel = new Set([...get().sel].filter((k) => keys.has(k)));
-  return sel.size === get().sel.size ? {} : { sel };
+  const { focus, anchor } = get();
+  return {
+    ...(sel.size === get().sel.size ? {} : { sel }),
+    focus: focus && keys.has(focus) ? focus : null,
+    anchor: anchor && keys.has(anchor) ? anchor : null,
+  };
 }
 
 /** Re-derive the gallery from the loaded board or selection (after a filter, sort or Liked change). */
@@ -276,13 +299,14 @@ function applyBoardView() {
     const seen = new Set<string>();
     items = items.filter((x) => !seen.has(x.id) && !!seen.add(x.id));
   }
-  set({ items, total: new Set(items.map((x) => x.id)).size, ...pruneSel(items) });
+  set({ items, total: new Set(items.map((x) => x.id)).size, ...pruneSel(visibleItems({ ...s, items })) });
 }
 
 export async function renderBoard(id: string) {
   const bd = await api<BoardWithItems>(`/boards/${encodeURIComponent(id)}?deep=1`);
   for (const it of bd.items) { it.board_ids = it.in_boards || [it.section!]; it.key = it.section + ":" + it.id; }
-  set({ boardData: bd, board: bd.id });
+  const folded = new Set(prefs.get<string[]>("folded:" + bd.id, []));
+  set({ folded, boardData: bd, board: bd.id });
   await loadBoards(); // fresh tree: an agent may have added or moved sections since the last paint
   applyBoardView();
 }
@@ -383,14 +407,15 @@ export function closeDetail() {
 export function stepDetail(d: number) {
   const s = get();
   if (s.detail?.version != null) return;
-  const i = s.items.findIndex((x) => keyOf(x) === s.detail?.key);
-  const n = s.items[i + d];
+  const items = visibleItems(s);
+  const i = items.findIndex((x) => keyOf(x) === s.detail?.key);
+  const n = items[i + d];
   if (n) openDetail(n.id, keyOf(n));
 }
 
 // ---------- selection and focus ----------
 export function toggleSel(key: string, range = false) {
-  const s = get(), keys = s.items.map(keyOf), sel = new Set(s.sel);
+  const s = get(), keys = visibleItems(s).map(keyOf), sel = new Set(s.sel);
   let anchor = s.anchor;
   if (range && anchor && keys.includes(anchor)) {
     const [a, b] = [keys.indexOf(anchor), keys.indexOf(key)].sort((x, y) => x - y);
@@ -401,10 +426,10 @@ export function toggleSel(key: string, range = false) {
   }
   set({ sel, anchor });
 }
-export const selectAll = () => set((s) => ({ sel: new Set(s.items.map(keyOf)) }));
+export const selectAll = () => set((s) => ({ sel: new Set(visibleItems(s).map(keyOf)) }));
 export const clearSel = () => set({ sel: new Set() });
 export function moveFocus(d: number) {
-  const s = get(), keys = s.items.map(keyOf);
+  const s = get(), keys = visibleItems(s).map(keyOf);
   if (!keys.length) return;
   let i = s.focus ? keys.indexOf(s.focus) : -1;
   i = i < 0 ? 0 : Math.max(0, Math.min(keys.length - 1, i + d));

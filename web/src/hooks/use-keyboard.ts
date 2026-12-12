@@ -18,6 +18,7 @@ export function useKeyboard() {
         return;
       }
       const k = e.key, lower = k.toLowerCase(), ids = targetIds();
+      if ((k === "Enter" || k === " ") && el?.closest("button,a")) return;
       if (k === "/") { e.preventDefault(); return document.getElementById("search")?.focus(); }
       if (k === "?") return useMoody.setState({ keysOpen: true });
       if (lower === "t") return toggleTheme();
