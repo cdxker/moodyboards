@@ -2,7 +2,7 @@
 // right; a filmstrip of its neighbours to step through. Arrows, J/K step; Esc or G go back.
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, Download, ExternalLink, Heart, MessageSquare, ThumbsDown, X } from "lucide-react";
-import { askReview } from "./Review";
+import { Comments } from "./Comments";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -66,7 +66,7 @@ function SaveBar({ it }: { it: ItemDetail }) {
 }
 
 function Panel({ it }: { it: ItemDetail }) {
-  const board = useMoody(s=>s.board);
+  const board = useMoody(s=>s.route.name === "board" ? s.board : null);
   const [note, setNote] = useState(it.note || "");
   const [tag, setTag] = useState("");
   useEffect(() => setNote(it.note || ""), [it.id, it.note]);
@@ -107,14 +107,15 @@ function Panel({ it }: { it: ItemDetail }) {
           ))}
         </div>
       )}
-      {board && <Button className="my-2" onClick={()=>askReview("feedback",[it.id])}>Give feedback</Button>}
+      {board && <Comments key={it.id} board={board} ids={[it.id]} player={() => document.querySelector<HTMLMediaElement>('[role="dialog"] video, [role="dialog"] audio')} />}
+      <label htmlFor="noteIn" className="mt-3 text-sm text-muted-foreground">Library note</label>
       <Textarea
         id="noteIn"
         value={note}
         onChange={(e) => setNote(e.target.value)}
         onBlur={() => { if (note !== (it.note || "")) saveNote(it.id, note); }}
         placeholder="Note to future you: why this one matters"
-        className="mt-3 min-h-18"
+        className="min-h-18"
       />
       <div className="mt-auto flex flex-col gap-2 pt-5">
         <h4 className="m-0 text-sm font-medium text-ink">Saved to</h4>

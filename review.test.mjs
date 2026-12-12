@@ -8,7 +8,7 @@ const dir = mkdtempSync(join(tmpdir(), "moody-review-"));
 process.env.MOODY_DATA = dir;
 const D = await import("./db.mjs");
 const { history, scan, connect, connection, media } = await import("./capture.mjs");
-const { publish, feedback, review, reviewRoute, recoverSends } = await import("./review.mjs");
+const { publish, comment, review, reviewRoute, watchBoard } = await import("./review.mjs");
 after(() => {
   D.db.close();
   rmSync(dir, { force: true, recursive: true });
@@ -86,51 +86,66 @@ test("a render preserves a take, a new direction needs a description, and refere
   D.addToBoard(b.id, [item, v1.item]);
   D.updateItem(item, { flag: 1 });
   const body = {
-    id: randomUUID(),
-    thread: connection(b.id).thread,
+    id: randomUUID().replaceAll("-", ""),
     ids: [v1.item, item],
     version: v2.version,
-    comparison: final.version,
     text: "Use the camera from the right",
   };
-  let sends = 0;
-  async function send(id, msg) {
-    sends++;
-    assert.equal(id, body.thread);
-    assert.match(msg, /Left · Take 2/);
-    assert.match(msg, /Right · Take 1/);
-    assert.match(msg, /2. Liked · Camera/);
-  }
-  await feedback(b, body, "local", send);
-  await feedback(b, body, "local", send);
-  assert.equal(sends, 1);
-  assert.equal(review(b.id).notes[0].status, "Sent to T3");
-  await assert.rejects(feedback(b, { ...body, id: randomUUID(), ids: ["outside"] }, "local", send), /no longer/);
-  await assert.rejects(feedback(b, { ...body, thread: "changed" }, "local", send), /Thread changed/);
-  await assert.rejects(feedback(b, { ...body, at: 20 }, "local", send), /Invalid time/);
+  const seq = comment(b.id, body);
+  assert.equal(comment(b.id, body), seq);
+  assert.throws(() => comment(b.id, { ...body, text: "Different" }), /already/);
+  const first = await watchBoard(b.id);
+  assert.equal(first.comments[0].draft.path, D.getItem(v2.item).path);
+  assert.deepEqual(
+    first.comments[0].items.map((i) => i.id),
+    body.ids,
+  );
+  assert.equal(first.comments[0].items[1].flag, undefined);
+  assert.deepEqual((await watchBoard(b.id)).comments, first.comments);
+  assert.deepEqual((await watchBoard(b.id, { after: seq })).comments, []);
+  assert.equal(review(b.id).notes.length, 1);
+  const other = setup();
+  assert.throws(() => comment(other.id, body), /Unknown draft|already/);
+  assert.throws(() => comment(other.id, { ...body, id: "a".repeat(32), version: null }), /no longer/);
+  assert.throws(() => comment(b.id, { ...body, at: 2, id: "b".repeat(32) }), /Invalid playback/);
+  assert.deepEqual((await watchBoard(other.id)).comments, []);
 });
-test("detail timestamp stays on the viewed media and interrupted sends require inspection", async () => {
-  const b = setup();
+test("Comments work on Nightbrew without a thread. Reject cross-origin, missing headers and obsolete sends.", async () => {
+  const b = D.createBoard(randomUUID());
   D.upsertItem({ id: "song", source: "manual", kind: "audio", path: "/test.mp3", title: "Mix" });
   D.addToBoard(b.id, ["song"]);
-  const body = {
-    thread: connection(b.id).thread,
-    id: randomUUID(),
-    detail: "song",
-    ids: ["song"],
-    at: 11,
-    end: 17,
-    text: "Build from silence",
-  };
-  await feedback(b, body, "local", async (_, msg) => {
-    assert.match(msg, /Viewing Mix/);
-    assert.match(msg, /At 11 seconds to 17/);
-  });
-  D.db.prepare("UPDATE feedback SET status='Sending' WHERE id=?").run(body.id);
-  recoverSends();
-  assert.equal(review(b.id).notes[0].status, "Check thread");
-  await assert.rejects(
-    reviewRoute({ method: "POST", headers: { origin: "http://untrusted", host: "localhost" } }, b, body, 5232),
-    /locally/,
-  );
+  const body = { action: "comment", id: "c".repeat(32), ids: ["song"], at: 11.8, text: "Build from silence" };
+  const headers = { host: "moody.nightbrew", origin: "http://moody.nightbrew", "x-moody-review": "1" };
+  const req = { method: "POST", headers };
+  for (const change of [
+    { origin: "http://evil.local" },
+    { "x-moody-review": "" },
+    { host: "outside", origin: "http://outside" },
+  ])
+    await assert.rejects(reviewRoute({ ...req, headers: { ...headers, ...change } }, b, body), /locally/);
+  await assert.rejects(reviewRoute(req, b, { ...body, action: "send" }), /Unknown/);
+  const pending = watchBoard(b.id, { waitSeconds: 2 });
+  const d = await reviewRoute(req, b, body);
+  assert.equal(d.notes[0].at, 11.8);
+  const read = await pending;
+  assert.equal(read.comments[0].items[0].path, "/test.mp3");
+  assert.equal(read.comments[0].at, 11.8);
+  assert.equal(d.link, null);
+  assert.ok(d.lastPoll);
+  await assert.rejects(watchBoard(b.id, { after: -1 }), /cursor/);
+});
+test("A history item can be commented on and saved elsewhere with the same id and independent board feeds", async () => {
+  const b = setup(),
+    other = D.createBoard(randomUUID());
+  const file = join(dir, "more");
+  writeFileSync(file, JSON.stringify(fable) + "\n");
+  await scan(connection(b.id), file, "Fable");
+  const id = history(b.id)[0].id;
+  comment(b.id, { id: "d".repeat(32), ids: [id], text: "Too bright" });
+  D.addToBoard(other.id, [id]);
+  comment(other.id, { id: "e".repeat(32), ids: [id], text: "An example of clipping" });
+  assert.equal((await watchBoard(b.id)).comments[0].text, "Too bright");
+  assert.equal((await watchBoard(other.id)).comments[0].items[0].id, id);
+  assert.equal(review(other.id).notes.length, 1);
+  await assert.rejects(watchBoard(b.id, { thread: randomUUID() }), /already capturing/);
 });

@@ -2,7 +2,8 @@
 // on boards), and two small paper squares on hover, select and like. Nothing else sits on the art. Its box comes from lib/layout.ts, so it is placed at its final size before its picture loads. The picture
 // fades in over a blurred 16px preview; a picture seen once shows at once on any redraw.
 import { memo, useRef, useState } from "react";
-import { Check, Heart } from "lucide-react";
+import { useComments } from "../Comments";
+import { Check, Heart, MessageSquare } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { fileUrl, thumbUrl } from "@/lib/api";
 import { kindName } from "@/lib/format";
@@ -34,6 +35,8 @@ const mark = "absolute top-2 grid size-6 place-items-center rounded-xs bg-backgr
 
 function TileImpl(p: TileProps) {
   const { item: it, tileKey, box } = p;
+  const board = useMoody(s=>s.route.name==="board"?s.board:null);
+  const count = useComments(s=>board===s.board?s.notes.filter(n=>n.ids.includes(it.id)).length:0);
   const [loaded, setLoaded] = useState(() => seenPics.has(it.id));
   const [settled, setSettled] = useState(() => seenPics.has(it.id)); // blur layer gone
   const [broken, setBroken] = useState(false);
@@ -155,6 +158,7 @@ function TileImpl(p: TileProps) {
         ) : (
           <span className="min-w-0 flex-1 truncate" title={it.title || undefined}>{it.title || "Untitled"}</span>
         )}
+        {count>0 && <span className="flex items-center gap-1 text-xs" aria-label={count+" comments"}><MessageSquare className="size-3"/>{count}</span>}
         {it.flag === 1 && <Heart aria-label="Liked" className="mb-[3px] size-[11px] flex-none fill-current text-ink" />}
         {it.kind !== "image" && <span className="flex-none text-faint">{kindName(it.kind)}</span>}
       </div>

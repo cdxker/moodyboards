@@ -9,7 +9,7 @@ import {
   boardById, clearSel, copySelection, hasSections, keyOf, loadMore, openPicker, patch, removeFromBoard,
   reorder, selIds, selectAll, useMoody, natural,
 } from "@/lib/store";
-import { askReview } from "../Review";
+import { Comments } from "../Comments";
 import { Tile } from "./Tile";
 
 /** What to do with the selection: a strip over the bottom of the page, so picking never moves the gallery. */
@@ -17,6 +17,9 @@ export function SelectionBar() {
   const n = useMoody((s) => selIds(s).length);
   const onBoard = useMoody((s) => s.route.name === "board");
   const history = useMoody(s=>s.historyItems !== null);
+  const board = useMoody(s=>s.board);
+  const [commenting, setCommenting] = useState(false);
+  useEffect(()=>setCommenting(false),[board,history,n===0]);
   if (!n) return null;
   const at = (e: React.MouseEvent) => (e.currentTarget as HTMLElement).getBoundingClientRect();
   const word = { variant: "word", size: "word" } as const;
@@ -26,8 +29,13 @@ export function SelectionBar() {
       <Button {...word} title="Like (L)" onClick={() => patch(selIds(), { flag: 1 })}>Like</Button>
       <Button {...word} title="Choose a board (S)" onClick={(e) => openPicker(at(e), selIds())}>Save to board</Button>
       <Button {...word} title="Copy one link to these items for an agent" onClick={() => copySelection(selIds())}>Copy link</Button>
-      {onBoard && <Button {...word} onClick={()=>askReview("feedback",selIds())}>Give feedback</Button>}
-      {onBoard && n===1 && <Button {...word} onClick={()=>askReview("pin",selIds())}>Pin result</Button>}
+      {onBoard && board && <>
+        <Button {...word} aria-expanded={commenting} onClick={()=>setCommenting(!commenting)}>Comment</Button>
+        {commenting && <div className="absolute bottom-full left-4 w-[min(400px,90%)] border bg-background px-4 pt-3 shadow-lg">
+          <div className="flex items-center justify-between">Comment on {n} selected{n===1?" item":" items"}<Button size="icon-sm" variant="ghost" aria-label="Cancel comment" onClick={()=>setCommenting(false)}><X/></Button></div>
+          <Comments key={selIds().join(",")} board={board} ids={selIds()} onPosted={()=>{setCommenting(false);clearSel()}}/>
+        </div>}
+      </>}
       {onBoard && !history && (
         <>
           <Button {...word} title="Take these off this board and put them on another, or into a section" onClick={(e) => openPicker(at(e), selIds(), "move")}>Move to…</Button>

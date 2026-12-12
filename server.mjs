@@ -3,7 +3,7 @@
 // reMarkable (/print) and an MCP endpoint for agents (/mcp). Node standard library only.
 // The page is the React app in web/, built to web/dist (cd web && npm run build).
 import { startCapture } from "./capture.mjs";
-import { reviewRoute, recoverSends } from "./review.mjs";
+import { reviewRoute, watchBoard } from "./review.mjs";
 import http from "node:http";
 import { createReadStream, existsSync, statSync, readFileSync } from "node:fs";
 import { join, extname, resolve, basename } from "node:path";
@@ -128,7 +128,8 @@ async function api(req, res, url) {
   if (a === "boards" && b) {
     const board = D.findBoard(decodeURIComponent(b));
     if (!board) return json(res, 404, { error: "no such board" });
-    if (c === "review") return json(res, 200, await reviewRoute(req, board, body, PORT));
+    if (c === "comments" && req.method === "GET") return json(res, 200, await watchBoard(board.id, { after: Number(q.after ?? 0), waitSeconds: Number(q.waitSeconds ?? 0) }));
+    if (c === "review") return json(res, 200, await reviewRoute(req, board, body));
     if (!c && req.method === "GET") { // ?deep=1: also the items on every board inside it
       const meta = D.listBoards().find((x) => x.id === board.id);
       return json(res, 200, { ...meta, items: q.deep ? D.deepItems(board.id) : D.boardItems(board.id) });
@@ -197,7 +198,6 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(PORT, "127.0.0.1", () => {
   console.log(`MoodyBoards on http://127.0.0.1:${PORT}`);
-  recoverSends();
   startCapture();
   if (process.env.MOODY_SKIP_INDEX === "1") return;
   reindex();

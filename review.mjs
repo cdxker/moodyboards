@@ -1,15 +1,17 @@
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
-import { homedir } from "node:os";
-import { join, extname } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { extname } from "node:path";
 import { copyFile, stat } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import * as D from "./db.mjs";
 import { connect, connection, history, invalid, refresh, snapshotPath } from "./capture.mjs";
 
 const { db } = D;
-const run = promisify(execFile);
 db.exec(`
+ CREATE TABLE IF NOT EXISTS comments (
+   seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQUE NOT NULL,
+   board TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE, time INTEGER NOT NULL, payload TEXT NOT NULL
+ );
+ CREATE INDEX IF NOT EXISTS board_comments ON comments(board,seq);
  CREATE TABLE IF NOT EXISTS results (
    version INTEGER PRIMARY KEY, board TEXT REFERENCES boards(id) ON DELETE CASCADE,
    item TEXT REFERENCES items(id), stage TEXT, time INTEGER, take INTEGER, changes TEXT
@@ -40,9 +42,12 @@ async function freeze(item) {
 }
 export async function publish(board, id, stage = "Draft", changes = "", sameTake = null) {
   if (!["Draft", "Final"].includes(stage)) throw invalid("Choose Draft or Final.");
-  const latest = db.prepare("SELECT take,changes FROM results WHERE board=? ORDER BY version DESC").get(board);
+  const latest = db
+    .prepare("SELECT take,changes FROM results WHERE board=? ORDER BY version DESC")
+    .get(board);
   if (typeof changes !== "string" || changes.length > 500) throw invalid("Use a short description.");
-  if (sameTake != null && latest?.take !== sameTake) throw invalid("The latest take changed. Please refresh.");
+  if (sameTake != null && latest?.take !== sameTake)
+    throw invalid("The latest take changed. Please refresh.");
   if (latest && sameTake == null && !changes.trim())
     throw invalid("Describe the new creative direction or choose another render of the latest take.");
   const take = sameTake ?? (latest?.take || 0) + 1;
@@ -52,155 +57,134 @@ export async function publish(board, id, stage = "Draft", changes = "", sameTake
     .run(board, item.id, stage, Date.now(), take, sameTake ? latest.changes : changes.trim()).lastInsertRowid;
   return { version, stage, take, item: item.id };
 }
-export function recoverSends() {
-  db.prepare("UPDATE feedback SET status='Check thread' WHERE status='Sending'").run();
-}
 export function review(board) {
-  const link = connection(board);
+  const link = connection(board) ?? null;
   const versions = db
     .prepare(
       `SELECT r.version,r.stage,r.take,r.changes,r.time,i.kind,i.id,i.title FROM results r
     JOIN items i ON r.item=i.id WHERE board=? ORDER BY version DESC`,
     )
     .all(board);
+  // Old notes stay visible on the original assets, but are never replayed to watchers.
   const notes = db
-    .prepare("SELECT * FROM feedback WHERE board=? ORDER BY time DESC")
-    .all(board)
+    .prepare(
+      `SELECT id,time,payload FROM comments WHERE board=?
+    UNION ALL SELECT id,time,payload FROM feedback WHERE board=? ORDER BY time DESC`,
+    )
+    .all(board, board)
     .map(({ payload, ...row }) => ({ ...row, ...JSON.parse(payload) }));
-  return { link, versions, notes, history: history(board) };
+  return { link, versions, notes, history: history(board), lastPoll: lastPoll.get(board) || null };
 }
-export async function deliver(thread, message) {
-  const bin = process.env.MOODY_T3_BIN || join(homedir(), ".t3/bin/t3");
-  // T3 queues busy threads. Never interrupt a running render.
-  await run(bin, ["thread", "send", "--json", thread, message], { timeout: 30000 });
-}
-export async function feedback(board, body, base, send = deliver) {
-  const link = connection(board.id);
-  if (!link || link.thread !== body.thread) throw invalid("Thread changed. Reopen feedback.");
-  const { id, version, comparison, detail, at, end, ids = [], text = "" } = body;
+
+const lastPoll = new Map();
+export function comment(board, { id, ids = [], version, at, text }) {
   if (
+    typeof id !== "string" ||
+    !/^[0-9a-f]{32}$/.test(id) ||
+    typeof text !== "string" ||
+    !text.trim() ||
+    text.length > 4000 ||
     !Array.isArray(ids) ||
     ids.length > 100 ||
     !ids.every((x) => typeof x === "string") ||
-    typeof text !== "string" ||
-    text.length > 4000 ||
-    !/^[a-f0-9-]{36}$/.test(id)
+    new Set(ids).size !== ids.length ||
+    (version != null && !Number.isSafeInteger(version))
   )
-    throw invalid("Invalid feedback. Select up to 100 items.");
+    throw invalid("Write a comment and select up to 100 items.");
+  const payload = JSON.stringify({ ids, version, at, text: text.trim() });
+  const prev = db.prepare("SELECT * FROM comments WHERE id=?").get(id);
+  if (prev) {
+    if (prev.board !== board || prev.payload !== payload)
+      throw invalid("This comment has already been posted.");
+    return prev.seq;
+  }
   const result =
     version == null
       ? null
-      : db.prepare("SELECT * FROM results WHERE board=? AND version=?").get(board.id, version);
-  if (version != null && !result) throw invalid("Unknown result.");
-  const right =
-    comparison == null
-      ? null
-      : db.prepare("SELECT * FROM results WHERE board=? AND version=?").get(board.id, comparison);
-  if (comparison != null && (!right || !result || right.take === result.take))
-    throw invalid("Invalid comparison.");
-  if (detail && (result || ids.length !== 1 || ids[0] !== detail)) throw invalid("Select one media item.");
-  const cut = detail ? D.getItem(detail) : result && D.getItem(result.item);
-  if (
-    (at != null && (!cut || cut.kind === "image" || !Number.isFinite(at) || at < 0)) ||
-    (end != null && (at == null || !Number.isFinite(end) || end <= at))
-  )
-    throw invalid("Invalid time range.");
-  if (!text.trim() && !ids.length) throw invalid("Add a comment or select references.");
-  const allowed = new Set([...D.deepItems(board.id), ...history(board.id)].map((x) => x.id));
-  if (!ids.every((x) => allowed.has(x))) throw invalid("Selection no longer belongs to this board.");
-  const previous = db
-    .prepare("SELECT status,thread,payload FROM feedback WHERE id=? AND board=?")
-    .get(id, board.id);
-  if (previous && previous.thread !== body.thread) throw invalid("Thread changed. Reopen feedback.");
-  if (previous && previous.status !== "Failed") return { status: previous.status };
-  const refs = ids.map((x) => D.getItem(x));
-  const payload = { version, comparison, detail, at, end, text, ids, flags: refs.map((it) => it.flag) };
-  db.prepare(
-    `INSERT INTO feedback VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
-    payload=excluded.payload,status=excluded.status,time=excluded.time WHERE feedback.board=excluded.board AND feedback.thread=excluded.thread AND feedback.status='Failed'`,
-  ).run(id, board.id, body.thread, Date.now(), JSON.stringify(payload), "Sending");
-  if (!db.prepare("SELECT changes() n").get().n) throw invalid("Feedback already submitted.");
-  const set = (status) => db.prepare("UPDATE feedback SET status=? WHERE id=?").run(status, id);
-  try {
-    const lines = [
-      "Denzell’s feedback on " + board.name,
-      base + "/#board/" + board.id,
-      "For review drafts on this board, use the MoodyBoards MCP at " + base + "/mcp (add_item, then publish_result).",
-    ];
-    if (result)
-      lines.push(
-        (right ? "Left · " : "") +
-          "Take " +
-          result.take +
-          ", result " +
-          version +
-          " (" +
-          result.stage +
-          "): " +
-          cut.path,
-      );
-    if (right)
-      lines.push(
-        "Right · Take " +
-          right.take +
-          ", result " +
-          right.version +
-          " (" +
-          right.stage +
-          "): " +
-          D.getItem(right.item).path,
-      );
-    if (detail) lines.push("Viewing " + cut.title + ": " + (cut.path || cut.url));
-    if (at != null) {
-      lines.push(
-        (right ? "Left and right at " : "At ") + at + " seconds" + (end != null ? " to " + end + " seconds" : ""),
-      );
-      if (cut.kind === "video") {
-        const frame = snapshotPath(id, "jpg");
-        await run(
-          "ffmpeg",
-          ["-loglevel", "error", "-y", "-ss", String(at), "-i", cut.path, "-frames:v", "1", frame],
-          { timeout: 15000 },
-        );
-        if (!(await stat(frame)).size) throw invalid("Choose a frame before the end of the video.");
-        lines.push("Paused frame: " + frame);
-      }
-    }
-    for (const [i, item] of refs.entries())
-      lines.push(
-        i +
-          1 +
-          ". " +
-          ["Disliked", "Reference", "Liked"][item.flag + 1] +
-          " · " +
-          item.title +
-          " — " +
-          (item.path || item.url || base + "/#item/" + item.id),
-      );
-    lines.push(text.trim() || "Use these ratings and references to inform the next pass.");
-    if (connection(board.id)?.thread !== body.thread) throw invalid("Thread disconnected.");
-    await send(body.thread, lines.join("\n"));
-    set("Sent to T3");
-    return { status: "Sent to T3" };
-  } catch (err) {
-    const uncertain = err.killed || err.code === "ETIMEDOUT";
-    set(uncertain ? "Check thread" : "Failed");
-    if (err.status) throw err;
-    throw invalid(
-      uncertain
-        ? "Timed out. Check the thread before sending again."
-        : "Could not send. Check T3 and the selected media, then retry.",
-    );
+      : db.prepare("SELECT item FROM results WHERE board=? AND version=?").get(board, version);
+  if (version != null && !result) throw invalid("Unknown draft.");
+  if (!result && !ids.length) throw invalid("Choose an item to comment on.");
+  if (ids.length) {
+    const allowed = new Set([...D.deepItems(board), ...history(board)].map((x) => x.id));
+    if (!ids.every((x) => allowed.has(x))) throw invalid("Selection no longer belongs to this board.");
   }
+  if (at != null) {
+    const item = result?.item ?? (ids.length === 1 ? ids[0] : null);
+    if (
+      !Number.isFinite(at) ||
+      at < 0 ||
+      !item ||
+      !["video", "audio", "song"].includes(D.getItem(item)?.kind)
+    )
+      throw invalid("Invalid playback position.");
+  }
+  return db
+    .prepare("INSERT INTO comments(board,id,time,payload) VALUES (?,?,?,?)")
+    .run(board, id, Date.now(), payload).lastInsertRowid;
 }
 
-export async function reviewRoute(req, board, body, port) {
+function asset(id) {
+  const it = D.getItem(id);
+  if (!it) return { id, missing: true };
+  return { id, title: it.title, kind: it.kind, path: it.path || it.audio, url: it.url };
+}
+
+// Independent readers keep their own cursors. Reading never consumes another agent's comments.
+export async function watchBoard(board, { after = 0, waitSeconds = 0, thread } = {}) {
+  if (
+    !Number.isSafeInteger(after) ||
+    after < 0 ||
+    !Number.isInteger(waitSeconds) ||
+    waitSeconds < 0 ||
+    waitSeconds > 25
+  )
+    throw invalid("Use a non-negative cursor and a wait of 0 to 25 seconds.");
+  if (thread !== undefined) {
+    const c = connection(board);
+    if (!thread || typeof thread !== "string")
+      throw invalid("Provide the current thread ID for media capture.");
+    if (!c) {
+      connect(board, thread);
+      void refresh(connection(board));
+    } else if (c.thread !== thread)
+      throw invalid("Another agent is already capturing media here. Omit thread to read comments only.");
+  }
+  const until = Date.now() + waitSeconds * 1000;
+  const query = db.prepare(
+    "SELECT seq,time,payload FROM comments WHERE board=? AND seq>? ORDER BY seq LIMIT 50",
+  );
+  let rows;
+  do {
+    lastPoll.set(board, Date.now());
+    rows = query.all(board, after);
+    if (rows.length || Date.now() >= until) break;
+    await delay(400);
+  } while (true);
+  const comments = rows.map(({ seq, time, payload }) => {
+    const { ids, version, at, text } = JSON.parse(payload);
+    const draft =
+      version == null
+        ? null
+        : db.prepare("SELECT item,take,stage FROM results WHERE board=? AND version=?").get(board, version);
+    return {
+      seq,
+      time,
+      text,
+      at,
+      draft: draft ? { ...asset(draft.item), version, take: draft.take, stage: draft.stage } : undefined,
+      items: ids.map(asset),
+    };
+  });
+  return { board, comments, after: comments.at(-1)?.seq ?? after };
+}
+
+export async function reviewRoute(req, board, body) {
   if (req.method === "GET") return review(board.id);
   const host = req.headers.host;
   const origin = req.headers.origin;
   if (
     req.method !== "POST" ||
-    !/^(localhost|127\.0\.0\.1|moody\.localhost)(:\d+)?$/.test(host) ||
+    !/^(localhost|127\.0\.0\.1|moody\.(localhost|nightbrew))(:\d+)?$/.test(host) ||
     !["http://" + host, "https://" + host].includes(origin) ||
     req.headers["x-moody-review"] !== "1"
   )
@@ -210,7 +194,7 @@ export async function reviewRoute(req, board, body, port) {
     void refresh(connection(board.id));
   } else if (body.action === "publish")
     await publish(board.id, body.item, body.stage, body.changes, body.sameTake);
-  else if (body.action === "send") return feedback(board, body, "http://127.0.0.1:" + port);
+  else if (body.action === "comment") comment(board.id, body);
   else throw invalid("Unknown review action.");
   return review(board.id);
 }
