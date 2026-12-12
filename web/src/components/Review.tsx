@@ -5,7 +5,7 @@ import { VideoPlayer } from "./VideoPlayer";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
 import { Textarea } from "./ui/textarea";
-import { agentName, Comments, Receipt, useComments, type AgentLinkData, type Note } from "./Comments";
+import { Comments, LinkedThread, Receipt, useComments, type AgentLinkData, type Note } from "./Comments";
 import { ago } from "@/lib/format";
 import { api, fileUrl, thumbUrl } from "@/lib/api";
 import { useMoody, showHistory, renderBoard, openDetail, positionKey } from "@/lib/store";
@@ -104,35 +104,28 @@ function AgentLink({
   if (!ready) return null;
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <Button
-        {...word}
-        className="ml-auto h-auto min-w-0 max-w-full flex-wrap justify-end gap-x-2 gap-y-1 py-1"
-        title={link?.title}
-        onClick={() => {
-          setConfirm(false);
-          setOpen(true);
-        }}
-      >
-        <span className="flex min-w-0 items-center gap-1.5">
-          <Link2 />
-          {link ? (
-            <>
-              <span className="text-foreground">{agentName(link)} linked</span>
-              <span className="min-w-0 truncate">· {link.title}</span>
-            </>
-          ) : "Link to agent"}
-        </span>
+      <div className="flex max-w-full flex-wrap items-center gap-x-3 gap-y-1">
         {(link || lastPoll) && (
-          <span className="text-xs">
-            {waiting > 0 ? `${waiting} waiting · ` : fetched > 0 ? `${fetched} fetched · ` : ""}
+          <span className="text-xs text-muted-foreground">
+            <span className="max-[370px]:hidden">
+              {waiting > 0 ? `${waiting} waiting · ` : fetched > 0 ? `${fetched} fetched · ` : ""}
+            </span>
             {lastCheck}
           </span>
         )}
-      </Button>
+        <Button
+          {...word}
+          onClick={() => {
+            setConfirm(false);
+            setOpen(true);
+          }}
+        >
+          {link ? "Manage link" : <><Link2 /> Link to agent</>}
+        </Button>
+      </div>
       <DialogContent className="max-h-[88vh] overflow-y-auto rounded-xs">
-        <DialogTitle>{link ? agentName(link) + " linked" : "Link to agent"}</DialogTitle>
-        {link && (link.url ? <a className="text-sm underline underline-offset-4" href={link.url}>{link.title} ↗</a>
-          : <p className="text-sm">{link.title}</p>)}
+        <DialogTitle>{link ? "Manage link" : "Link to agent"}</DialogTitle>
+        {link && <div className="text-sm"><LinkedThread link={link} /></div>}
         <DialogDescription>
           {link ? "This thread supplies the media in History. " : "Paste the instructions into Codex, Claude or Fable. "}
           Comments go to the board’s feed. The agent checks between tasks. Posting won’t start or interrupt a turn.
@@ -356,8 +349,11 @@ export function Review({ board }: { board: string }) {
   }
   return (
     <div ref={panel} className="mb-5">
-      <header className="mb-3 flex flex-wrap items-center gap-x-6 gap-y-1">
-        <h1 className="min-w-0 text-xl font-medium tracking-tight [overflow-wrap:anywhere]">{title}</h1>
+      <header className="mb-3 flex flex-wrap items-end justify-between gap-x-6 gap-y-1">
+        <div className="min-w-0 space-y-1 text-sm">
+          <h1 className="text-2xl font-medium tracking-tight [overflow-wrap:anywhere]">{title}</h1>
+          {link && <LinkedThread link={link} />}
+        </div>
         <AgentLink board={board} link={link} lastPoll={lastPoll} />
       </header>
       {(link || latest || showing) && (

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { ArrowUpRight, Link2 } from "lucide-react";
 import { create } from "zustand";
 import { Button } from "./ui/button";
 import { Textarea } from "./ui/textarea";
@@ -6,10 +7,30 @@ import { api } from "@/lib/api";
 import { ago, playbackClock } from "@/lib/format";
 
 export type Note = { id: string; time: number; version?: number; ids: string[]; text: string; at?: number; tracked?: number; fetchedAt?: number; fetchedBy?: string };
-export type AgentLinkData = { thread: string; title: string; provider: string; error: string | null; url?: string };
+export type AgentLinkData = { thread: string; title: string; provider: string; error: string | null; url?: string | null };
 export const useComments = create<{ board: string; notes: Note[]; link?: AgentLinkData | null }>(() => ({ board: "", notes: [] }));
 export const agentName = (link: AgentLinkData) =>
   link.provider === "codex" ? "Codex" : link.provider === "Fable" ? "Fable" : "Claude";
+
+export function LinkedThread({ link }: { link: AgentLinkData }) {
+  const title = link.title || "Untitled thread";
+  return (
+    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+      <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-muted-foreground">
+        <Link2 aria-hidden className="size-[1.1em] text-foreground" />
+        <span>Linked to <span className="font-medium text-foreground">{agentName(link)}</span></span>
+      </span>
+      <span className="min-w-0 font-medium text-foreground [overflow-wrap:anywhere]">
+        {link.url ? (
+          <a className="underline decoration-foreground/25 underline-offset-4 hover:decoration-current"
+            href={link.url} title="Open thread in T3 Code">
+            {title}<span className="whitespace-nowrap">&nbsp;<ArrowUpRight aria-hidden className="inline size-[1em]" /></span>
+          </a>
+        ) : title}
+      </span>
+    </div>
+  );
+}
 
 export function Receipt({ note }: { note: Note }) {
   const link = useComments(s => s.link);
@@ -99,9 +120,12 @@ export function Comments({ board, ids = [], version, player, autoFocus, focusAt,
   return (
     <section aria-label="Comments" className="my-3 min-w-0 text-sm">
       {link !== undefined && (
-        <p className="mb-2 text-xs text-muted-foreground" title={link?.title}>
-          {link ? `${agentName(link)} can pick this up on its next check.` : "Comments stay on this board. No thread linked."}
-        </p>
+        <div className="mb-2 space-y-1.5">
+          {link && <LinkedThread link={link} />}
+          <p className="text-xs text-muted-foreground">
+            {link ? `${agentName(link)} can pick this up on its next check.` : "Comments stay on this board. No thread linked."}
+          </p>
+        </div>
       )}
       <form
         className="rounded-xs border focus-within:border-foreground/60"
