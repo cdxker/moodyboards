@@ -1,5 +1,5 @@
 // The MoodyBoards design system: an archive's manners, drawn live with real boards and pictures.
-// Light (paper and ink) by default, dark (true black) on T. Every value comes from tokens.ts; "Copy CSS" hands back
+// Black, white and neutral grays only. Light by default, dark (true black) on T. Every value comes from tokens.ts; "Copy CSS" hands back
 // the block for src/index.css. Served at /design.html (and #design in the app).
 import { useEffect, useMemo, useState } from "react";
 import { Check, Copy, Moon, MoreHorizontal, Plus, Search, Sun } from "lucide-react";
@@ -7,21 +7,20 @@ import { FORM, PALETTE, exportCss, stylesheet, type Mode, type Palette } from ".
 import { useLibrary, hasPicture, type Library } from "./data";
 import { AppPreview, Block } from "./AppPreview";
 import { thumbUrl } from "@/lib/api";
-import { ago, kindName } from "@/lib/format";
+import { ago } from "@/lib/format";
 import type { Item } from "@/lib/types";
 import "./workbench.css";
 
 // A new key, so everyone starts on the light default once; after that T is remembered.
 const KEY_MODE = "moody:ds-theme";
 const CSS = stylesheet();
-const DAY = 24 * 60 * 60 * 1000;
 
 const RULES: [string, string][] = [
-  ["The work is the only thing with presence.", "Chrome recedes: paper, ink, a few grays. Nothing glows, floats or shines."],
+  ["The work is the only thing with presence.", "A board opens straight into its pictures. No top bar; the sidebar does the navigating."],
   ["One-pixel rules, square corners.", "Frames are drawn, not filled. Corners are 0, controls 2px at most."],
   ["Controls are words.", "Text that darkens on hover and underlines when chosen. A box only for the one primary action."],
   ["Wide gutters.", "20px between blocks, captions underneath, so every picture sits on its own paper."],
-  ["Colour is a quiet cue.", "Sage for active, slate and ochre for metadata, crimson for a like. Muted, small, never loud."],
+  ["No colour of its own.", "Black, white and neutral grays, with no coloured labels. The artwork supplies all the colour."],
   ["Inter to read and press, Newsreader for poems.", "Counts are tabular and gray; titles are ink."],
 ];
 
@@ -89,17 +88,7 @@ export function Collage({ items }: { items: Item[] }) {
   );
 }
 
-/** What a board holds besides pictures, as ochre tints: "1 video", "3 poems". */
-function kindTints(items: Item[]) {
-  const n = new Map<string, number>();
-  const seen = new Set<string>();
-  for (const it of items) if (it.kind !== "image" && !seen.has(it.id)) { seen.add(it.id); n.set(it.kind, (n.get(it.kind) || 0) + 1); }
-  return [...n].map(([k, c]) => `${c} ${kindName(k, c).toLowerCase()}`);
-}
-
 function Covers({ lib }: { lib: Library }) {
-  const name = (id: string) => lib.boards.find((b) => b.id === id)?.name || "";
-  const now = Date.now();
   return (
     <div className="ds-covers">
       {lib.covers.map(({ board: b, items }) => (
@@ -109,11 +98,6 @@ function Covers({ lib }: { lib: Library }) {
             <div className="ds-cover-name">{b.name}</div>
             <div className="ds-meta">
               {b.total.toLocaleString()} blocks{b.children.length ? ` · ${b.children.length} sections` : ""}{b.updated_at ? ` · ${ago(b.updated_at)}` : ""}
-            </div>
-            <div className="ds-cover-tags">
-              {b.updated_at > now - DAY && <span className="ds-tint ds-tint--sage"><span className="ds-dot" />Active</span>}
-              {b.children.slice(0, 3).map((id) => <span key={id} className="ds-tint ds-tint--slate">{name(id)}</span>)}
-              {kindTints(items).map((t) => <span key={t} className="ds-tint ds-tint--ochre">{t}</span>)}
             </div>
           </div>
         </div>
@@ -143,18 +127,6 @@ const GROUPS: [string, [keyof Palette, string, string][]][] = [
     ["lineStrong", "Rule strong", "--ds-line-strong"],
     ["text2", "Text 2", "--ds-text-2 · metadata"],
     ["text3", "Text 3", "--ds-text-3 · counts"],
-  ]],
-  ["Quiet cues", [
-    ["sage", "Sage", "--ds-sage · active"],
-    ["sageTint", "Sage tint", "--ds-sage-tint"],
-    ["slate", "Slate", "--ds-slate · sections"],
-    ["slateTint", "Slate tint", "--ds-slate-tint"],
-    ["ochre", "Ochre", "--ds-ochre · kinds"],
-    ["ochreTint", "Ochre tint", "--ds-ochre-tint"],
-    ["crimson", "Crimson", "--ds-crimson · liked"],
-    ["crimsonTint", "Crimson tint", "--ds-crimson-tint"],
-    ["paper", "Poem paper", "--ds-paper"],
-    ["paperInk", "Poem ink", "--ds-paper-ink"],
   ]],
 ];
 
@@ -212,7 +184,7 @@ function Tokens({ mode }: { mode: Mode }) {
           <dt>Gallery gutter</dt><dd>{f.galleryGap}px</dd>
           <dt>Caption gap</dt><dd>7px under the block</dd>
           <dt>Cover tiles</dt><dd>{f.coverGap}px apart</dd>
-          <dt>Sidebar · header</dt><dd>{f.sidebarW}px · {f.headerH}px</dd>
+          <dt>Sidebar</dt><dd>{f.sidebarW}px</dd>
           <dt>Hover / colour</dt><dd>{f.dur}ms</dd>
           <dt>Press</dt><dd>opacity 0.7</dd>
           <dt>Easing</dt><dd className="truncate">{f.ease}</dd>
@@ -234,41 +206,30 @@ function Tokens({ mode }: { mode: Mode }) {
 /* ---------- parts ---------- */
 
 function Parts({ pics }: { pics: Item[] }) {
-  const [on, setOn] = useState("Theme");
+  const [on, setOn] = useState("Save to board");
   const states: [string, boolean, boolean, boolean][] = [["Rest", false, false, false], ["Hover", false, false, true], ["Selected", true, false, true], ["Liked", false, true, false]];
   return (
     <div className="ds-grid">
       <div className="ds-panel col-span-12 lg:col-span-6">
         <div className="ds-panel-head"><div className="ds-heading">Text controls</div></div>
         <div className="mb-3 flex flex-wrap items-baseline gap-5">
-          {["All", "Favorites", "Theme", "Characters", "Storyboard"].map((n, i) => (
-            <button key={n} type="button" className="ds-link" aria-pressed={on === n} onClick={() => setOn(n)}>{n}<span className="ds-count">{[1170, 145, 504, 600, 66][i]}</span></button>
+          {["Like", "Save to board", "Export"].map((n) => (
+            <button key={n} type="button" className="ds-link" aria-pressed={on === n} onClick={() => setOn(n)}>{n}</button>
           ))}
         </div>
-        <p className="ds-meta m-0">Gray at rest, ink on hover with a faint rule, ink with a 1px underline when chosen. Sections, View, Filter and Sort all work this way.</p>
+        <p className="ds-meta m-0">Gray at rest, ink on hover with a faint rule, ink with a 1px underline when chosen. The selection strip and every quiet action work this way.</p>
 
         <div className="ds-panel-head mt-8"><div className="ds-heading">Buttons</div></div>
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <button type="button" className="ds-btn ds-btn--primary">Create board</button>
           <button type="button" className="ds-btn">Save to board</button>
           <button type="button" className="ds-btn" aria-pressed="true">Chosen</button>
-          <button type="button" className="ds-btn ds-btn--danger">Delete</button>
           <button type="button" className="ds-btn ds-btn--icon" aria-label="More"><MoreHorizontal /></button>
         </div>
         <p className="ds-meta m-0">A 1px frame, 2px corners. Ink fill only for the one primary action on a screen.</p>
 
-        <div className="ds-panel-head mt-8"><div className="ds-heading">Fields and tints</div></div>
-        <label className="ds-field mb-4"><Search /><input placeholder="What are you looking for?" aria-label="Search" /><kbd>/</kbd></label>
-        <div className="flex flex-wrap gap-1.5">
-          <span className="ds-tint ds-tint--sage"><span className="ds-dot" />Active</span>
-          <span className="ds-tint ds-tint--sage">Saving here</span>
-          <span className="ds-tint ds-tint--slate">Characters</span>
-          <span className="ds-tint ds-tint--slate">Wet Lens</span>
-          <span className="ds-tint ds-tint--ochre">1 video</span>
-          <span className="ds-tint ds-tint--ochre">3 poems</span>
-          <span className="ds-tint ds-tint--crimson">Liked</span>
-          <span className="ds-tint">#character-study</span>
-        </div>
+        <div className="ds-panel-head mt-8"><div className="ds-heading">Field</div></div>
+        <label className="ds-field"><Search /><input placeholder="What are you looking for?" aria-label="Search" /><kbd>/</kbd></label>
       </div>
 
       <div className="ds-panel col-span-12 lg:col-span-6">
@@ -339,11 +300,11 @@ export function DesignPage({ standalone = false }: { standalone?: boolean }) {
           </ol>
         </section>
 
-        <Section id="page" n="01" title="Project page" note="One header row: where you are, its sections, then View, Filter, Sort and the ⋯ menu. Pick a section from the links or the tree; every menu opens. Nothing is saved.">
+        <Section id="page" n="01" title="Project page" note="The sidebar, then straight into the artwork. Pick a section from the tree and the gallery follows. Nothing is saved.">
           <AppPreview lib={lib} />
         </Section>
 
-        <Section id="covers" n="02" title="Moodboards" note="Every top-level board as a channel block: a 1px frame, up to four of its own pictures, its name, a count, and quiet tints for what is active, its sections and what else it holds.">
+        <Section id="covers" n="02" title="Moodboards" note="Every top-level board in a 1px frame: up to four of its own pictures, its name, and one gray line.">
           <Covers lib={lib} />
         </Section>
 

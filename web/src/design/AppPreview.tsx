@@ -1,19 +1,11 @@
-// A project page in the MoodyBoards design system: the sidebar, one header row (breadcrumb, sections, View, Filter,
-// Sort, ⋯) and the blocks, with real boards and pictures. Everything responds; nothing is saved.
+// A project page in the MoodyBoards design system: the sidebar, then straight into the artwork. No top bar: the
+// sidebar already says where you are and takes you everywhere else. Real boards and pictures; nothing is saved.
 import { useMemo, useState } from "react";
-import { Check, ChevronDown, Download, FolderInput, Heart, Keyboard, MoreHorizontal, Pencil, Plus, RefreshCw, Search, Tablet, Trash2, X } from "lucide-react";
-import {
-  DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem,
-  DropdownMenuSeparator, DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+import { Check, ChevronDown, Heart, Keyboard, Plus, RefreshCw, Search } from "lucide-react";
 import { thumbUrl } from "@/lib/api";
-import type { Board, Item, Kind } from "@/lib/types";
+import type { Board, Item } from "@/lib/types";
 import { hasPicture, type Library } from "./data";
 
-type SortKey = "board" | "new" | "old" | "random";
-const SORTS: [SortKey, string][] = [["board", "Board order"], ["new", "Newest"], ["old", "Oldest"], ["random", "Shuffle"]];
-const KINDS: [Kind, string][] = [["image", "Images"], ["video", "Videos"], ["song", "Songs"], ["poem", "Poems"]];
-const VIEWS: [string, number][] = [["Small", 160], ["Medium", 220], ["Large", 320]];
 const SHOW = 60;
 
 /* ---------- sidebar ---------- */
@@ -70,93 +62,6 @@ export function SidebarPreview({ lib, active, onPick }: { lib: Library; active: 
   );
 }
 
-/* ---------- header: one row ---------- */
-
-export function ProjectHeader({ path, onPath, total, sections, current, onSection, kinds, setKinds, liked, setLiked, sort, setSort, size, setSize }: {
-  path: { id: string; name: string }[]; onPath: (id: string) => void; total: number;
-  sections: { id: string; name: string; total: number }[]; current: string; onSection: (id: string) => void;
-  kinds: Set<Kind>; setKinds: (k: Set<Kind>) => void; liked: boolean; setLiked: (v: boolean) => void;
-  sort: SortKey; setSort: (s: SortKey) => void; size: number; setSize: (n: number) => void;
-}) {
-  const filters = kinds.size + (liked ? 1 : 0);
-  const last = path[path.length - 1];
-  return (
-    <header className="ds-head">
-      <nav className="ds-crumbs" aria-label="Breadcrumb">
-        <button type="button">MoodyBoards</button>
-        {path.slice(0, -1).map((p) => (
-          <span key={p.id} className="contents"><span className="ds-sep">/</span><button type="button" onClick={() => onPath(p.id)}>{p.name}</button></span>
-        ))}
-        <span className="ds-sep">/</span>
-        <strong>{last?.name}</strong>
-        <span className="ds-count">{total.toLocaleString()}</span>
-      </nav>
-      <nav className="ds-sections" aria-label="Sections">
-        {sections.map((s) => (
-          <button key={s.id} type="button" className="ds-link" aria-pressed={current === s.id} onClick={() => onSection(s.id)}>
-            {s.name}<span className="ds-count">{s.total}</span>
-          </button>
-        ))}
-        <button type="button" className="ds-link" aria-label="Add a section" title="Add a section"><Plus /></button>
-      </nav>
-      <div className="ds-head-tools">
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <button type="button" className="ds-link">View</button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="ds-menu">
-            <div className="ds-menu-label">Block size</div>
-            <DropdownMenuRadioGroup value={String(size)} onValueChange={(v) => setSize(Number(v))}>
-              {VIEWS.map(([l, n]) => <DropdownMenuRadioItem key={l} value={String(n)}>{l}</DropdownMenuRadioItem>)}
-            </DropdownMenuRadioGroup>
-          </DropdownMenuContent>
-        </DropdownMenu>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <button type="button" className="ds-link" aria-pressed={filters > 0}>Filter{filters > 0 && <span className="ds-count">{filters}</span>}</button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="ds-menu">
-            <div className="ds-menu-label">Kind</div>
-            {KINDS.map(([k, l]) => (
-              <DropdownMenuCheckboxItem key={k} checked={kinds.has(k)} onSelect={(e) => e.preventDefault()}
-                onCheckedChange={(v) => { const n = new Set(kinds); if (v) n.add(k); else n.delete(k); setKinds(n); }}>{l}</DropdownMenuCheckboxItem>
-            ))}
-            <DropdownMenuSeparator />
-            <DropdownMenuCheckboxItem checked={liked} onSelect={(e) => e.preventDefault()} onCheckedChange={(v) => setLiked(!!v)}>Liked only</DropdownMenuCheckboxItem>
-            {filters > 0 && (<><DropdownMenuSeparator /><DropdownMenuItem onSelect={() => { setKinds(new Set()); setLiked(false); }}><X />Clear filters</DropdownMenuItem></>)}
-          </DropdownMenuContent>
-        </DropdownMenu>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <button type="button" className="ds-link">{SORTS.find(([k]) => k === sort)?.[1]}</button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="ds-menu">
-            <DropdownMenuRadioGroup value={sort} onValueChange={(v) => setSort(v as SortKey)}>
-              {SORTS.map(([k, l]) => <DropdownMenuRadioItem key={k} value={k}>{l}</DropdownMenuRadioItem>)}
-            </DropdownMenuRadioGroup>
-          </DropdownMenuContent>
-        </DropdownMenu>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <button type="button" className="ds-btn ds-btn--icon" aria-label="Board actions"><MoreHorizontal /></button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="ds-menu">
-            <DropdownMenuItem><Pencil />Rename and describe</DropdownMenuItem>
-            <DropdownMenuItem><Plus />Add a section</DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <div className="ds-menu-label">Export</div>
-            <DropdownMenuItem><Download />PDF<span className="ds-menu-hint">⇧E</span></DropdownMenuItem>
-            <DropdownMenuItem><Tablet />reMarkable</DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem><FolderInput />Move to…</DropdownMenuItem>
-            <DropdownMenuItem variant="destructive"><Trash2 />Delete board</DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
-    </header>
-  );
-}
-
 /* ---------- blocks ---------- */
 
 export function Block({ it, selected, liked, onSelect, onLike, force }: {
@@ -184,18 +89,18 @@ export function Block({ it, selected, liked, onSelect, onLike, force }: {
   );
 }
 
-export function Gallery({ items, size, emptyNote }: { items: Item[]; size: number; emptyNote?: string }) {
+export function Gallery({ items, emptyNote }: { items: Item[]; emptyNote?: string }) {
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [likes, setLikes] = useState<Set<string>>(() => new Set(items.filter((i) => i.flag === 1).map((i) => i.id)));
   const flip = (set: Set<string>, id: string) => { const n = new Set(set); if (n.has(id)) n.delete(id); else n.add(id); return n; };
   return (
     <>
-      <div className="ds-gallery" style={{ "--ds-col-w": `${size}px` } as React.CSSProperties}>
+      <div className="ds-gallery">
         {items.map((it) => (
           <Block key={it.key || it.id} it={it} selected={sel.has(it.id)} liked={likes.has(it.id)}
             onSelect={() => setSel((s) => flip(s, it.id))} onLike={() => setLikes((s) => flip(s, it.id))} />
         ))}
-        {items.length === 0 && <p className="ds-muted">{emptyNote || "Nothing here with these filters."}</p>}
+        {items.length === 0 && <p className="ds-muted">{emptyNote || "Nothing on this board yet."}</p>}
       </div>
       {sel.size > 0 && (
         <div className="ds-selbar">
@@ -212,53 +117,22 @@ export function Gallery({ items, size, emptyNote }: { items: Item[]; size: numbe
 
 /* ---------- the whole page ---------- */
 
-function shuffle<T>(a: T[]) {
-  const r = [...a];
-  let seed = 7;
-  for (let i = r.length - 1; i > 0; i--) { seed = (seed * 9301 + 49297) % 233280; const j = Math.floor((seed / 233280) * (i + 1)); [r[i], r[j]] = [r[j], r[i]]; }
-  return r;
-}
-
 export function AppPreview({ lib }: { lib: Library }) {
   const project = lib.project;
   const [picked, setCurrent] = useState<string | null>(null);
-  const [kinds, setKinds] = useState<Set<Kind>>(new Set());
-  const [liked, setLiked] = useState(false);
-  const [sort, setSort] = useState<SortKey>("board");
-  const [size, setSize] = useState(220);
-  const byId = useMemo(() => new Map(lib.boards.map((b) => [b.id, b])), [lib.boards]);
-
   const pid = project?.id || "all";
   const current = picked ?? pid; // the whole project until a section is chosen
-  const cur = byId.get(current);
-  // Section links always show the project's own sections; a deeper board underlines the section it sits in.
-  const sectionOf = (id: string) => {
-    for (let b = byId.get(id); b; b = b.parent_id ? byId.get(b.parent_id) : undefined) if (b.parent_id === pid) return b.id;
-    return pid;
-  };
-  const sections = project
-    ? [{ id: pid, name: "All", total: project.total }, ...project.children.map((id) => byId.get(id)).filter(Boolean).map((b) => ({ id: b!.id, name: b!.name, total: b!.total }))]
-    : DEMO_SECTIONS;
-  const path: { id: string; name: string }[] = [];
-  for (let b = cur; b; b = b.parent_id ? byId.get(b.parent_id) : undefined) path.unshift({ id: b.id, name: b.name });
-  if (!path.length) path.push({ id: pid, name: project?.name || "Out of This Skin" });
 
   const items = useMemo(() => {
-    const all = project?.items || [];
     const within = current === pid ? null : lib.subtree.get(current);
     const seen = new Set<string>();
-    let out = all.filter((it) => {
+    return (project?.items || []).filter((it) => {
       if (within && !within.has(it.section || "")) return false;
-      if (!within) { if (seen.has(it.id)) return false; seen.add(it.id); }
-      if (kinds.size && !kinds.has(it.kind)) return false;
-      if (liked && it.flag !== 1) return false;
+      if (seen.has(it.id)) return false;
+      seen.add(it.id);
       return it.kind === "poem" || hasPicture(it);
-    });
-    if (sort === "new") out = [...out].sort((a, b) => b.created_at - a.created_at);
-    if (sort === "old") out = [...out].sort((a, b) => a.created_at - b.created_at);
-    if (sort === "random") out = shuffle(out);
-    return out.slice(0, SHOW);
-  }, [project, current, pid, lib.subtree, kinds, liked, sort]);
+    }).slice(0, SHOW);
+  }, [project, current, pid, lib.subtree]);
 
   const inProject = (b: Board) => !!project && (lib.subtree.get(pid)?.has(b.id) ?? false);
 
@@ -266,17 +140,9 @@ export function AppPreview({ lib }: { lib: Library }) {
     <div className="ds-app">
       <SidebarPreview key={pid} lib={lib} active={current} onPick={(b) => { if (inProject(b)) setCurrent(b.id); }} />
       <div className="ds-main">
-        <div className="ds-main-scroll">
-          <ProjectHeader
-            path={path} onPath={setCurrent}
-            total={(current === pid ? project?.total : cur?.total) || 0}
-            sections={sections}
-            current={sectionOf(current)}
-            onSection={setCurrent}
-            kinds={kinds} setKinds={setKinds} liked={liked} setLiked={setLiked} sort={sort} setSort={setSort}
-            size={size} setSize={setSize}
-          />
-          <Gallery key={current + sort} items={items} size={size} emptyNote={lib.ready ? undefined : "Loading pictures from MoodyBoards…"} />
+        {/* Keyed by board, so each one opens at its top. */}
+        <div key={current} className="ds-main-scroll">
+          <Gallery items={items} emptyNote={lib.ready ? undefined : "Loading pictures from MoodyBoards…"} />
         </div>
       </div>
     </div>
@@ -287,4 +153,3 @@ export function AppPreview({ lib }: { lib: Library }) {
 const DEMO_BOARDS: Board[] = ["Out of This Skin", "Window Face", "First Step", "Eight Rooms"].map((name, i) => ({
   id: "demo" + i, name, description: "", parent_id: null, position: i, depth: 0, path: [], children: [], count: 0, total: [1170, 5, 80, 4][i], cover_id: null, updated_at: 0,
 }));
-const DEMO_SECTIONS = [{ id: "all", name: "All", total: 1170 }, { id: "a", name: "Favorites", total: 145 }, { id: "b", name: "Theme", total: 504 }, { id: "c", name: "Characters", total: 600 }, { id: "d", name: "Storyboard", total: 66 }];
