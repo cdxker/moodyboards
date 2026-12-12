@@ -5,7 +5,6 @@ import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { Toaster } from "@/components/ui/sonner";
 import { AppSidebar } from "@/components/AppSidebar";
 import { TopBar } from "@/components/TopBar";
-import { FiltersPanel } from "@/components/FiltersPanel";
 import { Gallery, SelectionBar } from "@/components/gallery/Gallery";
 import { BoardsPage } from "@/components/boards/BoardsPage";
 import { DetailView } from "@/components/DetailView";
@@ -34,7 +33,6 @@ export function App() {
       <AppSidebar />
       <SidebarInset className="flex h-svh min-w-0 flex-col overflow-hidden">
         <TopBar />
-        <FiltersPanel />
         <div
           id="main"
           ref={(el) => { setMain(el); setMainEl(el); }}

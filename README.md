@@ -11,7 +11,7 @@ The sidebar has two places, **Organize** (the whole library) and **Moodboards** 
 - **Like or dislike.** That's the only rating. The heart on a tile likes it, `L` likes, `D` dislikes and `U` clears. **Liked** in the toolbar shows only liked work. Agents never like or dislike anything.
 - **Layout and size.** The buttons at the top right switch between **Staggered** (Pinterest columns), **Square** (an even grid of square crops) and **Full** (even rows, every picture whole at one height per row). The chevron menu also sets the size: Tiny, Small, Medium or Large. Your choice is remembered.
 - **Loading.** Every tile's size is known before its picture arrives, from the measured width and height or a blurred 16px preview, so tiles never jump. Pictures fade in over the blur, and the next page loads before you reach the bottom.
-- **Filter and sort.** Search with `/`. **Filter** narrows by kind, project and tag. **Sort** has Newest, Oldest and Shuffle (Shuffle again reseeds the order). Boards add Board order, where you can drag tiles to rearrange them.
+- **Filter and sort.** Search with `/`. **Filter** opens a panel to narrow by kind, project and tag, and shows a count while any are on. **Audio** covers both Suno songs and final mixes. **Sort** has Newest, Oldest and Shuffle (Shuffle again reseeds the order). Boards add Board order, where you can drag tiles to rearrange them.
 - **Select.** Use the circle on a tile, shift-click or ctrl-click, `X` on the focused tile, or `Ctrl+A`. The selection bar can like, save to a board, move, remove from this board, or **Copy link**.
 - **Selection links.** **Copy link** makes `http://moody.localhost/s/<id>` without touching any board, for showing a few examples to an agent. A browser opens it as a gallery. curl gets a plain-text list with titles, paths and image URLs, and MCP agents read it with `get_selection`.
 - **Boards, projects and sections.** A board can hold sections, which are boards themselves, so a project like *Out of This Skin* can have Theme, Characters / Drummer, Characters / Siren, Room, Storyboard and Resources. A project page shows every section in order under its own header, and the sidebar tree moves between them. Drag a board in the sidebar onto another to nest it. The **⋯** on a board in the sidebar (or a right click) has Rename, description, Add section, Move to, Export PDF, Send to reMarkable and Delete. Renamed boards keep their old names as aliases, so older scripts still find them.
@@ -58,10 +58,10 @@ The previous plain-JavaScript page is kept in `legacy-public/` for reference. No
 
 A rescan runs on start, every 15 minutes, and when you click **Rescan**. Scanners add new items or refresh existing ones. They never change likes, notes, tags or boards.
 
-- **Clips**: every Suno clip in each project's `clips.json`, with that draft's lyrics and the style. A clip whose id appears in a downloaded file's name plays from that file. Otherwise it opens on Suno.
+- **Audio, songs** (`song`): every Suno clip in each project's `clips.json`, with that draft's lyrics and the style. A clip whose id appears in a downloaded file's name plays from that file. Otherwise it opens on Suno.
 - **Videos**: mp4, mov and webm files over 150 KB in finished-work folders (`build`, `delivery`, `outputs`, `out`, `renders`, `email`, `final`, …). Duplicate copies of the same file are skipped.
 - **Images**: Midjourney plates, stills, refs, inspo and covers. Numbered frame sequences are skipped.
-- **Audio**: final mixes in `out`, `outputs`, `final`, … that aren't a single clip, such as extend chains and masters. Stems and previews are skipped.
+- **Audio, mixes** (`audio`): final mixes in `out`, `outputs`, `final`, … that aren't a single clip, such as extend chains and masters. Stems and previews are skipped.
 - **Poems**: Poetry Studio poems and pages with text. These are read from the local D1 SQLite in read-only mode and link to `poetry.localhost/?open=<id>`.
 
 - **Emails**: what agents email him, see below.
