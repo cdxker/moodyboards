@@ -77,12 +77,11 @@ export function Block({ it, selected, liked, onSelect, onLike, force }: {
         <div className="ds-block-media" style={{ aspectRatio: ratio }}>
           {hasPicture(it) && <img src={thumbUrl(it.id)} alt="" loading="lazy" decoding="async" data-loaded={loaded} onLoad={() => setLoaded(true)} />}
           <button type="button" className="ds-mark ds-mark--sel" aria-pressed={selected} aria-label="Select" onClick={onSelect}>{selected && <Check />}</button>
-          <button type="button" className="ds-mark ds-mark--like" aria-pressed={liked} aria-label="Like" onClick={onLike}><Heart /></button>
+          <button type="button" className="ds-mark ds-mark--like like-button" aria-pressed={liked} aria-label="Like" onClick={onLike}><Heart /></button>
         </div>
       )}
       <div className="ds-block-cap">
         <span>{it.title || "Untitled"}</span>
-        {liked && <Heart className="ds-heart" />}
         {it.kind !== "image" && <span className="ds-faint">{it.kind}</span>}
       </div>
     </div>

@@ -287,7 +287,7 @@ function Parts({ pics }: { pics: Item[] }) {
             </figure>
           ))}
         </div>
-        <p className="ds-meta mt-4 mb-0">No overlays on the art. Select and like are two 22px paper squares that appear on hover; selection draws a 1px ink frame 4px outside the picture. The title sits underneath.</p>
+        <p className="ds-meta mt-4 mb-0">Select and like appear on hover. A liked heart fills red and stays visible. Selection draws a 1px ink frame 4px outside the picture.</p>
 
         <div className="ds-panel-head mt-8"><div className="ds-heading">Selection strip</div></div>
         <div className="relative h-[52px] border border-[var(--ds-line)]">
