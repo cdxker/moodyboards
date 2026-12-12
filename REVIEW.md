@@ -2,6 +2,8 @@
 
 **Board** holds your picks and the latest published draft. Choose **Details & comments** below the player to open the same viewer as a saved item. Video and audio pause where you are. Click the comment box and post with **Comment** or Cmd/Ctrl+Enter. The time appears automatically. Click a posted time to revisit it. **Hide player** leaves the board name in place. If a new draft arrives while you watch, choose **View latest draft** to switch.
 
+In **Board order**, click a section heading to fold it. Right-click or long-press the heading to copy its link. The link opens the parent board and scrolls to the expanded section.
+
 **History** opens to media returned by tools to the agent and its helpers. It also holds the draft selector and **Compare takes** when there are multiple versions. Comparison follows elapsed time, so different edits can drift apart narratively. The left player controls both and owns the sound and comment box.
 
 Open an item in either view to comment, see its comments, or save it to any board. Select several items and choose **Comment** to post one remark on all of them. The same item can appear on many boards. Each board has its own discussion. Library notes and ratings are separate from the comment feed.
