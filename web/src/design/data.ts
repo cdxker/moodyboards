@@ -13,7 +13,7 @@ export interface Library {
   ready: boolean;
 }
 
-async function get<T>(path: string): Promise<T | null> {
+export async function get<T>(path: string): Promise<T | null> {
   try {
     const r = await fetch(path);
     if (!r.ok || !(r.headers.get("content-type") || "").includes("json")) return null;

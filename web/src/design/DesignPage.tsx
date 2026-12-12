@@ -6,6 +6,7 @@ import { Check, Copy, Moon, MoreHorizontal, Plus, Search, Sun } from "lucide-rea
 import { FORM, PALETTE, exportCss, stylesheet, type Mode, type Palette } from "./tokens";
 import { useLibrary, hasPicture, type Library } from "./data";
 import { AppPreview, Block } from "./AppPreview";
+import { Landing } from "./Landing";
 import { thumbUrl } from "@/lib/api";
 import { ago } from "@/lib/format";
 import type { Item } from "@/lib/types";
@@ -45,6 +46,28 @@ function useMode() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
   return { mode, setMode };
+}
+
+type Tab = "system" | "landing";
+
+/** System or Landing. On its own page the tab lives in the URL (#landing), so it can be linked and Back works;
+ *  inside the app the hash belongs to the app's router, so it is plain state. */
+function useTab(standalone: boolean) {
+  const read = (): Tab => (standalone && location.hash === "#landing" ? "landing" : "system");
+  const [tab, setTab] = useState<Tab>(read);
+  useEffect(() => {
+    if (!standalone) return;
+    const sync = () => setTab(read());
+    window.addEventListener("popstate", sync);
+    return () => window.removeEventListener("popstate", sync);
+  }, [standalone]);
+  const go = (t: Tab) => {
+    if (t === tab) return;
+    if (standalone) history.pushState(null, "", t === "landing" ? "#landing" : location.pathname + location.search);
+    setTab(t);
+    window.scrollTo(0, 0);
+  };
+  return { tab, go };
 }
 
 /* ---------- pieces ---------- */
@@ -265,6 +288,7 @@ const TOC: [string, string][] = [["page", "Project page"], ["covers", "Moodboard
 
 export function DesignPage({ standalone = false }: { standalone?: boolean }) {
   const { mode, setMode } = useMode();
+  const { tab, go } = useTab(standalone);
   const lib = useLibrary();
   const appUrl = standalone ? import.meta.env.VITE_APP_URL || "/" : "#organize";
   const pics = useMemo(() => pictures(lib.project?.items || [], 8), [lib.project]);
@@ -273,20 +297,25 @@ export function DesignPage({ standalone = false }: { standalone?: boolean }) {
     <div className="ds-root">
       <style>{CSS}</style>
       <header className="ds-topbar">
-        <span className="ds-wordmark">MoodyBoards <span className="font-normal text-[var(--ds-text-3)]">/ Design system</span></span>
-        <nav className="ds-toc" aria-label="Sections">
-          {TOC.map(([id, l]) => <a key={id} href={`#${id}`} className="ds-link">{l}</a>)}
+        <span className="ds-wordmark">MoodyBoards <span className="max-sm:hidden font-normal text-[var(--ds-text-3)]">/ Design system</span></span>
+        <nav className="flex gap-5" aria-label="Pages">
+          <button type="button" className="ds-link" aria-current={tab === "system"} onClick={() => go("system")}>System</button>
+          <button type="button" className="ds-link" aria-current={tab === "landing"} onClick={() => go("landing")}>Landing</button>
         </nav>
+        {tab === "system" && <span className="ds-topbar-sep hidden min-[1001px]:block" />}
+        {tab === "system" && <nav className="ds-toc" aria-label="Sections">
+          {TOC.map(([id, l]) => <a key={id} href={`#${id}`} className="ds-link">{l}</a>)}
+        </nav>}
         <div className="ml-auto flex items-center gap-5">
-          <a href={appUrl} className="ds-link hidden md:inline-flex">Open app</a>
+          <a href={appUrl} className="ds-link max-md:!hidden">Open app</a>
           <div className="ds-toggle" role="group" aria-label="Light or dark (T)">
-            <button type="button" aria-pressed={mode === "light"} onClick={() => setMode("light")}><Sun />Light</button>
-            <button type="button" aria-pressed={mode === "dark"} onClick={() => setMode("dark")}><Moon />Dark<kbd>T</kbd></button>
+            <button type="button" aria-pressed={mode === "light"} onClick={() => setMode("light")}><Sun /><span className="max-sm:sr-only">Light</span></button>
+            <button type="button" aria-pressed={mode === "dark"} onClick={() => setMode("dark")}><Moon /><span className="max-sm:sr-only">Dark</span><kbd className="max-sm:!hidden">T</kbd></button>
           </div>
         </div>
       </header>
 
-      <main className="ds-wrap">
+      {tab === "landing" ? <Landing lib={lib} appUrl={appUrl} /> : <main className="ds-wrap">
         <section className="pt-20 pb-4">
           <div className="ds-index mb-5">MoodyBoards design system · {mode === "light" ? "Light, the default" : "Dark"}</div>
           <h1 className="ds-display m-0 max-w-[18ch] !text-[clamp(40px,5.6vw,76px)]">An archive for what moves you.</h1>
@@ -321,7 +350,7 @@ export function DesignPage({ standalone = false }: { standalone?: boolean }) {
           <span>Styles: web/src/design/workbench.css</span>
           <span>The app adopts it by pasting Copy CSS into web/src/index.css.</span>
         </footer>
-      </main>
+      </main>}
     </div>
   );
 }
