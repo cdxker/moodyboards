@@ -2,6 +2,7 @@
 // right; a filmstrip of its neighbours to step through. Arrows, J/K step; Esc or G go back.
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, Download, ExternalLink, Heart, MessageSquare, ThumbsDown, X } from "lucide-react";
+import { askReview } from "./Review";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -65,6 +66,7 @@ function SaveBar({ it }: { it: ItemDetail }) {
 }
 
 function Panel({ it }: { it: ItemDetail }) {
+  const board = useMoody(s=>s.board);
   const [note, setNote] = useState(it.note || "");
   const [tag, setTag] = useState("");
   useEffect(() => setNote(it.note || ""), [it.id, it.note]);
@@ -105,6 +107,7 @@ function Panel({ it }: { it: ItemDetail }) {
           ))}
         </div>
       )}
+      {board && <Button className="my-2" onClick={()=>askReview("feedback",[it.id])}>Give feedback</Button>}
       <Textarea
         id="noteIn"
         value={note}

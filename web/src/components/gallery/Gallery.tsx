@@ -9,12 +9,14 @@ import {
   boardById, clearSel, copySelection, hasSections, keyOf, loadMore, openPicker, patch, removeFromBoard,
   reorder, selIds, selectAll, useMoody, natural,
 } from "@/lib/store";
+import { askReview } from "../Review";
 import { Tile } from "./Tile";
 
 /** What to do with the selection: a strip over the bottom of the page, so picking never moves the gallery. */
 export function SelectionBar() {
   const n = useMoody((s) => selIds(s).length);
   const onBoard = useMoody((s) => s.route.name === "board");
+  const history = useMoody(s=>s.historyItems !== null);
   if (!n) return null;
   const at = (e: React.MouseEvent) => (e.currentTarget as HTMLElement).getBoundingClientRect();
   const word = { variant: "word", size: "word" } as const;
@@ -24,7 +26,9 @@ export function SelectionBar() {
       <Button {...word} title="Like (L)" onClick={() => patch(selIds(), { flag: 1 })}>Like</Button>
       <Button {...word} title="Choose a board (S)" onClick={(e) => openPicker(at(e), selIds())}>Save to board</Button>
       <Button {...word} title="Copy one link to these items for an agent" onClick={() => copySelection(selIds())}>Copy link</Button>
-      {onBoard && (
+      {onBoard && <Button {...word} onClick={()=>askReview("feedback",selIds())}>Give feedback</Button>}
+      {onBoard && n===1 && <Button {...word} onClick={()=>askReview("pin",selIds())}>Pin result</Button>}
+      {onBoard && !history && (
         <>
           <Button {...word} title="Take these off this board and put them on another, or into a section" onClick={(e) => openPicker(at(e), selIds(), "move")}>Move to…</Button>
           <Button {...word} onClick={removeFromBoard}>Remove from board</Button>
@@ -38,6 +42,7 @@ export function SelectionBar() {
 
 function emptyText(s: ReturnType<typeof useMoody.getState>) {
   if (s.f.query || s.f.kind || s.f.project || s.f.tag || s.likedOnly) return "Nothing matches. Turn off Liked or clear a filter in the search strip.";
+  if (s.historyItems) return "New images from this thread will appear here.";
   if (s.route.name === "board") return s.boardData?.children.length
     ? "Nothing in these sections yet. In Organize, tap the square on anything, then Save to board and pick a section."
     : "Nothing saved here yet. In Organize, tap the square on anything, then Save to board. Agents can fill it too.";
@@ -112,7 +117,8 @@ function Canvas() {
   const eager = useMemo(() => new Set(items.slice(0, 16).map((x) => x.id)), [items]);
 
   // Drag to reorder a board without sections (Board order only).
-  const canDrag = routeName === "board" && bsort === "board" && !sections;
+  const history = useMoody(s=>s.historyItems !== null);
+  const canDrag = !history && routeName === "board" && bsort === "board" && !sections;
   const dragId = useRef<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
   const onDragStart = useCallback((id: string) => { dragId.current = id; }, []);
@@ -137,7 +143,7 @@ function Canvas() {
             selected={sel.has(e.key)}
             focused={focus === e.key}
             selecting={selecting}
-            captionBoard={routeName === "board" ? it.section || board : null}
+            captionBoard={!history && routeName === "board" ? it.section || board : null}
             eager={eager.has(it.id)}
             draggable={canDrag}
             dragOver={over === e.key}

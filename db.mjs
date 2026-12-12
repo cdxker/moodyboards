@@ -139,7 +139,7 @@ export function updateItem(id, patch) {
 
 // Lightroom-style filter query.
 export function searchItems(q = {}) {
-  const where = ["missing = 0"], p = {};
+  const where = ["missing = 0", "source != 'review'"], p = {};
   if (q.kind) { where.push(`kind IN (${String(q.kind).split(",").map((k, i) => { p["k" + i] = k; return ":k" + i; }).join(",")})`); }
   if (q.project) { where.push("project = :project"); p.project = q.project; }
   if (q.min_rating) { where.push("rating >= :mr"); p.mr = Number(q.min_rating); }
@@ -172,12 +172,12 @@ export function searchItems(q = {}) {
 
 export function facets() {
   return {
-    kinds: db.prepare("SELECT kind, count(*) n FROM items WHERE missing = 0 AND flag >= 0 GROUP BY kind").all(),
-    projects: db.prepare("SELECT project, count(*) n FROM items WHERE missing = 0 AND project IS NOT NULL GROUP BY project ORDER BY max(created_at) DESC").all(),
-    tags: db.prepare("WITH RECURSIVE split(tag, rest) AS (SELECT '', tags || ',' FROM items WHERE tags != '' UNION ALL SELECT substr(rest, 0, instr(rest, ',')), substr(rest, instr(rest, ',') + 1) FROM split WHERE rest != '') SELECT tag, count(*) n FROM split WHERE tag != '' GROUP BY tag ORDER BY n DESC LIMIT 60").all(),
-    unseen: db.prepare("SELECT count(*) n FROM items WHERE missing = 0 AND seen = 0").get().n,
-    picks: db.prepare("SELECT count(*) n FROM items WHERE missing = 0 AND flag = 1").get().n,
-    total: db.prepare("SELECT count(*) n FROM items WHERE missing = 0").get().n,
+    kinds: db.prepare("SELECT kind, count(*) n FROM items WHERE missing = 0 AND source != 'review' AND flag >= 0 GROUP BY kind").all(),
+    projects: db.prepare("SELECT project, count(*) n FROM items WHERE missing = 0 AND source != 'review' AND project IS NOT NULL GROUP BY project ORDER BY max(created_at) DESC").all(),
+    tags: db.prepare("WITH RECURSIVE split(tag, rest) AS (SELECT '', tags || ',' FROM items WHERE source != 'review' AND tags != '' UNION ALL SELECT substr(rest, 0, instr(rest, ',')), substr(rest, instr(rest, ',') + 1) FROM split WHERE rest != '') SELECT tag, count(*) n FROM split WHERE tag != '' GROUP BY tag ORDER BY n DESC LIMIT 60").all(),
+    unseen: db.prepare("SELECT count(*) n FROM items WHERE missing = 0 AND source != 'review' AND seen = 0").get().n,
+    picks: db.prepare("SELECT count(*) n FROM items WHERE missing = 0 AND source != 'review' AND flag = 1").get().n,
+    total: db.prepare("SELECT count(*) n FROM items WHERE missing = 0 AND source != 'review'").get().n,
   };
 }
 
@@ -311,8 +311,9 @@ export function deleteBoard(id) {
 export function addToBoard(boardId, itemIds, caption = "") {
   const max = db.prepare("SELECT coalesce(max(position), 0) m FROM board_items WHERE board_id = ?").get(boardId).m;
   const ins = db.prepare("INSERT OR IGNORE INTO board_items (board_id, item_id, position, caption, added_at) VALUES (?, ?, ?, ?, ?)");
+  const promote = db.prepare("UPDATE items SET source='saved-review' WHERE id=? AND source='review'");
   let n = 0;
-  itemIds.forEach((iid, i) => { if (getItem(iid)) n += Number(ins.run(boardId, iid, max + i + 1, caption, Date.now()).changes); });
+  itemIds.forEach((iid, i) => { if (getItem(iid)) { promote.run(iid); n += Number(ins.run(boardId, iid, max + i + 1, caption, Date.now()).changes); } });
   db.prepare("UPDATE boards SET updated_at = ? WHERE id = ?").run(Date.now(), boardId);
   return n;
 }

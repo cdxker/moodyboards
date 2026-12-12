@@ -9,7 +9,7 @@ export function useKeyboard() {
     const onKey = (e: KeyboardEvent) => {
       const s = useMoody.getState();
       const el = e.target as HTMLElement | null;
-      if (el?.closest?.("input,textarea,select,[contenteditable=true]")) return;
+      if (document.querySelector("[data-slot=dialog-content]") || el?.closest?.("video,audio,input,textarea,select,[contenteditable=true]")) return;
       // Open menus, popovers and dialogs own their keys.
       if (s.picker || s.dialog || s.keysOpen || document.querySelector("[data-radix-popper-content-wrapper], [role=menu]")) return;
       const inGallery = s.route.name === "organize" || isBoardLike(s.route);
