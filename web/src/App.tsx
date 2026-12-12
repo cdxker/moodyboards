@@ -45,8 +45,8 @@ export function App() {
         >
           {route === "boards" ? <BoardsPage /> : (
             <>
-              {route === "board" && <BoardHeader />}
               {route === "board" && board && <Review key={board} board={board} />}
+              {route === "board" && <BoardHeader />}
               <Gallery scrollRoot={main} />
             </>
           )}
