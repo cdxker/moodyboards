@@ -36,7 +36,7 @@ const PLATES: [string, string?][] = [
   ["board"],
 ];
 
-const KIND_LINE: [string, string][] = [["image", "images"], ["song", "songs"], ["video", "videos"], ["audio", "recordings"], ["poem", "poems"]];
+const KIND_LINE: [string, string][] = [["image", "images"], ["song,audio", "audio"], ["video", "videos"], ["poem", "poems"]];
 
 const calm = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 const toIndex = () => document.getElementById("landing-index")?.scrollIntoView({ behavior: calm() ? "auto" : "smooth" });
@@ -140,7 +140,7 @@ export function Landing({ lib, appUrl }: { lib: Library; appUrl: string }) {
         <div className="ds-directory-head">
           <h2>Boards</h2>
           <span className="ds-num">
-            {KIND_LINE.filter(([k]) => kinds.get(k)).map(([k, word]) => `${kinds.get(k)!.toLocaleString()} ${word}`).join(", ")}
+            {KIND_LINE.map(([k, word]) => [k.split(",").reduce((n, x) => n + (kinds.get(x) || 0), 0), word] as const).filter(([n]) => n).map(([n, word]) => `${n.toLocaleString()} ${word}`).join(", ")}
           </span>
         </div>
         {tops.map((b) => (

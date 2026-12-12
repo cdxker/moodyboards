@@ -5,7 +5,7 @@ import { create } from "zustand";
 import { toast } from "sonner";
 import { api } from "./api";
 import { copyText, plural } from "./format";
-import type { Board, BoardWithItems, Facets, Item, ItemDetail, Kind, Selection, Size, Sort, View } from "./types";
+import type { Board, BoardWithItems, Facets, Item, ItemDetail, Selection, Size, Sort, View } from "./types";
 import { SIZES } from "./layout";
 
 // ---------- preferences ----------
@@ -43,7 +43,7 @@ export const idOf = (key: string) => String(key).split(":").pop()!;
 
 export type RouteName = "organize" | "boards" | "board" | "selection" | "design";
 export interface Route { name: RouteName; arg?: string }
-export interface Filters { kind: Kind | null; project: string | null; tag: string | null; query: string }
+export interface Filters { /** one kind, or several with commas (see KIND_FILTERS) */ kind: string | null; project: string | null; tag: string | null; query: string }
 export type PickerMode = "save" | "move" | "nest";
 export interface Picker { mode: PickerMode; ids: string[]; rect: DOMRect | null }
 export type Dialog =
@@ -77,7 +77,6 @@ export interface MoodyState {
   naturalVersion: number;
   openedFor: string | null;
   shuffleSeed: number;
-  filtersOpen: boolean;
   keysOpen: boolean;
   // preferences
   view: View;
@@ -117,7 +116,6 @@ export const useMoody = create<MoodyState>(() => ({
   naturalVersion: 0,
   openedFor: null,
   shuffleSeed: 1 + Math.floor(Math.random() * 1e6),
-  filtersOpen: false,
   keysOpen: false,
   view: prefs.get<View>("view", "masonry"),
   size: initialSize(),
@@ -239,8 +237,9 @@ export async function loadMore() {
 function boardView(items: Item[]) {
   const { f, likedOnly, bsort, shuffleSeed } = get();
   const terms = (f.query || "").toLowerCase().split(/\s+/).filter(Boolean);
+  const kinds = f.kind?.split(",");
   const out = items.filter((it) =>
-    it.flag >= 0 && (!likedOnly || it.flag === 1) && (!f.kind || it.kind === f.kind) && (!f.project || it.project === f.project) && (!f.tag || it.tags.includes(f.tag))
+    it.flag >= 0 && (!likedOnly || it.flag === 1) && (!kinds || kinds.includes(it.kind)) && (!f.project || it.project === f.project) && (!f.tag || it.tags.includes(f.tag))
     && terms.every((t) => `${it.title} ${it.project || ""} ${it.body || ""} ${it.tags.join(" ")} ${it.caption || ""}`.toLowerCase().includes(t)));
   if (bsort === "new") out.sort((a, b) => b.created_at - a.created_at);
   if (bsort === "old") out.sort((a, b) => a.created_at - b.created_at);
@@ -641,6 +640,12 @@ export function setFilter<K extends keyof Filters>(k: K, v: Filters[K]) {
   set((s) => ({ f: { ...s.f, [k]: v } }));
   scrollTop();
   if (get().route.name === "boards") return go("organize");
+  refresh();
+}
+/** Kind, project and tag off; what you typed in search stays. */
+export function clearFilters() {
+  set((s) => ({ f: { ...s.f, kind: null, project: null, tag: null } }));
+  scrollTop();
   refresh();
 }
 /** Re-run the current view after a filter, sort or Liked change: boards re-filter locally, Organize refetches. */

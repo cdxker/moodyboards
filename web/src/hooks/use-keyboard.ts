@@ -37,10 +37,7 @@ export function useKeyboard() {
       if (k === "ArrowRight" || k === "ArrowDown") { e.preventDefault(); return moveFocus(1); }
       if (k === "ArrowLeft" || k === "ArrowUp") { e.preventDefault(); return moveFocus(-1); }
       if ((k === "Enter" || k === " " || lower === "e") && s.focus) { e.preventDefault(); return void openDetail(idOf(s.focus), s.focus); }
-      if (k === "Escape") {
-        if (s.sel.size) return clearSel();
-        useMoody.setState({ filtersOpen: false });
-      }
+      if (k === "Escape" && s.sel.size) return clearSel();
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);

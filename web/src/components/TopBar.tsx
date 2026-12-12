@@ -8,8 +8,9 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { FilterMenu } from "@/components/FilterMenu";
 import { SidebarTrigger, useSidebar } from "@/components/ui/sidebar";
-import { copyText, kindName, plural } from "@/lib/format";
+import { copyText, kindFilterName, plural } from "@/lib/format";
 import type { Size, Sort, View } from "@/lib/types";
 import { boardPath, isBoardLike, reshuffle, setFilter, setSize, setSort, setView, toggleLiked, useMoody, type Filters } from "@/lib/store";
 import { FullIcon, SquareIcon, StaggeredIcon } from "@/components/icons";
@@ -97,8 +98,6 @@ function GalleryControls() {
   const shared = useMoody((s) => s.route.name === "selection");
   const total = useMoody((s) => s.total);
   const likedOnly = useMoody((s) => s.likedOnly);
-  const filtersOpen = useMoody((s) => s.filtersOpen);
-  const filtered = useMoody((s) => !!(s.f.query || s.f.kind || s.f.project || s.f.tag));
   return (
     <div className="flex flex-none items-center gap-x-5 max-lg:w-full max-lg:overflow-x-auto max-lg:pb-2 max-lg:[scrollbar-width:none]">
       <span className="flex-none text-xs text-faint tabular-nums max-lg:mr-auto">{plural(total, "item")}</span>
@@ -106,7 +105,7 @@ function GalleryControls() {
         <Button variant="word" size="word" onClick={() => copyText(location.origin + location.pathname).then(() => toast("Link copied"))}>Copy link</Button>
       )}
       <Button variant="word" size="word" aria-pressed={likedOnly} onClick={toggleLiked}>Liked</Button>
-      <Button variant="word" size="word" aria-pressed={filtersOpen || filtered} aria-expanded={filtersOpen} onClick={() => useMoody.setState({ filtersOpen: !filtersOpen })}>Filter</Button>
+      <FilterMenu />
       <SortMenu />
       <ViewControls />
     </div>
@@ -116,7 +115,7 @@ function GalleryControls() {
 function FilterChips() {
   const f = useMoody((s) => s.f);
   const chips: [keyof Filters, string][] = [];
-  if (f.kind) chips.push(["kind", kindName(f.kind, 2)]);
+  if (f.kind) chips.push(["kind", kindFilterName(f.kind)]);
   if (f.project) chips.push(["project", f.project]);
   if (f.tag) chips.push(["tag", "#" + f.tag]);
   return (
