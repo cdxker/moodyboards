@@ -198,12 +198,12 @@ export function reindex(log = console.log) {
   const seen = new Set([...scanMusicLab(log), ...scanPictures(log), ...scanPoetry(log)]);
   // Anything a scanner used to find but no longer does is marked missing (moved or deleted), never dropped.
   // Email items are synced incrementally (only new mail is fetched), so they are never swept here.
-  const scanned = db.prepare("SELECT id FROM items WHERE source NOT IN ('manual', 'email') AND missing = 0").all();
+  const scanned = db.prepare("SELECT id FROM items WHERE source NOT IN ('manual', 'email', 'review', 'saved-review') AND missing = 0").all();
   const mark = db.prepare("UPDATE items SET missing = 1 WHERE id = ?");
   let missing = 0;
   for (const { id } of scanned) if (!seen.has(id)) { mark.run(id); missing++; }
   // Manual items and saved email attachments: check their file still exists.
-  for (const r of db.prepare("SELECT id, path FROM items WHERE source IN ('manual', 'email') AND path IS NOT NULL").all()) {
+  for (const r of db.prepare("SELECT id, path FROM items WHERE source IN ('manual', 'email', 'review', 'saved-review') AND path IS NOT NULL").all()) {
     db.prepare("UPDATE items SET missing = ? WHERE id = ?").run(existsSync(r.path) ? 0 : 1, r.id);
   }
   if (first) {

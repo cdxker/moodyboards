@@ -122,7 +122,11 @@ export async function feedback(board, body, base, send = deliver) {
   if (!db.prepare("SELECT changes() n").get().n) throw invalid("Feedback already submitted.");
   const set = (status) => db.prepare("UPDATE feedback SET status=? WHERE id=?").run(status, id);
   try {
-    const lines = ["Denzell’s feedback on " + board.name, base + "/#board/" + board.id];
+    const lines = [
+      "Denzell’s feedback on " + board.name,
+      base + "/#board/" + board.id,
+      "For review drafts on this board, use the MoodyBoards MCP at " + base + "/mcp (add_item, then publish_result).",
+    ];
     if (result)
       lines.push(
         (right ? "Left · " : "") +
