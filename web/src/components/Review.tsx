@@ -1,15 +1,15 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeftRight, ChevronDown, ChevronUp, Copy, History, Link2 } from "lucide-react";
+import { ArrowLeftRight, ChevronDown, ChevronUp, Copy, History, Link2, MessageSquare } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
 import { Textarea } from "./ui/textarea";
 import { Comments, useComments, type Note } from "./Comments";
 import { api, fileUrl, thumbUrl } from "@/lib/api";
-import { useMoody, showHistory, renderBoard } from "@/lib/store";
+import { useMoody, showHistory, renderBoard, openDetail, positionKey } from "@/lib/store";
 import type { Item } from "@/lib/types";
 
-type Version = Pick<Item, "id" | "title" | "kind"> & {
+type Version = Pick<Item, "id" | "kind"> & {
   version: number;
   time: number;
   stage: string;
@@ -155,9 +155,19 @@ function Player({ board, current, prior }: { board: string; current: Version; pr
   const player = useRef<HTMLVideoElement & HTMLAudioElement>(null);
   const other = useRef<HTMLVideoElement>(null);
   const detail = useMoody((s) => s.detail?.id);
+  const count = useComments((s) =>
+    s.board === board ? s.notes.filter((n) => n.version === current.version).length : 0,
+  );
+  const key = positionKey(board, current.version);
+  function inspect() {
+    player.current?.pause();
+    remember();
+    void openDetail(current.id, undefined, current.version);
+  }
   useEffect(() => {
     if (detail) player.current?.pause();
-  }, [detail]);
+    else if (player.current?.readyState) resume();
+  }, [detail, key]);
   function sync() {
     const a = player.current,
       b = other.current;
@@ -167,24 +177,28 @@ function Player({ board, current, prior }: { board: string; current: Version; pr
     if (a.paused || a.currentTime >= b.duration) b.pause();
     else if (b.paused) void b.play().catch(() => {});
   }
-  const key = "position:" + board + ":" + current.version;
   function remember() {
     if (player.current) sessionStorage.setItem(key, String(player.current.currentTime));
   }
   function resume() {
     const t = Number(sessionStorage.getItem(key));
-    if (player.current && t > 0 && t < player.current.duration) player.current.currentTime = t;
+    if (player.current && t >= 0 && t <= player.current.duration && player.current.currentTime !== t)
+      player.current.currentTime = t;
   }
   return (
     <div className={prior ? "grid grid-cols-1 gap-4 md:grid-cols-2" : undefined}>
       <div className="min-w-0">
         {prior && <p className="mb-2 text-sm">{label(current)}</p>}
         {current.kind === "image" ? (
-          <img
-            src={fileUrl(current.id)}
-            className="mx-auto max-h-[65svh] object-contain"
-            alt={current.title || "Draft"}
-          />
+          <button
+            type="button"
+            disabled={!!prior}
+            className="block w-full enabled:cursor-zoom-in"
+            onClick={inspect}
+            aria-label="Open image details"
+          >
+            <img src={fileUrl(current.id)} className="mx-auto max-h-[65svh] object-contain" alt="" />
+          </button>
         ) : current.kind === "video" ? (
           <video
             ref={player}
@@ -237,10 +251,16 @@ function Player({ board, current, prior }: { board: string; current: Version; pr
           )}
         </div>
       )}
-      <div className={prior ? "min-w-0 md:col-span-2" : "min-w-0"}>
-        {prior && <p className="text-sm">Comment on {label(current)}</p>}
-        <Comments board={board} version={current.version} player={() => player.current} />
-      </div>
+      {prior ? (
+        <div className="min-w-0 md:col-span-2">
+          <p className="text-sm">Comment on {label(current)}</p>
+          <Comments board={board} version={current.version} player={() => player.current} />
+        </div>
+      ) : (
+        <Button {...word} className="mt-2" onClick={inspect} aria-haspopup="dialog">
+          <MessageSquare /> Details &amp; comments {count || ""}
+        </Button>
+      )}
     </div>
   );
 }
@@ -318,7 +338,7 @@ export function Review({ board }: { board: string }) {
   return (
     <div ref={panel} className="mb-5">
       <header className="mb-3 flex flex-wrap items-center gap-x-6 gap-y-1">
-        <h1 className="min-w-0 font-serif text-3xl tracking-tight [overflow-wrap:anywhere]">{title}</h1>
+        <h1 className="min-w-0 text-xl font-medium tracking-tight [overflow-wrap:anywhere]">{title}</h1>
         <AgentLink board={board} link={link} lastPoll={lastPoll} />
       </header>
       {(link || latest || showing) && (

@@ -68,7 +68,7 @@ export interface MoodyState {
   sel: Set<string>;
   anchor: string | null;
   focus: string | null;
-  detail: { id: string; key: string } | null;
+  detail: { id: string; key: string; version?: number } | null;
   detailItem: ItemDetail | null;
   picker: Picker | null;
   dialog: Dialog | null;
@@ -344,12 +344,24 @@ export async function route() {
 export const go = (hash: string) => { location.hash = hash; };
 
 // ---------- detail ----------
-export async function openDetail(id: string, key?: string) {
+export const positionKey = (board: string, version: number) => "position:" + board + ":" + version;
+
+export async function openDetail(id: string, key?: string, version?: number) {
   const s = get();
   key = key || (s.detail?.id === id ? s.detail.key : keyOf(s.items.find((x) => x.id === id) || { id }));
-  set({ detail: { id, key }, focus: key });
-  const it = await api<ItemDetail>("/items/" + id);
-  if (get().detail?.id !== id) return;
+  const detail = { id, key, version };
+  set({ detail, focus: version == null ? key : s.focus });
+  let it: ItemDetail;
+  try {
+    it = await api<ItemDetail>("/items/" + id);
+  } catch (error) {
+    if (get().detail === detail) {
+      closeDetail();
+      toast.error((error as Error).message);
+    }
+    return;
+  }
+  if (get().detail !== detail) return;
   set({ detailItem: it });
   if (!it.seen) {
     api("/items/" + id, { method: "PATCH", body: { seen: 1 } }).then(loadFacets).catch(() => {});
@@ -373,6 +385,7 @@ export function closeDetail() {
 }
 export function stepDetail(d: number) {
   const s = get();
+  if (s.detail?.version != null) return;
   const i = s.items.findIndex((x) => keyOf(x) === s.detail?.key);
   const n = s.items[i + d];
   if (n) openDetail(n.id, keyOf(n));

@@ -1,6 +1,6 @@
 # Comments on work in progress
 
-**Board** holds your picks and the latest published draft. Click the comment box below the player to pause video or audio, then post with **Comment** or Cmd/Ctrl+Enter. The time appears automatically. Click a posted time to revisit it. **Hide player** leaves the board name in place. If a new draft arrives while you watch, choose **View latest draft** to switch.
+**Board** holds your picks and the latest published draft. Choose **Details & comments** below the player to open the same viewer as a saved item. Video and audio pause where you are. Click the comment box and post with **Comment** or Cmd/Ctrl+Enter. The time appears automatically. Click a posted time to revisit it. **Hide player** leaves the board name in place. If a new draft arrives while you watch, choose **View latest draft** to switch.
 
 **History** opens to media returned by tools to the agent and its helpers. It also holds the draft selector and **Compare takes** when there are multiple versions. Comparison follows elapsed time, so different edits can drift apart narratively. The left player controls both and owns the sound and comment box.
 

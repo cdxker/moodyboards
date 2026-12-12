@@ -3,7 +3,6 @@ import { create } from "zustand";
 import { Button } from "./ui/button";
 import { Textarea } from "./ui/textarea";
 import { api } from "@/lib/api";
-import { cn } from "@/lib/utils";
 import { ago } from "@/lib/format";
 
 export type Note = { id: string; time: number; version?: number; ids: string[]; text: string; at?: number };
@@ -69,10 +68,7 @@ export function Comments({ board, ids = [], version, player, onPosted }: Props) 
   return (
     <section aria-label="Comments" className="my-3 min-w-0 text-sm">
       <form
-        className={cn(
-          "rounded-xs border focus-within:border-foreground/60",
-          version != null && "flex items-end",
-        )}
+        className="rounded-xs border focus-within:border-foreground/60"
         onSubmit={(e) => {
           e.preventDefault();
           void submit();
@@ -81,11 +77,7 @@ export function Comments({ board, ids = [], version, player, onPosted }: Props) 
         <Textarea
           aria-label="Add a comment"
           placeholder="Add a comment…"
-          rows={version != null ? 1 : undefined}
-          className={cn(
-            "max-h-36 resize-none rounded-none border-0 bg-transparent shadow-none focus-visible:ring-0 dark:bg-transparent",
-            version != null ? "min-h-10 min-w-0 flex-1" : "min-h-14",
-          )}
+          className="max-h-36 min-h-14 resize-none rounded-none border-0 bg-transparent shadow-none focus-visible:ring-0 dark:bg-transparent"
           maxLength={4000}
           value={text}
           readOnly={busy}
@@ -104,12 +96,7 @@ export function Comments({ board, ids = [], version, player, onPosted }: Props) 
             }
           }}
         />
-        <div
-          className={cn(
-            "flex items-center justify-between gap-2 px-2",
-            version != null ? "min-h-10 shrink-0" : "pb-2",
-          )}
-        >
+        <div className="flex items-center justify-between gap-2 px-2 pb-2">
           <span className="pl-1 text-xs text-muted-foreground">{at != null ? "At " + clock(at) : ""}</span>
           <Button size="sm" variant="default" type="submit" disabled={busy || !text.trim()}>
             {busy ? "Posting…" : "Comment"}
