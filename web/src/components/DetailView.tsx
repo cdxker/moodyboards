@@ -5,6 +5,7 @@ import { ChevronDown, Download, ExternalLink, Heart, MessageSquare, ThumbsDown, 
 import { useShallow } from "zustand/react/shallow";
 import { Comments } from "./Comments";
 import { Badge } from "@/components/ui/badge";
+import { VideoPlayer } from "./VideoPlayer";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
@@ -19,7 +20,7 @@ import { MiniThumb, SoundArt } from "@/components/media";
 
 type MediaRef = RefObject<HTMLAudioElement & HTMLVideoElement | null>;
 
-function Stage({ it, media, position }: { it: ItemDetail; media: MediaRef; position?: string }) {
+function Stage({ it, media, position, onComment }: { it: ItemDetail; media: MediaRef; position?: string; onComment?: (at: number) => void }) {
   // A published draft shares its playhead with the player underneath the viewer.
   useLayoutEffect(() => {
     const el = media.current;
@@ -41,7 +42,7 @@ function Stage({ it, media, position }: { it: ItemDetail; media: MediaRef; posit
   };
   const lifted = "relative max-h-[calc(100vh-64px)] max-w-full max-md:max-h-[calc(55vh-64px)]";
   let stage: React.ReactNode;
-  if (it.kind === "video") stage = <video ref={media} key={it.id} src={fileUrl(it.id)} poster={thumbUrl(it.id)} controls autoPlay={!position} preload="metadata" playsInline className={cn(lifted, "block object-contain")} />;
+  if (it.kind === "video") stage = <VideoPlayer key={it.id} id={it.id} media={media} detail autoPlay={!position} onComment={onComment} />;
   else if (it.kind === "image") stage = <img key={it.id} src={fileUrl(it.id)} alt="" className={cn(lifted, "block object-contain")} />;
   else if (it.kind === "poem") stage = <div className={cn(lifted, "w-[min(720px,100%)] overflow-y-auto border bg-background px-14 py-12 font-serif text-[18px] leading-[1.65] whitespace-pre-wrap text-foreground")}>{it.body}</div>;
   else if (it.kind === "email") stage = <iframe ref={frame} onLoad={onFrameLoad} src={`/email/${it.id}`} title={it.title || "Email"} className={cn(lifted, "h-[calc(100vh-64px)] w-[min(760px,100%)] border bg-white")} />;
@@ -78,8 +79,9 @@ function SaveBar({ it }: { it: ItemDetail }) {
   );
 }
 
-function Panel({ it, media, version, title }: { it: ItemDetail; media: MediaRef; version?: number; title: string }) {
+function Panel({ it, media, version, title, focusAt }: { it: ItemDetail; media: MediaRef; version?: number; title: string; focusAt?: { at: number } }) {
   const board = useMoody(s=>s.route.name === "board" ? s.board : null);
+  const focusComment = useMoody(s => s.detail?.focusComment);
   const [note, setNote] = useState(it.note || "");
   const [tag, setTag] = useState("");
   useEffect(() => setNote(it.note || ""), [it.id, it.note]);
@@ -121,7 +123,7 @@ function Panel({ it, media, version, title }: { it: ItemDetail; media: MediaRef;
         </div>
       )}
       {board && (
-        <Comments key={version ?? it.id} board={board} version={version}
+        <Comments key={version ?? it.id} board={board} version={version} autoFocus={focusComment} focusAt={focusAt}
           ids={version == null ? [it.id] : undefined} player={() => media.current} />
       )}
       <label htmlFor="noteIn" className="mt-3 text-sm text-muted-foreground">Library note</label>
@@ -185,7 +187,8 @@ export function DetailView() {
   const detail = useMoody((s) => s.detail);
   const it = useMoody((s) => s.detailItem);
   const media = useRef<HTMLAudioElement & HTMLVideoElement>(null);
-  const board = useMoody((s) => s.board);
+  const board = useMoody((s) => s.route.name === "board" ? s.board : null);
+  const [comment, setComment] = useState<{ target: typeof detail; at: number }>();
   const name = useMoody((s) => s.boards.find((b) => b.id === s.board)?.name ?? s.boardData?.name);
   if (!detail) return null;
   const draft = detail.version != null;
@@ -195,10 +198,12 @@ export function DetailView() {
     <div role="dialog" aria-modal="true" aria-label={title}
       className={cn("fixed inset-0 z-40 grid bg-background max-md:grid-cols-1 max-md:grid-rows-[55vh_auto] max-md:overflow-y-auto",
         draft ? "md:grid-cols-[minmax(0,1fr)_340px]" : "md:grid-cols-[minmax(0,1fr)_340px_80px]")}>
-      {it ? <Stage it={it} media={media} position={position} /> : <div />}
+      {it ? <Stage it={it} media={media} position={position}
+        onComment={board ? (at) => setComment({ target: detail, at }) : undefined} /> : <div />}
       <Button size="icon" title="Close (Esc)" aria-label="Close" onClick={closeDetail}
         className={cn("absolute top-4 right-4 z-10 bg-background", draft ? "md:right-[356px]" : "md:right-[436px]")}><X /></Button>
-      {it ? <Panel it={it} media={media} version={detail.version} title={title} /> : <aside className="border-l" />}
+      {it ? <Panel it={it} media={media} version={detail.version} title={title}
+        focusAt={comment?.target === detail ? comment : undefined} /> : <aside className="border-l" />}
       {!draft && <Filmstrip />}
     </div>
   );

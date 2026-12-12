@@ -2,6 +2,10 @@
 
 **Board** holds your picks and the latest published draft. Choose **Details & comments** below the player to open the same viewer as a saved item. Video and audio pause where you are. Click the comment box and post with **Comment** or Cmd/Ctrl+Enter. The time appears automatically. Click a posted time to revisit it. **Hide player** leaves the board name in place. If a new draft arrives while you watch, choose **View latest draft** to switch.
 
+Hover over a photo in **Board** or **History** and click the speech bubble beside the heart to start a comment. For video, hover over the timeline and click the bubble at the time you want. The bubble in the toolbar uses the current frame. Both pause playback. Picking another time with the bubble moves your draft to that time. Scrubbing alone leaves its timestamp in place.
+
+The board and library players share a playback speed setting from 0.25× to 2×. Choose the repeat icon to loop a video. With the timeline focused, the left and right arrow keys move one second at a time.
+
 In **Board order**, click a section heading to fold it. Right-click or long-press the heading to copy its link. The link opens the parent board and scrolls to the expanded section.
 
 **History** opens to media returned by tools to the agent and its helpers. It also holds the draft selector and **Compare takes** when there are multiple versions. Comparison follows elapsed time, so different edits can drift apart narratively. The left player controls both and owns the sound and comment box.

@@ -1,9 +1,9 @@
 // The one tile, used by every gallery: a square-cornered picture with its title underneath (a caption you can edit
-// on boards), and two small paper squares on hover, select and like. Nothing else sits on the art. Its box comes from lib/layout.ts, so it is placed at its final size before its picture loads. The picture
+// on boards), and small controls for selection, commenting and liking. Its box comes from lib/layout.ts, so it is placed at its final size before its picture loads. The picture
 // fades in over a blurred 16px preview; a picture seen once shows at once on any redraw.
 import { memo, useRef, useState } from "react";
 import { useComments } from "../Comments";
-import { Check, Heart, MessageSquare } from "lucide-react";
+import { Check, Heart, MessageSquare, Play } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { fileUrl, thumbUrl } from "@/lib/api";
 import { kindName } from "@/lib/format";
@@ -30,7 +30,7 @@ export interface TileProps {
   onDragEnd?: () => void;
 }
 
-/** A small paper square on top of a picture: select on the left, like on the right. */
+/** A small paper square on top of a picture: select on the left, comment and like on the right. */
 const mark = "absolute top-2 grid size-6 place-items-center rounded-xs bg-background text-ink opacity-0 transition-opacity group-hover/tile:opacity-100 focus-visible:opacity-100";
 
 function TileImpl(p: TileProps) {
@@ -42,6 +42,7 @@ function TileImpl(p: TileProps) {
   const [broken, setBroken] = useState(false);
   const [cap, setCap] = useState(it.caption || "");
   const videoRef = useRef<HTMLVideoElement>(null);
+  const previewBar = useRef<HTMLSpanElement>(null);
 
   const onLoad = (e: React.SyntheticEvent<HTMLImageElement>) => {
     const img = e.currentTarget;
@@ -56,13 +57,26 @@ function TileImpl(p: TileProps) {
     if ((e.target as HTMLElement).closest("input,button,video[controls],audio")) return;
     if (p.selecting) return toggleSel(tileKey, e.shiftKey);
     useMoody.setState({ focus: tileKey });
+    videoRef.current?.pause();
     openDetail(it.id, tileKey);
   };
 
   const hasPreview = !!it.lqip && !settled;
   let media: React.ReactNode;
   if (it.kind === "video") {
-    media = <video ref={videoRef} src={fileUrl(it.id)} poster={thumbUrl(it.id)} muted loop playsInline preload="none" className="relative block size-full object-cover" />;
+    media = <>
+      <video ref={videoRef} src={fileUrl(it.id)} poster={thumbUrl(it.id)} muted loop playsInline preload="none"
+        className="relative block size-full object-cover"
+        onTimeUpdate={({ currentTarget: v }) => {
+          if (previewBar.current && v.duration) previewBar.current.style.transform = `scaleX(${v.currentTime / v.duration})`;
+        }} />
+      <span className="pointer-events-none absolute bottom-2 left-2 grid size-6 place-items-center rounded-xs bg-background text-foreground group-hover/tile:opacity-0">
+        <Play className="size-3 fill-current" />
+      </span>
+      <span className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 bg-background opacity-0 group-hover/tile:opacity-100">
+        <span ref={previewBar} className="block size-full origin-left [transform:scaleX(0)] bg-foreground" />
+      </span>
+    </>;
   } else if (it.kind === "poem") {
     media = (
       <div className="relative h-full overflow-hidden bg-surface px-5 py-5 font-serif text-[15px] leading-[1.55] whitespace-pre-wrap text-foreground after:absolute after:inset-x-0 after:bottom-0 after:h-14 after:bg-linear-to-b after:from-transparent after:to-surface">
@@ -133,13 +147,28 @@ function TileImpl(p: TileProps) {
         >
           {p.selected && <Check className="size-3.5 [stroke-width:2.25]" />}
         </button>
+        {board && it.kind === "image" && (
+          <button
+            type="button"
+            title="Add a comment"
+            aria-label="Add a comment"
+            aria-haspopup="dialog"
+            className={cn(mark, "right-10 after:absolute after:-inset-1", p.focused && "opacity-100")}
+            onClick={(e) => {
+              e.stopPropagation();
+              void openDetail(it.id, tileKey, undefined, true);
+            }}
+          >
+            <MessageSquare className="size-3.5" />
+          </button>
+        )}
         <button
           type="button"
           onClick={(e) => { e.stopPropagation(); toggleLike(it.id); }}
           title="Like (L)"
           aria-label="Like"
           aria-pressed={it.flag === 1}
-          className={cn(mark, "right-2 after:absolute after:-inset-2", p.focused && "opacity-100")}
+          className={cn(mark, "right-2 after:absolute after:-inset-2 after:-left-1", p.focused && "opacity-100")}
         >
           <Heart className={cn("size-3.5", it.flag === 1 && "fill-current")} />
         </button>

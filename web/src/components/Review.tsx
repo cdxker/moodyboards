@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeftRight, ChevronDown, ChevronUp, Copy, History, Link2, MessageSquare } from "lucide-react";
 import { toast } from "sonner";
+import { VideoPlayer } from "./VideoPlayer";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
 import { Textarea } from "./ui/textarea";
@@ -154,6 +155,7 @@ function AgentLink({
 function Player({ board, current, prior }: { board: string; current: Version; prior?: Version }) {
   const player = useRef<HTMLVideoElement & HTMLAudioElement>(null);
   const other = useRef<HTMLVideoElement>(null);
+  const [comment, setComment] = useState<{ at: number }>();
   const detail = useMoody((s) => s.detail?.id);
   const count = useComments((s) =>
     s.board === board ? s.notes.filter((n) => n.version === current.version).length : 0,
@@ -168,10 +170,12 @@ function Player({ board, current, prior }: { board: string; current: Version; pr
     if (detail) player.current?.pause();
     else if (player.current?.readyState) resume();
   }, [detail, key]);
+  useEffect(() => setComment(undefined), [!!prior]);
   function sync() {
     const a = player.current,
       b = other.current;
     if (!a || !b || !Number.isFinite(b.duration)) return;
+    if (b.playbackRate !== a.playbackRate) b.playbackRate = a.playbackRate;
     if (Math.abs(Math.min(a.currentTime, b.duration) - b.currentTime) > 0.06)
       b.currentTime = Math.min(a.currentTime, b.duration);
     if (a.paused || a.currentTime >= b.duration) b.pause();
@@ -200,26 +204,8 @@ function Player({ board, current, prior }: { board: string; current: Version; pr
             <img src={fileUrl(current.id)} className="mx-auto max-h-[65svh] object-contain" alt="" />
           </button>
         ) : current.kind === "video" ? (
-          <video
-            ref={player}
-            className="aspect-video max-h-[65svh] w-full bg-black object-contain"
-            playsInline
-            controls
-            preload="metadata"
-            poster={thumbUrl(current.id)}
-            src={fileUrl(current.id)}
-            onLoadedMetadata={resume}
-            onTimeUpdate={sync}
-            onSeeked={() => {
-              remember();
-              sync();
-            }}
-            onPlay={sync}
-            onPause={() => {
-              remember();
-              sync();
-            }}
-          />
+          <VideoPlayer id={current.id} media={player} onReady={resume} onRemember={remember} onSync={sync}
+            onComment={(at) => setComment({ at })} />
         ) : (
           <audio
             ref={player}
@@ -254,8 +240,12 @@ function Player({ board, current, prior }: { board: string; current: Version; pr
       {prior ? (
         <div className="min-w-0 md:col-span-2">
           <p className="text-sm">Comment on {label(current)}</p>
-          <Comments board={board} version={current.version} player={() => player.current} />
+          <Comments board={board} version={current.version} player={() => player.current} focusAt={comment} />
         </div>
+      ) : comment ? (
+        <Comments board={board} version={current.version} player={() => player.current} focusAt={comment}
+          onDismiss={() => setComment(undefined)}
+          onPosted={() => { setComment(undefined); toast.success("Comment posted"); }} />
       ) : (
         <Button {...word} className="mt-2" onClick={inspect} aria-haspopup="dialog">
           <MessageSquare /> Details &amp; comments {count || ""}

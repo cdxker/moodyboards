@@ -1,13 +1,13 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { create } from "zustand";
 import { Button } from "./ui/button";
 import { Textarea } from "./ui/textarea";
 import { api } from "@/lib/api";
-import { ago } from "@/lib/format";
+import { ago, playbackClock } from "@/lib/format";
 
 export type Note = { id: string; time: number; version?: number; ids: string[]; text: string; at?: number };
 export const useComments = create<{ board: string; notes: Note[] }>(() => ({ board: "", notes: [] }));
-const clock = (at: number) => Math.floor(at / 60) + ":" + String(Math.floor(at) % 60).padStart(2, "0");
+const clock = (at: number) => playbackClock(at, true);
 const requestId = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) => n.toString(16).padStart(2, "0")).join("");
 
@@ -16,10 +16,13 @@ type Props = {
   ids?: string[];
   version?: number;
   player?: () => HTMLMediaElement | null;
+  autoFocus?: boolean;
+  focusAt?: { at: number };
+  onDismiss?: () => void;
   onPosted?: () => void;
 };
 
-export function Comments({ board, ids = [], version, player, onPosted }: Props) {
+export function Comments({ board, ids = [], version, player, autoFocus, focusAt, onDismiss, onPosted }: Props) {
   // Keep unsent words and their original playback position while browsing other media.
   const key = "comment:" + board + ":" + (version ?? ids.join(","));
   const [draft] = useState<{ text: string; at?: number }>(() =>
@@ -30,6 +33,18 @@ export function Comments({ board, ids = [], version, player, onPosted }: Props) 
   const [error, setError] = useState("");
   const [at, setAt] = useState<number | undefined>(draft.at);
   const request = useRef<{ key: string; id: string } | null>(null);
+  const field = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (!focusAt) return;
+    field.current?.focus({ preventScroll: true });
+    field.current?.form?.scrollIntoView({ block: "nearest" });
+    // A deliberate timeline pick can reposition an existing draft. Ordinary
+    // playback and refocusing the field leave its timestamp alone.
+    const next = Math.round(focusAt.at * 1000) / 1000;
+    setAt(next);
+    const saved = sessionStorage.getItem(key);
+    if (saved) sessionStorage.setItem(key, JSON.stringify({ ...JSON.parse(saved), at: next }));
+  }, [focusAt, key]);
   const data = useComments();
   const notes =
     data.board !== board || onPosted
@@ -39,7 +54,7 @@ export function Comments({ board, ids = [], version, player, onPosted }: Props) 
     const el = player?.();
     if (!el) return;
     el.pause();
-    if (!text) setAt(Math.floor(el.currentTime * 1000) / 1000);
+    if (!text && (!focusAt || at == null)) setAt(Math.round(el.currentTime * 1000) / 1000);
   }
   async function submit() {
     if (busy || !text.trim()) return;
@@ -75,6 +90,8 @@ export function Comments({ board, ids = [], version, player, onPosted }: Props) 
         }}
       >
         <Textarea
+          ref={field}
+          autoFocus={autoFocus}
           aria-label="Add a comment"
           placeholder="Add a comment…"
           className="max-h-36 min-h-14 resize-none rounded-none border-0 bg-transparent shadow-none focus-visible:ring-0 dark:bg-transparent"
@@ -98,6 +115,8 @@ export function Comments({ board, ids = [], version, player, onPosted }: Props) 
         />
         <div className="flex items-center justify-between gap-2 px-2 pb-2">
           <span className="pl-1 text-xs text-muted-foreground">{at != null ? "At " + clock(at) : ""}</span>
+          {onDismiss && <Button type="button" size="sm" variant="ghost" className="ml-auto"
+            disabled={busy} onClick={onDismiss}>Close</Button>}
           <Button size="sm" variant="default" type="submit" disabled={busy || !text.trim()}>
             {busy ? "Posting…" : "Comment"}
           </Button>
