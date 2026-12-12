@@ -9,7 +9,7 @@ import { fileUrl, thumbUrl } from "@/lib/api";
 import { kindName } from "@/lib/format";
 import { CAP_H, type Box } from "@/lib/layout";
 import type { Item } from "@/lib/types";
-import { learnRatio, openDetail, seenPics, setCaption, toggleLike, toggleSel, useMoody } from "@/lib/store";
+import { learnRatio, openDetail, seenPics, setCaption, toggleLike, toggleSel, useMoody, useRating } from "@/lib/store";
 import { SoundArt } from "@/components/media";
 
 export interface TileProps {
@@ -35,6 +35,7 @@ const mark = "absolute top-2 grid size-6 place-items-center rounded-xs bg-backgr
 
 function TileImpl(p: TileProps) {
   const { item: it, tileKey, box } = p;
+  const { flag, failed } = useRating(it);
   const board = useMoody(s=>s.route.name==="board"?s.board:null);
   const count = useComments(s=>board===s.board?s.notes.filter(n=>n.ids.includes(it.id)).length:0);
   const [loaded, setLoaded] = useState(() => seenPics.has(it.id));
@@ -165,12 +166,14 @@ function TileImpl(p: TileProps) {
         <button
           type="button"
           onClick={(e) => { e.stopPropagation(); toggleLike(it.id); }}
-          title="Like (L)"
+          title={failed ? "Couldn’t save. Click to try again" : flag === 1 ? "Unlike" : "Like (L)"}
           aria-label="Like"
-          aria-pressed={it.flag === 1}
-          className={cn(mark, "right-2 after:absolute after:-inset-2 after:-left-1", p.focused && "opacity-100")}
+          aria-description={failed ? "Couldn’t save. Try again." : undefined}
+          aria-pressed={flag === 1}
+          className={cn(mark, "like-button right-2 after:absolute after:-inset-2 after:-left-1", (p.focused || flag === 1 || failed) && "opacity-100")}
         >
-          <Heart className={cn("size-3.5", it.flag === 1 && "fill-current")} />
+          <Heart className="size-3.5" />
+          {failed && <span className="like-error" aria-hidden>!</span>}
         </button>
       </div>
       <div className="flex h-7 items-end gap-2 text-xs text-muted-foreground transition-colors group-hover/tile:text-ink">
@@ -188,7 +191,6 @@ function TileImpl(p: TileProps) {
           <span className="min-w-0 flex-1 truncate" title={it.title || undefined}>{it.title || "Untitled"}</span>
         )}
         {count>0 && <span className="flex items-center gap-1 text-xs" aria-label={count+" comments"}><MessageSquare className="size-3"/>{count}</span>}
-        {it.flag === 1 && <Heart aria-label="Liked" className="mb-[3px] size-[11px] flex-none fill-current text-ink" />}
         {it.kind !== "image" && <span className="flex-none text-faint">{kindName(it.kind)}</span>}
       </div>
     </div>

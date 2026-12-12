@@ -14,9 +14,9 @@ Open an item in either view to comment, see its comments, or save it to any boar
 
 ## Following a board
 
-Choose **Link to agent** and **Copy skill**. Paste it into the working Codex, Claude or Fable session once. Comments stay in SQLite until read and remain available afterwards. Posting never sends a chat message, starts an idle session, or interrupts a render. An agent needs to check the feed to see new comments. The last check time reflects polling since the server started. It cannot tell you whether the agent acted.
+Choose **Link to agent** and **Copy skill**. Paste it into the working Codex, Claude or Fable session once. Comments stay in SQLite until read and remain available afterwards. Posting never sends a chat message, starts an idle session, or interrupts a render. An agent needs to check the feed to see new comments. On a linked board, the header shows the provider, thread name and last feed check. Open it to jump to the thread or copy instructions. A new comment waits for pickup until a reader fetches that specific comment. **Fetched** means a reader requested it. **Picked up by Codex** means the reader also supplied the linked thread ID. These receipts survive restarts and do not confirm that an edit was made. Older comments without receipts have no status.
 
-On the board server's MCP endpoint, call `watch_board` with the board ID. To capture media in History, include your own local T3 thread UUID on the first call if capture is unassigned. A second reader can follow comments without changing the capture source. To stop capture, open **Link to agent** and choose **Stop capture**. This clears the History index. Saved items, drafts and comments remain.
+On the board server's MCP endpoint, call `watch_board` with the board ID. To capture media in History, include your own local T3 thread UUID on the first call if capture is unassigned. The linked thread can keep passing its own UUID on subsequent calls to identify its pickups. A second reader can follow comments without changing the capture source. To stop capture, open **Link to agent** and choose **Stop capture**. This clears the History index. Saved items, drafts and comments remain.
 
 ```json
 {"board":"<board ID>","after":0,"waitSeconds":20}

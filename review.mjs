@@ -3,7 +3,7 @@ import { extname } from "node:path";
 import { copyFile, stat } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import * as D from "./db.mjs";
-import { connect, connection, history, invalid, refresh, snapshotPath } from "./capture.mjs";
+import { connect, connection, history, invalid, refresh, snapshotPath, threadUrl } from "./capture.mjs";
 
 const { db } = D;
 db.exec(`
@@ -12,6 +12,14 @@ db.exec(`
    board TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE, time INTEGER NOT NULL, payload TEXT NOT NULL
  );
  CREATE INDEX IF NOT EXISTS board_comments ON comments(board,seq);
+ CREATE TABLE IF NOT EXISTS comment_receipts (
+   seq INTEGER PRIMARY KEY REFERENCES comments(seq) ON DELETE CASCADE,
+   fetched_at INTEGER, thread TEXT
+ );
+ CREATE TABLE IF NOT EXISTS feed_checks (
+   board TEXT PRIMARY KEY REFERENCES boards(id) ON DELETE CASCADE,
+   checked_at INTEGER NOT NULL
+ );
  CREATE TABLE IF NOT EXISTS results (
    version INTEGER PRIMARY KEY, board TEXT REFERENCES boards(id) ON DELETE CASCADE,
    item TEXT REFERENCES items(id), stage TEXT, time INTEGER, take INTEGER, changes TEXT
@@ -59,6 +67,7 @@ export async function publish(board, id, stage = "Draft", changes = "", sameTake
 }
 export function review(board) {
   const link = connection(board) ?? null;
+  if (link) link.url = threadUrl(link.thread);
   const versions = db
     .prepare(
       `SELECT r.version,r.stage,r.take,r.changes,r.time,i.kind,i.id,i.title FROM results r
@@ -68,15 +77,16 @@ export function review(board) {
   // Old notes stay visible on the original assets, but are never replayed to watchers.
   const notes = db
     .prepare(
-      `SELECT id,time,payload FROM comments WHERE board=?
-    UNION ALL SELECT id,time,payload FROM feedback WHERE board=? ORDER BY time DESC`,
+      `SELECT id,time,payload,r.seq IS NOT NULL AS tracked,r.fetched_at AS fetchedAt,r.thread AS fetchedBy
+    FROM comments c LEFT JOIN comment_receipts r ON c.seq=r.seq WHERE c.board=?
+    UNION ALL SELECT id,time,payload,0,NULL,NULL FROM feedback WHERE board=? ORDER BY time DESC`,
     )
     .all(board, board)
     .map(({ payload, ...row }) => ({ ...row, ...JSON.parse(payload) }));
-  return { link, versions, notes, history: history(board), lastPoll: lastPoll.get(board) || null };
+  const lastPoll = db.prepare("SELECT checked_at FROM feed_checks WHERE board=?").get(board)?.checked_at ?? null;
+  return { link, versions, notes, history: history(board), lastPoll };
 }
 
-const lastPoll = new Map();
 export function comment(board, { id, ids = [], version, at, text }) {
   if (
     typeof id !== "string" ||
@@ -118,9 +128,12 @@ export function comment(board, { id, ids = [], version, at, text }) {
     )
       throw invalid("Invalid playback position.");
   }
-  return db
+  const seq = db
     .prepare("INSERT INTO comments(board,id,time,payload) VALUES (?,?,?,?)")
     .run(board, id, Date.now(), payload).lastInsertRowid;
+  // Pre-existing notes have no tracking record until they are actually fetched.
+  db.prepare("INSERT INTO comment_receipts(seq) VALUES (?)").run(seq);
+  return seq;
 }
 
 function asset(id) {
@@ -149,13 +162,14 @@ export async function watchBoard(board, { after = 0, waitSeconds = 0, thread } =
     } else if (c.thread !== thread)
       throw invalid("Another agent is already capturing media here. Omit thread to read comments only.");
   }
+  db.prepare(`INSERT INTO feed_checks(board,checked_at) VALUES (?,?)
+    ON CONFLICT(board) DO UPDATE SET checked_at=excluded.checked_at`).run(board, Date.now());
   const until = Date.now() + waitSeconds * 1000;
   const query = db.prepare(
     "SELECT seq,time,payload FROM comments WHERE board=? AND seq>? ORDER BY seq LIMIT 50",
   );
   let rows;
   do {
-    lastPoll.set(board, Date.now());
     rows = query.all(board, after);
     if (rows.length || Date.now() >= until) break;
     await delay(400);
@@ -175,6 +189,13 @@ export async function watchBoard(board, { after = 0, waitSeconds = 0, thread } =
       items: ids.map(asset),
     };
   });
+  // Only mark rows in this response. A high cursor or empty check proves nothing
+  // about earlier comments. Unidentified readers must not be attributed to a thread.
+  const checked = Date.now();
+  const receipt = db.prepare(`INSERT INTO comment_receipts(seq,fetched_at,thread) VALUES (?,?,?)
+    ON CONFLICT(seq) DO UPDATE SET fetched_at=excluded.fetched_at,thread=excluded.thread
+    WHERE fetched_at IS NULL OR (thread IS NULL AND excluded.thread IS NOT NULL)`);
+  for (const { seq } of comments) receipt.run(seq, checked, thread ?? null);
   return { board, comments, after: comments.at(-1)?.seq ?? after };
 }
 

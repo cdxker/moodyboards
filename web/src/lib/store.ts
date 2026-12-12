@@ -461,36 +461,77 @@ export function moveFocus(d: number) {
 const withPatch = (items: Item[], ids: string[], body: Partial<Item>) =>
   items.map((it) => (ids.includes(it.id) ? { ...it, ...body } : it));
 
-export async function patch(ids: string[], body: Partial<Item>) {
-  if (!ids.length) return;
-  await Promise.all(ids.map((id) => api("/items/" + id, { method: "PATCH", body })));
+// Keep the heart responsive while serializing writes to the same item.
+// Each view (including repeated tiles and the open viewer) sees the same pending choice.
+type FlagEdit = { flag: number; failed?: boolean };
+const useFlagEdits = create<Map<string, FlagEdit>>(() => new Map());
+const writes = new Map<string, Promise<void>>();
+
+export function useRating(it: Item) {
+  const edit = useFlagEdits((edits) => edits.get(it.id));
+  return { flag: edit && !edit.failed ? edit.flag : it.flag, failed: edit?.failed && edit.flag !== -1, dislikeFailed: edit?.failed && edit.flag === -1 };
+}
+
+function applyPatch(ids: string[], body: Partial<Item>) {
   const s = get();
-  const next: Partial<MoodyState> = { items: withPatch(s.items, ids, body) }; // every copy on a project
-  if (s.historyItems) next.historyItems = withPatch(s.historyItems,ids,body);
+  const next: Partial<MoodyState> = { items: withPatch(s.items, ids, body) };
+  if (s.historyItems) next.historyItems = withPatch(s.historyItems, ids, body);
   if (s.boardData) next.boardData = { ...s.boardData, items: withPatch(s.boardData.items, ids, body) };
   if (s.selData) next.selData = { ...s.selData, items: withPatch(s.selData.items, ids, body) };
-  if ("flag" in body && (body.flag === -1 || (s.likedOnly && body.flag === 0)) && !s.detail) { // gone from this view
-    next.items = next.items!.filter((x) => !ids.includes(x.id));
-    next.sel = new Set([...s.sel].filter((k) => !ids.includes(idOf(k))));
-    next.total = Math.max(0, s.total - ids.length);
+  if (s.detailItem && ids.includes(s.detailItem.id)) next.detailItem = { ...s.detailItem, ...body };
+  if (!s.detail && (body.flag === -1 || (s.likedOnly && body.flag === 0))) {
+    const edits = useFlagEdits.getState();
+    const removed = new Set(s.items.filter((x) => ids.includes(x.id) && edits.get(x.id)?.flag === body.flag).map((x) => x.id));
+    next.items = next.items!.filter((x) => !removed.has(x.id));
+    next.sel = new Set([...s.sel].filter((k) => !removed.has(idOf(k))));
+    next.total = Math.max(0, s.total - removed.size);
+    if (s.route.name === "organize") next.offset = Math.max(0, s.offset - removed.size);
   }
   set(next);
-  if (s.detail) refreshDetail();
-  if ("flag" in body) {
-    loadFacets();
-    const what = ({ 1: "Liked", "-1": "Disliked, hidden from your library", 0: "Cleared" } as Record<string, string>)[String(body.flag)];
-    toast(ids.length > 1 ? `${what} · ${ids.length} items` : what);
+}
+
+export async function patch(ids: string[], body: Partial<Item>) {
+  if (!ids.length) return;
+  const save = (id: string) => api("/items/" + id, { method: "PATCH", body });
+  if (body.flag == null) {
+    await Promise.all(ids.map(save));
+    applyPatch(ids, body);
+    return;
   }
+
+  const edit = { flag: body.flag };
+  const edits = new Map(useFlagEdits.getState());
+  for (const id of ids) edits.set(id, edit);
+  useFlagEdits.setState(edits, true);
+  const pending = ids.map((id) => writes.get(id));
+  const done = Promise.allSettled(ids.map(async (id, i) => {
+    await pending[i];
+    return save(id);
+  })).then((results) => {
+    const saved = ids.filter((_, i) => results[i].status === "fulfilled");
+    if (saved.length) applyPatch(saved, body);
+    const next = new Map(useFlagEdits.getState());
+    ids.forEach((id, i) => {
+      if (next.get(id) !== edit) return;
+      writes.delete(id);
+      if (results[i].status === "rejected") next.set(id, { ...edit, failed: true });
+      else next.delete(id);
+    });
+    useFlagEdits.setState(next, true);
+    if (body.flag === -1 && saved.length) void loadFacets();
+  });
+  for (const id of ids) writes.set(id, done);
+  return done;
 }
-/** Heart: like, or clear a like. */
-export function toggleLike(id: string) {
-  const it = get().items.find((x) => x.id === id) || (get().detailItem?.id === id ? get().detailItem : null);
-  return patch([id], { flag: it?.flag === 1 ? 0 : 1 });
-}
+
 export function setFlag(id: string, f: 1 | -1) {
-  const it = get().detailItem?.id === id ? get().detailItem : get().items.find((x) => x.id === id);
-  return patch([id], { flag: it?.flag === f ? 0 : f });
+  const s = get();
+  const it = s.detailItem?.id === id ? s.detailItem : s.items.find((x) => x.id === id);
+  const edit = useFlagEdits.getState().get(id);
+  const flag = edit && !edit.failed ? edit.flag : it?.flag;
+  return patch([id], { flag: flag === f ? 0 : f });
 }
+export const toggleLike = (id: string) => setFlag(id, 1);
 export async function saveNote(id: string, note: string) {
   await api("/items/" + id, { method: "PATCH", body: { note } });
 }

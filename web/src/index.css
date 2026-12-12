@@ -190,3 +190,23 @@
     transform: scale(1.15);
   }
 }
+
+/* Keep like feedback on the heart. The hit area never moves. */
+.like-button[aria-pressed="true"] > svg {
+  color: #f33722;
+  fill: currentColor;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .like-button > svg { transition: transform 165ms cubic-bezier(.2, 1.6, .4, 1); }
+  .like-button:active > svg { transform: scale(.8); transition-duration: 55ms; }
+}
+.like-error {
+  position: absolute;
+  right: -3px;
+  top: -3px;
+  background: var(--foreground);
+  color: var(--background);
+  border-radius: 50%;
+  font: bold 10px/13px sans-serif;
+  width: 13px;
+}
