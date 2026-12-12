@@ -1,7 +1,7 @@
 // Keyboard shortcuts for the gallery and the detail view. "[" (sidebar) is handled by the shadcn SidebarProvider.
 import { useEffect } from "react";
 import {
-  clearSel, closeDetail, isBoardLike, moveFocus, openDetail, openPicker, patch, quickSave, selectAll, stepDetail, targetIds, toggleSel, useMoody, idOf,
+  clearSel, closeDetail, isBoardLike, moveFocus, openDetail, openPicker, patch, quickSave, selectAll, stepDetail, targetIds, toggleSel, toggleTheme, useMoody, idOf,
 } from "@/lib/store";
 
 export function useKeyboard() {
@@ -20,6 +20,7 @@ export function useKeyboard() {
       const k = e.key, lower = k.toLowerCase(), ids = targetIds();
       if (k === "/") { e.preventDefault(); return document.getElementById("search")?.focus(); }
       if (k === "?") return useMoody.setState({ keysOpen: true });
+      if (lower === "t") return toggleTheme();
       if (!inGallery && !s.detail) return;
       if (lower === "x" && !s.detail && s.focus) return toggleSel(s.focus);
       if (lower === "l" || lower === "p") return void patch(ids, { flag: 1 });

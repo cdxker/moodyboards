@@ -12,6 +12,10 @@ export const isTexty = (it: Pick<Item, "kind">) => it.kind === "poem" || it.kind
 /** Sound with no cover art. */
 export const isBareAudio = (it: Pick<Item, "kind" | "thumb_url">) => it.kind === "audio" && !it.thumb_url;
 
+/** Has a picture of its own to show: covers and collages use these before anything else. */
+export const hasPicture = (it: Pick<Item, "kind" | "thumb_url">) =>
+  it.kind === "image" || it.kind === "video" || ((it.kind === "audio" || it.kind === "song") && !!it.thumb_url);
+
 export function ago(ms: number) {
   const d = (Date.now() - ms) / 1000;
   if (d < 3600) return Math.max(1, Math.round(d / 60)) + "m";

@@ -1,4 +1,4 @@
-// One item, large: the picture, video, poem, email or song on a blurred stage; details and saving on the
+// One item, large: the picture, video, poem, email or song on plain paper; details and saving on the
 // right; a filmstrip of its neighbours to step through. Arrows, J/K step; Esc or G go back.
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, Download, ExternalLink, Heart, MessageSquare, ThumbsDown, X } from "lucide-react";
@@ -8,7 +8,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { api, fileUrl, thumbUrl } from "@/lib/api";
-import { ago, isBareAudio, isTexty, kindName } from "@/lib/format";
+import { ago, kindName } from "@/lib/format";
 import type { ItemDetail } from "@/lib/types";
 import {
   addTag, boardName, closeDetail, goProject, keyOf, loadBoards, openDetail, openPicker, quickSave, refreshDetail, removeTag, saveNote, setFlag, useMoody,
@@ -25,33 +25,26 @@ function Stage({ it }: { it: ItemDetail }) {
       });
     } catch { /* cross-origin */ }
   };
-  const lifted = "relative max-h-[calc(100vh-64px)] max-w-full rounded-md shadow-lift";
+  const lifted = "relative max-h-[calc(100vh-64px)] max-w-full";
   let stage: React.ReactNode;
   if (it.kind === "video") stage = <video key={it.id} src={fileUrl(it.id)} poster={thumbUrl(it.id)} controls autoPlay playsInline className={cn(lifted, "block object-contain")} />;
   else if (it.kind === "image") stage = <img key={it.id} src={fileUrl(it.id)} alt="" className={cn(lifted, "block object-contain")} />;
-  else if (it.kind === "poem") stage = <div className={cn(lifted, "w-[min(720px,100%)] overflow-y-auto bg-paper px-14 py-12 font-serif text-[18px] leading-[1.65] whitespace-pre-wrap text-ink")}>{it.body}</div>;
-  else if (it.kind === "email") stage = <iframe ref={frame} onLoad={onFrameLoad} src={`/email/${it.id}`} title={it.title || "Email"} className={cn(lifted, "h-[calc(100vh-64px)] w-[min(760px,100%)] border-0 bg-white")} />;
+  else if (it.kind === "poem") stage = <div className={cn(lifted, "w-[min(720px,100%)] overflow-y-auto border bg-background px-14 py-12 font-serif text-[18px] leading-[1.65] whitespace-pre-wrap text-foreground")}>{it.body}</div>;
+  else if (it.kind === "email") stage = <iframe ref={frame} onLoad={onFrameLoad} src={`/email/${it.id}`} title={it.title || "Email"} className={cn(lifted, "h-[calc(100vh-64px)] w-[min(760px,100%)] border bg-white")} />;
   else if (it.kind === "song") stage = (
     <div className="relative flex flex-col items-center gap-5">
-      <img src={thumbUrl(it.id)} alt="" className="w-[min(440px,60vh)] rounded-md shadow-lift" />
+      <img src={thumbUrl(it.id)} alt="" className="w-[min(440px,60vh)] " />
       {it.audio ? <audio src={`/audio/${it.id}`} controls preload="none" className="w-[min(440px,60vh)]" />
-        : it.url && <Button asChild><a href={it.url} target="_blank" rel="noopener">Listen on Suno</a></Button>}
+        : it.url && <Button asChild variant="default"><a href={it.url} target="_blank" rel="noopener">Listen on Suno</a></Button>}
     </div>
   );
   else stage = (
-    <div className={cn(lifted, "flex flex-col items-center gap-5 overflow-hidden p-15")}>
-      <div className="absolute inset-0"><SoundArt iconClassName="hidden" /></div>
-      <SoundArt className="relative size-20 bg-none" iconClassName="size-20 max-h-20 max-w-20 [stroke-width:1]" />
-      <audio src={fileUrl(it.id)} controls preload="none" className="relative" />
+    <div className="flex flex-col items-center gap-5">
+      <div className="size-[min(320px,50vh)]"><SoundArt /></div>
+      <audio src={fileUrl(it.id)} controls preload="none" />
     </div>
   );
-  const blur = !isTexty(it) && !isBareAudio(it);
-  return (
-    <div className="relative grid place-items-center overflow-hidden p-8">
-      {blur && <div className="absolute -inset-10 scale-110 bg-cover bg-center opacity-35 blur-[60px] saturate-[1.2]" style={{ backgroundImage: `url('${thumbUrl(it.id)}')` }} />}
-      {stage}
-    </div>
-  );
+  return <div className="grid min-h-0 place-items-center overflow-hidden p-8">{stage}</div>;
 }
 
 function SaveBar({ it }: { it: ItemDetail }) {
@@ -61,7 +54,7 @@ function SaveBar({ it }: { it: ItemDetail }) {
   const saved = !!tb && it.boards.some((b) => b.id === tb);
   return (
     <div className="flex min-w-0 items-center gap-1">
-      <Button variant="ghost" className="max-w-[150px] gap-0.5 pr-2 pl-3" title="Choose a board" onClick={(e) => openPicker(e.currentTarget.getBoundingClientRect(), [it.id])}>
+      <Button variant="ghost" className="max-w-[150px] gap-0.5 px-2" title="Choose a board" onClick={(e) => openPicker(e.currentTarget.getBoundingClientRect(), [it.id])}>
         <span className="truncate">{tb ? boardName(tb) : "Board"}</span><ChevronDown />
       </Button>
       <Button variant={saved ? "secondary" : "default"} aria-pressed={saved} title={saved ? "Saved. Click to remove" : "Save (B)"} onClick={() => quickSave([it.id])}>
@@ -76,19 +69,19 @@ function Panel({ it }: { it: ItemDetail }) {
   const [tag, setTag] = useState("");
   useEffect(() => setNote(it.note || ""), [it.id, it.note]);
   const style = it.kind === "song" && typeof it.meta?.style === "string" ? it.meta.style.split(/,\s*/).filter(Boolean).slice(0, 10) : [];
-  const icon = "size-8 text-muted-foreground hover:text-foreground";
+  const icon = "text-muted-foreground";
   return (
     <aside className="flex flex-col gap-1 overflow-y-auto border-l p-5 max-md:border-l-0">
       <div className="mb-4 flex items-center gap-2">
         <Button size="icon" aria-pressed={it.flag === 1} title="Like (L)" onClick={() => setFlag(it.id, 1)}
-          className={cn("bg-surface hover:bg-surface-2 aria-pressed:bg-surface aria-pressed:text-brand", it.flag === 1 && "[&_svg]:fill-current")}><Heart /></Button>
+          className="aria-pressed:text-ink aria-pressed:[&_svg]:fill-current"><Heart /></Button>
         <Button size="icon" aria-pressed={it.flag === -1} title="Dislike (D)" onClick={() => setFlag(it.id, -1)}
-          className="bg-surface hover:bg-surface-2 aria-pressed:bg-surface aria-pressed:text-brand"><ThumbsDown /></Button>
+          className="aria-pressed:text-ink aria-pressed:[&_svg]:fill-current"><ThumbsDown /></Button>
         <span className="flex-1" />
         <SaveBar it={it} />
       </div>
       <div className="flex items-center gap-2">
-        <b className="font-semibold">{kindName(it.kind)}</b>
+        <b className="font-medium text-ink">{kindName(it.kind)}</b>
         <span className="text-sm text-muted-foreground">{ago(it.created_at)}</span>
         <span className="ml-auto flex gap-0.5">
           {it.url && <Button asChild variant="ghost" size="icon-sm" className={icon}><a href={it.url} target="_blank" rel="noopener" title={it.url.includes("suno") ? "Open on Suno" : it.url.includes("poetry") ? "Open in Poetry Studio" : "Open link"}><ExternalLink /></a></Button>}
@@ -96,9 +89,9 @@ function Panel({ it }: { it: ItemDetail }) {
           {it.path && <Button asChild variant="ghost" size="icon-sm" className={icon}><a href={fileUrl(it.id)} download title="Download file"><Download /></a></Button>}
         </span>
       </div>
-      <h2 className="mt-3 mb-1 text-xl font-medium tracking-tight [overflow-wrap:anywhere]">{it.title || "Untitled"}</h2>
+      <h2 className="mt-3 mb-1 text-xl font-medium tracking-tight text-ink [overflow-wrap:anywhere]">{it.title || "Untitled"}</h2>
       <div className="text-sm text-muted-foreground">
-        {it.project && <><a href="#" onClick={(e) => { e.preventDefault(); goProject(it.project!); }} className="hover:text-brand-text">{it.project}</a> · </>}
+        {it.project && <><a href="#" onClick={(e) => { e.preventDefault(); goProject(it.project!); }} className="hover:text-ink hover:underline">{it.project}</a> · </>}
         {new Date(it.created_at).toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })}
       </div>
       {it.kind === "song" && it.body && <div className="mt-3 max-h-[34vh] overflow-y-auto pr-1 leading-[1.55] whitespace-pre-wrap">{it.body}</div>}
@@ -118,10 +111,10 @@ function Panel({ it }: { it: ItemDetail }) {
         onChange={(e) => setNote(e.target.value)}
         onBlur={() => { if (note !== (it.note || "")) saveNote(it.id, note); }}
         placeholder="Note to future you: why this one matters"
-        className="mt-3 min-h-18 rounded-sm border-transparent bg-surface focus-visible:bg-background"
+        className="mt-3 min-h-18"
       />
       <div className="mt-auto flex flex-col gap-2 pt-5">
-        <h4 className="m-0 font-semibold">Saved to</h4>
+        <h4 className="m-0 text-sm font-medium text-ink">Saved to</h4>
         <div className="flex flex-wrap gap-1">
           {it.boards.length ? it.boards.map((b) => (
             <Badge key={b.id} variant="muted">
@@ -131,16 +124,16 @@ function Panel({ it }: { it: ItemDetail }) {
             </Badge>
           )) : <span className="text-muted-foreground">No board yet</span>}
         </div>
-        <h4 className="m-0 font-semibold">Tags</h4>
+        <h4 className="m-0 text-sm font-medium text-ink">Tags</h4>
         <Input
           id="tagIn"
           value={tag}
           onChange={(e) => setTag(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter" && tag.trim()) { addTag(it.id, tag.trim()); setTag(""); } }}
           placeholder="Add a tag and press Enter"
-          className="h-8 rounded-full border-transparent bg-surface text-sm focus-visible:bg-background"
+          className="h-8 text-sm"
         />
-        {it.path && <div className="mt-2 text-xs text-faint [overflow-wrap:anywhere]">{it.path}</div>}
+        {it.path && <div className="mt-2 font-mono text-[11px] text-faint [overflow-wrap:anywhere]">{it.path}</div>}
       </div>
     </aside>
   );
@@ -154,12 +147,12 @@ function Filmstrip() {
   const near = items.slice(Math.max(0, idx - 12), idx + 13);
   useEffect(() => { ref.current?.querySelector("[data-on=true]")?.scrollIntoView({ block: "center" }); }, [key]);
   return (
-    <div ref={ref} className="flex flex-col items-center gap-1 overflow-y-auto border-l px-2 py-3 [scrollbar-width:none] max-md:hidden">
+    <div ref={ref} className="flex flex-col items-center gap-2 overflow-y-auto border-l px-2 py-3 [scrollbar-width:none] max-md:hidden">
       {near.map((n) => {
         const on = keyOf(n) === key;
         return (
           <button key={keyOf(n)} type="button" data-on={on} onClick={() => openDetail(n.id, keyOf(n))}
-            className={cn("size-16 flex-none overflow-hidden rounded-sm bg-surface opacity-55 transition-opacity hover:opacity-100", on && "opacity-100 ring-2 ring-brand")}>
+            className={cn("size-16 flex-none overflow-hidden bg-surface opacity-55 transition-opacity hover:opacity-100", on && "opacity-100 outline-1 outline-offset-2 outline-ink")}>
             <MiniThumb item={n} chars={90} textClassName="p-1 text-[6px]" />
           </button>
         );
@@ -176,7 +169,7 @@ export function DetailView() {
     <div role="dialog" aria-modal="true" aria-label={it?.title || "Item"} className="fixed inset-0 z-40 grid grid-cols-[minmax(0,1fr)_340px_80px] bg-background max-md:grid-cols-1 max-md:grid-rows-[55vh_auto] max-md:overflow-y-auto">
       {it ? <Stage it={it} /> : <div />}
       <Button size="icon" title="Close (Esc)" aria-label="Close" onClick={closeDetail}
-        className="absolute top-4 right-[calc(340px+80px+16px)] z-10 bg-surface hover:bg-surface-2 max-md:right-4"><X /></Button>
+        className="absolute top-4 right-[calc(340px+80px+16px)] z-10 bg-background max-md:right-4"><X /></Button>
       {it ? <Panel it={it} /> : <aside className="border-l" />}
       <Filmstrip />
     </div>

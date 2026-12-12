@@ -6,8 +6,7 @@ import { Toaster } from "@/components/ui/sonner";
 import { AppSidebar } from "@/components/AppSidebar";
 import { TopBar } from "@/components/TopBar";
 import { FiltersPanel } from "@/components/FiltersPanel";
-import { Gallery } from "@/components/gallery/Gallery";
-import { BoardHeader } from "@/components/boards/BoardHeader";
+import { Gallery, SelectionBar } from "@/components/gallery/Gallery";
 import { BoardsPage } from "@/components/boards/BoardsPage";
 import { DetailView } from "@/components/DetailView";
 import { BoardPicker } from "@/components/BoardPicker";
@@ -39,22 +38,24 @@ export function App() {
         <div
           id="main"
           ref={(el) => { setMain(el); setMainEl(el); }}
-          className="min-h-0 flex-1 overflow-y-auto px-4 md:pr-6 md:pl-2"
+          className="min-h-0 flex-1 overflow-y-auto px-4 pt-4 [scrollbar-gutter:stable] md:px-6 md:pt-6"
         >
-          {route === "boards" ? <BoardsPage /> : (
-            <>
-              {route === "board" && <BoardHeader />}
-              <Gallery scrollRoot={main} />
-            </>
-          )}
+          {route === "boards" ? <BoardsPage /> : <Gallery scrollRoot={main} />}
         </div>
+        {route !== "boards" && <SelectionBar />}
       </SidebarInset>
       <DetailView />
       <BoardPicker />
       <Dialogs />
       <Toaster
         position="bottom-center"
-        toastOptions={{ classNames: { toast: "!w-auto !min-h-10 !rounded-full !border-0 !bg-foreground !px-5 !py-2 !text-background !shadow-lift left-1/2 -translate-x-1/2", title: "!text-md !font-medium" } }}
+        offset={68}
+        toastOptions={{ classNames: {
+          toast: "!min-h-10 !rounded-xs !border-0 !bg-ink !px-4 !py-2 !font-sans !text-background !shadow-none",
+          title: "!text-sm !font-normal",
+          actionButton: "!rounded-none !bg-transparent !p-0 !text-sm !text-background !underline !underline-offset-4",
+          closeButton: "!border-line-strong !bg-background !text-ink",
+        } }}
       />
     </SidebarProvider>
   );

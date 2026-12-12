@@ -15,7 +15,7 @@ const VERB: Record<PickerMode, string> = { save: "Save", move: "Move", nest: "Pu
 function Cover({ id }: { id: string | null }) {
   const [broken, setBroken] = useState(false);
   return (
-    <span className="grid size-12 flex-none place-items-center overflow-hidden rounded-sm bg-surface-2 text-muted-foreground">
+    <span className="grid size-10 flex-none place-items-center overflow-hidden bg-surface text-faint">
       {id && !broken && <img src={thumbUrl(id)} alt="" onError={() => setBroken(true)} className="block size-full object-cover" />}
     </span>
   );
@@ -55,9 +55,9 @@ export function BoardPicker() {
   return (
     <Popover open={!!picker} onOpenChange={close}>
       <PopoverAnchor virtualRef={rectRef} />
-      <PopoverContent align="start" className="w-[300px] rounded-lg p-0 shadow-lift" onOpenAutoFocus={(e) => e.preventDefault()}>
-        <Command shouldFilter={false} className="rounded-lg">
-          <div className="pt-4 pb-1 text-center text-md font-semibold">{TITLE[mode]}</div>
+      <PopoverContent align="start" className="w-[300px] rounded-xs border-ink p-0" onOpenAutoFocus={(e) => e.preventDefault()}>
+        <Command shouldFilter={false} className="rounded-xs">
+          <div className="px-3 pt-3 pb-1 text-sm font-medium text-ink">{TITLE[mode]}</div>
           <CommandInput autoFocus value={q} onValueChange={setQ} placeholder="Search boards" />
           <CommandList className="max-h-[min(340px,calc(100vh-160px))]">
             <CommandEmpty className="px-3 py-2 text-left text-sm text-muted-foreground">No board called that yet.</CommandEmpty>
@@ -66,12 +66,12 @@ export function BoardPicker() {
                 <CommandItem key={b.id} value={b.id} onSelect={() => { setQ(""); pickBoard(b.id); }} className="group/row gap-3 rounded-sm py-1 pr-2" style={{ paddingLeft: q ? 4 : 4 + b.depth * 16 }}>
                   <Cover id={b.cover_id} />
                   <span className="flex min-w-0 flex-1 flex-col">
-                    <span className="truncate text-md font-medium">{b.name}</span>
+                    <span className="truncate text-sm text-ink">{b.name}</span>
                     {q && b.path.length > 0 && <span className="truncate text-xs text-muted-foreground">in {b.path.join(" / ")}</span>}
                   </span>
                   {mode === "save" && savedOn.has(b.id)
-                    ? <span className="pr-2 text-sm text-muted-foreground">Saved</span>
-                    : <span className="absolute right-2 rounded-full bg-primary px-3 py-1.5 text-sm font-semibold text-primary-foreground opacity-0 group-hover/row:opacity-100 group-data-[selected=true]/row:opacity-100">{VERB[mode]}</span>}
+                    ? <span className="pr-2 text-xs text-muted-foreground">Saved</span>
+                    : <span className="absolute right-2 rounded-xs bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground opacity-0 group-hover/row:opacity-100 group-data-[selected=true]/row:opacity-100">{VERB[mode]}</span>}
                 </CommandItem>
               ))}
             </CommandGroup>
@@ -79,13 +79,13 @@ export function BoardPicker() {
           <CommandSeparator />
           <CommandGroup>
             {mode === "nest" ? (
-              <CommandItem value="__top" onSelect={() => { setQ(""); pickTopLevel(); }} className="gap-3 rounded-sm py-1 pl-1 font-semibold">
-                <span className="grid size-12 place-items-center rounded-sm bg-surface-2 text-muted-foreground"><LayoutGrid className="size-5" /></span>
+              <CommandItem value="__top" onSelect={() => { setQ(""); pickTopLevel(); }} className="gap-3 rounded-sm py-1 pl-1 text-sm font-medium">
+                <span className="grid size-10 place-items-center border text-muted-foreground"><LayoutGrid className="size-4" /></span>
                 Top level, not inside anything
               </CommandItem>
             ) : (
-              <CommandItem value="__new" onSelect={() => { const v = q; setQ(""); pickNewBoard(v); }} className="gap-3 rounded-sm py-1 pl-1 font-semibold">
-                <span className="grid size-12 place-items-center rounded-sm bg-surface-2 text-muted-foreground"><Plus className="size-5" /></span>
+              <CommandItem value="__new" onSelect={() => { const v = q; setQ(""); pickNewBoard(v); }} className="gap-3 rounded-sm py-1 pl-1 text-sm font-medium">
+                <span className="grid size-10 place-items-center border text-muted-foreground"><Plus className="size-4" /></span>
                 Create board
               </CommandItem>
             )}

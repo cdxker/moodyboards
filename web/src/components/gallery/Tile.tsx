@@ -1,12 +1,12 @@
-// The one tile, used by every gallery: a select circle, a heart, and the title on hover (a caption field on boards).
-// Its box comes from lib/layout.ts, so it is placed at its final size before its picture loads. The picture
+// The one tile, used by every gallery: a square-cornered picture with its title underneath (a caption you can edit
+// on boards), and two small paper squares on hover, select and like. Nothing else sits on the art. Its box comes from lib/layout.ts, so it is placed at its final size before its picture loads. The picture
 // fades in over a blurred 16px preview; a picture seen once shows at once on any redraw.
 import { memo, useRef, useState } from "react";
 import { Check, Heart } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { fileUrl, thumbUrl } from "@/lib/api";
 import { kindName } from "@/lib/format";
-import type { Box } from "@/lib/layout";
+import { CAP_H, type Box } from "@/lib/layout";
 import type { Item } from "@/lib/types";
 import { learnRatio, openDetail, seenPics, setCaption, toggleLike, toggleSel, useMoody } from "@/lib/store";
 import { SoundArt } from "@/components/media";
@@ -29,8 +29,8 @@ export interface TileProps {
   onDragEnd?: () => void;
 }
 
-/** A small round chip on top of a picture. Every control on a picture is this one size. */
-const chip = "absolute top-2.5 grid size-8 place-items-center rounded-full bg-media-chip text-on-media backdrop-blur-sm transition-[opacity,background-color] hover:bg-media-chip-hover";
+/** A small paper square on top of a picture: select on the left, like on the right. */
+const mark = "absolute top-2 grid size-6 place-items-center rounded-xs bg-background text-ink opacity-0 transition-opacity group-hover/tile:opacity-100 focus-visible:opacity-100";
 
 function TileImpl(p: TileProps) {
   const { item: it, tileKey, box } = p;
@@ -62,20 +62,19 @@ function TileImpl(p: TileProps) {
     media = <video ref={videoRef} src={fileUrl(it.id)} poster={thumbUrl(it.id)} muted loop playsInline preload="none" className="relative block size-full object-cover" />;
   } else if (it.kind === "poem") {
     media = (
-      <div className="relative h-full overflow-hidden bg-paper px-6 pt-[60px] pb-6 font-serif text-lg leading-[1.55] whitespace-pre-wrap text-ink after:absolute after:inset-x-0 after:bottom-0 after:h-18 after:bg-linear-to-b after:from-transparent after:to-paper">
-        {it.title && <b className="mb-3 block font-sans text-sm font-semibold text-ink/60">{it.title.slice(0, 60)}</b>}
-        {(it.body || "").slice(0, 700)}
+      <div className="relative h-full overflow-hidden bg-surface px-5 py-5 font-serif text-[15px] leading-[1.55] whitespace-pre-wrap text-foreground after:absolute after:inset-x-0 after:bottom-0 after:h-14 after:bg-linear-to-b after:from-transparent after:to-surface">
+        {(it.body || it.title || "").slice(0, 700)}
       </div>
     );
   } else if (it.kind === "email") {
     media = (
-      <div className="relative h-full overflow-hidden bg-surface px-5 pt-[60px] pb-5 text-sm leading-normal whitespace-pre-line [overflow-wrap:anywhere] after:absolute after:inset-x-0 after:bottom-0 after:h-14 after:bg-linear-to-b after:from-transparent after:to-surface">
-        <b className="mb-2 block text-md font-semibold">{(it.title || "Email").slice(0, 90)}</b>
+      <div className="relative h-full overflow-hidden border bg-background p-4 text-xs leading-normal whitespace-pre-line text-muted-foreground [overflow-wrap:anywhere] after:absolute after:inset-x-0 after:bottom-0 after:h-12 after:bg-linear-to-b after:from-transparent after:to-background">
+        <b className="mb-2 block text-sm font-medium text-ink">{(it.title || "Email").slice(0, 90)}</b>
         {(it.body || "").slice(0, 360)}
       </div>
     );
   } else if ((it.kind === "audio" && !it.thumb_url) || broken) {
-    media = <SoundArt iconClassName="size-12 max-h-12 max-w-12" />;
+    media = <SoundArt />;
   } else {
     media = (
       <img
@@ -107,59 +106,57 @@ function TileImpl(p: TileProps) {
       onDragOver={p.onDragOverTile ? (e) => { e.preventDefault(); p.onDragOverTile!(tileKey); } : undefined}
       onDrop={p.onDropTile ? (e) => { e.preventDefault(); p.onDropTile!(it.id); } : undefined}
       onDragEnd={p.onDragEnd}
-      style={{
-        width: box.w,
-        height: box.h,
-        transform: `translate(${box.x}px,${box.y}px)`,
-        backgroundImage: hasPreview ? `url(${it.lqip})` : undefined,
-      }}
-      className={cn(
-        "group/tile absolute top-0 left-0 overflow-hidden bg-surface bg-cover bg-center bg-no-repeat",
-        p.selecting ? "cursor-pointer" : p.draggable ? "cursor-grab" : "cursor-zoom-in",
-        hasPreview && "blur-preview",
-        p.focused && "outline-2 -outline-offset-2 outline-foreground",
-        p.selected && "outline-3 -outline-offset-3 outline-brand",
-        p.dragOver && "outline-2 -outline-offset-2 outline-dashed outline-brand",
-      )}
+      style={{ width: box.w, height: box.h, transform: `translate(${box.x}px,${box.y}px)` }}
+      className={cn("group/tile absolute top-0 left-0", p.selecting ? "cursor-pointer" : p.draggable ? "cursor-grab" : "cursor-zoom-in")}
     >
-      {media}
-      <button
-        type="button"
-        onClick={(e) => { e.stopPropagation(); toggleSel(tileKey, e.shiftKey); }}
-        title="Select (X)"
-        aria-label="Select"
-        aria-pressed={p.selected}
-        className={cn(chip, "left-2.5", p.selected ? "bg-brand opacity-100 hover:bg-brand" : "opacity-0 group-hover/tile:opacity-100", p.selecting && "opacity-100", p.focused && "opacity-100")}
+      <div
+        style={{ height: box.h - CAP_H, backgroundImage: hasPreview ? `url(${it.lqip})` : undefined }}
+        className={cn(
+          "relative overflow-hidden bg-surface bg-cover bg-center bg-no-repeat outline-1 outline-offset-4 outline-transparent transition-[outline-color] group-hover/tile:outline-line-strong",
+          hasPreview && "blur-preview",
+          p.focused && "outline-muted-foreground group-hover/tile:outline-muted-foreground",
+          p.selected && "outline-2 outline-ink group-hover/tile:outline-ink",
+          p.dragOver && "outline-2 outline-dashed outline-ink",
+        )}
       >
-        {p.selected ? <Check className="size-[18px] [stroke-width:2.25]" /> : <span className="size-[18px] rounded-full border-2 border-on-media" />}
-      </button>
-      <button
-        type="button"
-        onClick={(e) => { e.stopPropagation(); toggleLike(it.id); }}
-        title="Like (L)"
-        aria-label="Like"
-        aria-pressed={it.flag === 1}
-        className={cn(chip, "right-2.5", it.flag === 1 ? "bg-on-media text-brand opacity-100 hover:bg-on-media" : "opacity-0 group-hover/tile:opacity-100", p.focused && "opacity-100")}
-      >
-        <Heart className={cn("size-[18px]", it.flag === 1 && "fill-current")} />
-      </button>
-      <div className={cn(
-        "absolute inset-x-0 bottom-0 flex items-baseline gap-2 bg-linear-to-t from-black/60 to-transparent px-3 pt-8 pb-3 text-sm font-medium text-on-media opacity-0 transition-opacity group-hover/tile:opacity-100",
-        p.focused && "opacity-100",
-      )}>
+        {media}
+        <button
+          type="button"
+          onClick={(e) => { e.stopPropagation(); toggleSel(tileKey, e.shiftKey); }}
+          title="Select (X)"
+          aria-label="Select"
+          aria-pressed={p.selected}
+          className={cn(mark, "left-2 after:absolute after:-inset-2", (p.selecting || p.focused) && "opacity-100", p.selected && "bg-ink text-background")}
+        >
+          {p.selected && <Check className="size-3.5 [stroke-width:2.25]" />}
+        </button>
+        <button
+          type="button"
+          onClick={(e) => { e.stopPropagation(); toggleLike(it.id); }}
+          title="Like (L)"
+          aria-label="Like"
+          aria-pressed={it.flag === 1}
+          className={cn(mark, "right-2 after:absolute after:-inset-2", p.focused && "opacity-100")}
+        >
+          <Heart className={cn("size-3.5", it.flag === 1 && "fill-current")} />
+        </button>
+      </div>
+      <div className="flex h-7 items-end gap-2 text-xs text-muted-foreground transition-colors group-hover/tile:text-ink">
         {p.captionBoard ? (
           <input
             value={cap}
+            aria-label="Caption"
             onChange={(e) => setCap(e.target.value)}
             onBlur={commitCaption}
             onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
             placeholder={it.title || "Untitled"}
-            className="min-w-0 flex-1 border-0 bg-transparent text-sm font-medium text-on-media outline-none placeholder:text-on-media/70"
+            className="min-w-0 flex-1 truncate border-0 bg-transparent p-0 outline-none placeholder:text-inherit focus:text-ink focus:underline focus:decoration-1 focus:underline-offset-4 focus-visible:outline-none"
           />
         ) : (
-          <span className="min-w-0 flex-1 truncate">{it.title || "Untitled"}</span>
+          <span className="min-w-0 flex-1 truncate" title={it.title || undefined}>{it.title || "Untitled"}</span>
         )}
-        {it.kind !== "image" && <em className="flex-none text-xs not-italic opacity-75">{kindName(it.kind)}</em>}
+        {it.flag === 1 && <Heart aria-label="Liked" className="mb-[3px] size-[11px] flex-none fill-current text-ink" />}
+        {it.kind !== "image" && <span className="flex-none text-faint">{kindName(it.kind)}</span>}
       </div>
     </div>
   );
