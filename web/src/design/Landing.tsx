@@ -119,10 +119,15 @@ export function Landing({ lib, appUrl }: { lib: Library; appUrl: string }) {
   return (
     <main className="ds-wrap ds-landing">
       <section className="ds-opening">
-        <h1>A quiet place to gather references, music, film stills, poems, and ideas that aren’t finished yet.</h1>
+        <h1>A hundred pictures take a minute. Finding the one you meant takes all night.</h1>
         <div className="ds-opening-foot">
           <p>
-            Put things next to each other and leave them there. A board can hold one picture or a thousand.
+            Generating is cheap now. The images, songs, clips and drafts pile up faster than anyone can look at them,
+            and most of them are fine, which is the trouble. The work that’s left is choosing.
+          </p>
+          <p>
+            MoodyBoards is for going through the pile. Keep the few that matter, put them side by side,
+            and leave them there until you can see what you were after.
           </p>
           <div className="flex gap-6">
             <button type="button" className="ds-link !text-[15px]" aria-pressed="true" onClick={toIndex}>Look through the boards</button>

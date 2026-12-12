@@ -460,7 +460,7 @@
   text-wrap: pretty;
 }
 .ds-opening-foot { display: grid; gap: 24px; margin-top: 40px; }
-.ds-opening-foot p { margin: 0; max-width: 50ch; color: var(--ds-text-2); font-size: 17px; line-height: 1.55; }
+.ds-opening-foot p { margin: 0; max-width: 50ch; color: var(--ds-text-2); font-size: 17px; line-height: 1.55; text-wrap: pretty; }
 
 /* The index: one ruled line per board. Name, what is inside, how many, when. */
 .ds-directory { scroll-margin-top: 88px; border-bottom: 1px solid var(--ds-line); }
