@@ -16,6 +16,7 @@ import type { ItemDetail } from "@/lib/types";
 import {
   addTag, boardName, closeDetail, goProject, keyOf, loadBoards, openDetail, openPicker, positionKey, quickSave, refreshDetail, removeTag, saveNote, setFlag, useMoody, useRating, visibleItems,
 } from "@/lib/store";
+import { ZoomImage } from "./ZoomImage";
 import { MiniThumb, SoundArt } from "@/components/media";
 
 type MediaRef = RefObject<HTMLAudioElement & HTMLVideoElement | null>;
@@ -43,7 +44,7 @@ function Stage({ it, media, position, onComment }: { it: ItemDetail; media: Medi
   const lifted = "relative max-h-[calc(100vh-64px)] max-w-full rounded-md shadow-lift max-md:max-h-[calc(55vh-64px)]";
   let stage: React.ReactNode;
   if (it.kind === "video") stage = <VideoPlayer key={it.id} id={it.id} media={media} detail autoPlay={!position} onComment={onComment} />;
-  else if (it.kind === "image") stage = <img key={it.id} src={fileUrl(it.id)} alt="" className={cn(lifted, "block object-contain")} />;
+  else if (it.kind === "image") stage = <ZoomImage key={it.id} src={fileUrl(it.id)} alt={it.title || "Image"} />;
   else if (it.kind === "poem") stage = <div className={cn(lifted, "w-[min(720px,100%)] overflow-y-auto bg-paper px-14 py-12 font-serif text-[18px] leading-[1.65] whitespace-pre-wrap text-ink")}>{it.body}</div>;
   else if (it.kind === "email") stage = <iframe ref={frame} onLoad={onFrameLoad} src={`/email/${it.id}`} title={it.title || "Email"} className={cn(lifted, "h-[calc(100vh-64px)] w-[min(760px,100%)] border-0 bg-white")} />;
   else if (it.kind === "song") stage = (
