@@ -4,6 +4,7 @@
 import { existsSync, statSync, readFileSync } from "node:fs";
 import { resolve, extname, basename } from "node:path";
 import * as D from "./db.mjs";
+import { publish, watchBoard } from "./review.mjs";
 import { reindex } from "./indexer.mjs";
 import { exportBoard } from "./print.mjs";
 
@@ -19,6 +20,10 @@ const slim = (it, port) => ({
 });
 
 const TOOLS = [
+  { name: "watch_board", description: "Read new comments and their files on a MoodyBoard. Pass the returned after cursor on each poll. Optionally wait up to 25 seconds. Supply your own local T3 thread UUID only to enable automatic capture of tool media into History.",
+    inputSchema: { type: "object", required: ["board"], properties: { board:{type:"string"}, after:{type:"integer",minimum:0}, waitSeconds:{type:"integer",minimum:0,maximum:25}, thread:{type:"string"} } } },
+  { name: "publish_result", description: "Publish a playable draft or final to a board, keeping earlier versions. Pass a local media item ID from add_item. For a new take describe changes. For another export set sameTake to the latest take number.",
+    inputSchema: { type: "object", required: ["board","id"], properties: { board:{type:"string"}, id:{type:"string"}, stage:{type:"string",enum:["Draft","Final"]},changes:{type:"string"},sameTake:{type:"integer"} } } },
   { name: "search_items", description: "Search Denzell's library of creations (song clips, videos, images, poems, audio, and the emails his agents sent him with their work). All filters optional. Returns newest first unless sort is given.",
     inputSchema: { type: "object", properties: {
       query: { type: "string", description: "Words matched against title, project, lyrics/poem text, tags, notes, file path" },
@@ -92,6 +97,16 @@ function addItem(a) {
 async function callTool(name, a = {}, ctx) {
   const port = ctx.port;
   switch (name) {
+    case "watch_board": {
+      const board = D.findBoard(a.board);
+      if (!board) throw new Error("Board not found");
+      return watchBoard(board.id, a);
+    }
+    case "publish_result": {
+      const board = D.findBoard(a.board);
+      if (!board) throw new Error("Board not found");
+      return publish(board.id, a.id, a.stage, a.changes, a.sameTake);
+    }
     case "search_items": {
       const r = D.searchItems({ query: a.query, kind: a.kind, project: a.project, tag: a.tag, min_rating: a.min_rating,
         flag: a.picks_only ? 1 : undefined, unseen: a.unseen_only, board: a.board ? D.findBoard(a.board)?.id || "none" : undefined,

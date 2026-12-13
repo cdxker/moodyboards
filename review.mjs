@@ -1,0 +1,221 @@
+import { setTimeout as delay } from "node:timers/promises";
+import { extname } from "node:path";
+import { copyFile, stat } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import * as D from "./db.mjs";
+import { connect, connection, history, invalid, refresh, snapshotPath, threadUrl } from "./capture.mjs";
+
+const { db } = D;
+db.exec(`
+ CREATE TABLE IF NOT EXISTS comments (
+   seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQUE NOT NULL,
+   board TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE, time INTEGER NOT NULL, payload TEXT NOT NULL
+ );
+ CREATE INDEX IF NOT EXISTS board_comments ON comments(board,seq);
+ CREATE TABLE IF NOT EXISTS comment_receipts (
+   seq INTEGER PRIMARY KEY REFERENCES comments(seq) ON DELETE CASCADE,
+   fetched_at INTEGER, thread TEXT
+ );
+ CREATE TABLE IF NOT EXISTS feed_checks (
+   board TEXT PRIMARY KEY REFERENCES boards(id) ON DELETE CASCADE,
+   checked_at INTEGER NOT NULL
+ );
+ CREATE TABLE IF NOT EXISTS results (
+   version INTEGER PRIMARY KEY, board TEXT REFERENCES boards(id) ON DELETE CASCADE,
+   item TEXT REFERENCES items(id), stage TEXT, time INTEGER, take INTEGER, changes TEXT
+ );
+ CREATE TABLE IF NOT EXISTS feedback (
+   id TEXT PRIMARY KEY, board TEXT REFERENCES boards(id) ON DELETE CASCADE,
+   thread TEXT, time INTEGER, payload TEXT, status TEXT
+ );
+`);
+function checkMedia(item) {
+  if (!item?.path || !["image", "audio", "video"].includes(item.kind))
+    throw invalid("Choose a local image, audio file or video.");
+  if (!/^\.(jpg|jpeg|webp|png|gif|mp4|webm|mov|m4v|wav|mp3|m4a|flac)$/i.test(extname(item.path)))
+    throw invalid("Unsupported media format.");
+}
+async function freeze(item) {
+  checkMedia(item);
+  if (item.source === "review") return item;
+  const id = D.hid(randomUUID());
+  const path = snapshotPath(id, extname(item.path).slice(1));
+  const before = await stat(item.path);
+  await copyFile(item.path, path);
+  const after = await stat(item.path);
+  if (before.size !== after.size || before.mtimeMs !== after.mtimeMs)
+    throw invalid("File changed during copy. Try again after rendering.");
+  D.upsertItem({ id, kind: item.kind, title: item.title, path, source: "review", seen: true });
+  return D.getItem(id);
+}
+export async function publish(board, id, stage = "Draft", changes = "", sameTake = null) {
+  if (!["Draft", "Final"].includes(stage)) throw invalid("Choose Draft or Final.");
+  const latest = db
+    .prepare("SELECT take,changes FROM results WHERE board=? ORDER BY version DESC")
+    .get(board);
+  if (typeof changes !== "string" || changes.length > 500) throw invalid("Use a short description.");
+  if (sameTake != null && latest?.take !== sameTake)
+    throw invalid("The latest take changed. Please refresh.");
+  if (latest && sameTake == null && !changes.trim())
+    throw invalid("Describe the new creative direction or choose another render of the latest take.");
+  const take = sameTake ?? (latest?.take || 0) + 1;
+  const item = await freeze(D.getItem(id));
+  const version = db
+    .prepare("INSERT INTO results(board,item,stage,time,take,changes) VALUES(?,?,?,?,?,?)")
+    .run(board, item.id, stage, Date.now(), take, sameTake ? latest.changes : changes.trim()).lastInsertRowid;
+  return { version, stage, take, item: item.id };
+}
+export function review(board) {
+  const link = connection(board) ?? null;
+  if (link) link.url = threadUrl(link.thread);
+  const versions = db
+    .prepare(
+      `SELECT r.version,r.stage,r.take,r.changes,r.time,i.kind,i.id,i.title FROM results r
+    JOIN items i ON r.item=i.id WHERE board=? ORDER BY version DESC`,
+    )
+    .all(board);
+  // Old notes stay visible on the original assets, but are never replayed to watchers.
+  const notes = db
+    .prepare(
+      `SELECT id,time,payload,r.seq IS NOT NULL AS tracked,r.fetched_at AS fetchedAt,r.thread AS fetchedBy
+    FROM comments c LEFT JOIN comment_receipts r ON c.seq=r.seq WHERE c.board=?
+    UNION ALL SELECT id,time,payload,0,NULL,NULL FROM feedback WHERE board=? ORDER BY time DESC`,
+    )
+    .all(board, board)
+    .map(({ payload, ...row }) => ({ ...row, ...JSON.parse(payload) }));
+  const lastPoll = db.prepare("SELECT checked_at FROM feed_checks WHERE board=?").get(board)?.checked_at ?? null;
+  return { link, versions, notes, history: history(board), lastPoll };
+}
+
+export function comment(board, { id, ids = [], version, at, text }) {
+  if (
+    typeof id !== "string" ||
+    !/^[0-9a-f]{32}$/.test(id) ||
+    typeof text !== "string" ||
+    !text.trim() ||
+    text.length > 4000 ||
+    !Array.isArray(ids) ||
+    ids.length > 100 ||
+    !ids.every((x) => typeof x === "string") ||
+    new Set(ids).size !== ids.length ||
+    (version != null && !Number.isSafeInteger(version))
+  )
+    throw invalid("Write a comment and select up to 100 items.");
+  const payload = JSON.stringify({ ids, version, at, text: text.trim() });
+  const prev = db.prepare("SELECT * FROM comments WHERE id=?").get(id);
+  if (prev) {
+    if (prev.board !== board || prev.payload !== payload)
+      throw invalid("This comment has already been posted.");
+    return prev.seq;
+  }
+  const result =
+    version == null
+      ? null
+      : db.prepare("SELECT item FROM results WHERE board=? AND version=?").get(board, version);
+  if (version != null && !result) throw invalid("Unknown draft.");
+  if (!result && !ids.length) throw invalid("Choose an item to comment on.");
+  if (ids.length) {
+    const allowed = new Set([...D.deepItems(board), ...history(board)].map((x) => x.id));
+    if (!ids.every((x) => allowed.has(x))) throw invalid("Selection no longer belongs to this board.");
+  }
+  if (at != null) {
+    const item = result?.item ?? (ids.length === 1 ? ids[0] : null);
+    if (
+      !Number.isFinite(at) ||
+      at < 0 ||
+      !item ||
+      !["video", "audio", "song"].includes(D.getItem(item)?.kind)
+    )
+      throw invalid("Invalid playback position.");
+  }
+  const seq = db
+    .prepare("INSERT INTO comments(board,id,time,payload) VALUES (?,?,?,?)")
+    .run(board, id, Date.now(), payload).lastInsertRowid;
+  // Pre-existing notes have no tracking record until they are actually fetched.
+  db.prepare("INSERT INTO comment_receipts(seq) VALUES (?)").run(seq);
+  return seq;
+}
+
+function asset(id) {
+  const it = D.getItem(id);
+  if (!it) return { id, missing: true };
+  return { id, title: it.title, kind: it.kind, path: it.path || it.audio, url: it.url };
+}
+
+// Independent readers keep their own cursors. Reading never consumes another agent's comments.
+export async function watchBoard(board, { after = 0, waitSeconds = 0, thread } = {}) {
+  if (
+    !Number.isSafeInteger(after) ||
+    after < 0 ||
+    !Number.isInteger(waitSeconds) ||
+    waitSeconds < 0 ||
+    waitSeconds > 25
+  )
+    throw invalid("Use a non-negative cursor and a wait of 0 to 25 seconds.");
+  if (thread !== undefined) {
+    const c = connection(board);
+    if (!thread || typeof thread !== "string")
+      throw invalid("Provide the current thread ID for media capture.");
+    if (!c) {
+      connect(board, thread);
+      void refresh(connection(board));
+    } else if (c.thread !== thread)
+      throw invalid("Another agent is already capturing media here. Omit thread to read comments only.");
+  }
+  db.prepare(`INSERT INTO feed_checks(board,checked_at) VALUES (?,?)
+    ON CONFLICT(board) DO UPDATE SET checked_at=excluded.checked_at`).run(board, Date.now());
+  const until = Date.now() + waitSeconds * 1000;
+  const query = db.prepare(
+    "SELECT seq,time,payload FROM comments WHERE board=? AND seq>? ORDER BY seq LIMIT 50",
+  );
+  let rows;
+  do {
+    rows = query.all(board, after);
+    if (rows.length || Date.now() >= until) break;
+    await delay(400);
+  } while (true);
+  const comments = rows.map(({ seq, time, payload }) => {
+    const { ids, version, at, text } = JSON.parse(payload);
+    const draft =
+      version == null
+        ? null
+        : db.prepare("SELECT item,take,stage FROM results WHERE board=? AND version=?").get(board, version);
+    return {
+      seq,
+      time,
+      text,
+      at,
+      draft: draft ? { ...asset(draft.item), version, take: draft.take, stage: draft.stage } : undefined,
+      items: ids.map(asset),
+    };
+  });
+  // Only mark rows in this response. A high cursor or empty check proves nothing
+  // about earlier comments. Unidentified readers must not be attributed to a thread.
+  const checked = Date.now();
+  const receipt = db.prepare(`INSERT INTO comment_receipts(seq,fetched_at,thread) VALUES (?,?,?)
+    ON CONFLICT(seq) DO UPDATE SET fetched_at=excluded.fetched_at,thread=excluded.thread
+    WHERE fetched_at IS NULL OR (thread IS NULL AND excluded.thread IS NOT NULL)`);
+  for (const { seq } of comments) receipt.run(seq, checked, thread ?? null);
+  return { board, comments, after: comments.at(-1)?.seq ?? after };
+}
+
+export async function reviewRoute(req, board, body) {
+  if (req.method === "GET") return review(board.id);
+  const host = req.headers.host;
+  const origin = req.headers.origin;
+  if (
+    req.method !== "POST" ||
+    !/^(localhost|127\.0\.0\.1|moody\.(localhost|nightbrew))(:\d+)?$/.test(host) ||
+    !["http://" + host, "https://" + host].includes(origin) ||
+    req.headers["x-moody-review"] !== "1"
+  )
+    throw Object.assign(new Error("Open the board locally to make changes."), { status: 403 });
+  if (body.action === "connect") {
+    connect(board.id, body.thread);
+    void refresh(connection(board.id));
+  } else if (body.action === "publish")
+    await publish(board.id, body.item, body.stage, body.changes, body.sameTake);
+  else if (body.action === "comment") comment(board.id, body);
+  else throw invalid("Unknown review action.");
+  return review(board.id);
+}

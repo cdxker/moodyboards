@@ -1,7 +1,7 @@
 // The one gallery: Organize (the whole library), every board and shared selections all use it.
 // Same toolbar, same selection bar, same tiles.
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ExternalLink, Heart, Layers, Link2, Shuffle, SlidersHorizontal } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ChevronRight, X, ExternalLink, Heart, Layers, Link2, Shuffle, SlidersHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
@@ -10,10 +10,11 @@ import { layout, type Entry } from "@/lib/layout";
 import type { Sort } from "@/lib/types";
 import { useIsMobile } from "@/hooks/use-mobile";
 import {
-  boardById, clearSel, copySelection, hasSections, isBoardLike, keyOf, loadMore, openPicker, patch, removeFromBoard,
+  boardById, toggleSection, clearSel, copySelection, hasSections, isBoardLike, keyOf, loadMore, openPicker, patch, removeFromBoard,
   reorder, reshuffle, selIds, selectAll, setSort, toggleLiked, useMoody, natural,
 } from "@/lib/store";
 import { toast } from "sonner";
+import { Comments } from "../Comments";
 import { Tile } from "./Tile";
 
 const SORTS: Record<"organize" | "board", [Sort, string][]> = {
@@ -61,7 +62,12 @@ function GalleryBar() {
 function SelectionBar() {
   const n = useMoody((s) => selIds(s).length);
   const onBoard = useMoody((s) => s.route.name === "board");
+  const history = useMoody(s=>s.historyItems !== null);
+  const board = useMoody(s=>s.board);
+  const [commenting, setCommenting] = useState(false);
+  useEffect(()=>setCommenting(false),[board,history,n===0]);
   if (!n) return null;
+
   const at = (e: React.MouseEvent) => (e.currentTarget as HTMLElement).getBoundingClientRect();
   return (
     <div className="sticky top-0 z-10 mb-3 flex flex-wrap items-center gap-2 rounded-md border bg-background py-2 pr-2 pl-4 shadow-rest">
@@ -69,7 +75,14 @@ function SelectionBar() {
       <Button size="sm" onClick={() => patch(selIds(), { flag: 1 })}><Heart />Like</Button>
       <Button size="sm" onClick={(e) => openPicker(at(e), selIds())}><Layers />Save to board</Button>
       <Button size="sm" title="Copy one link to these items for an agent" onClick={() => copySelection(selIds())}><Link2 />Copy link</Button>
-      {onBoard && (
+      {onBoard && board && <>
+        <Button size="sm" aria-expanded={commenting} onClick={()=>setCommenting(!commenting)}>Comment</Button>
+        {commenting && <div className="absolute top-full left-4 w-[min(400px,90%)] border bg-background px-4 pt-3 shadow-lg">
+          <div className="flex items-center justify-between">Comment on {n} selected{n===1?" item":" items"}<Button size="icon-sm" variant="ghost" aria-label="Cancel comment" onClick={()=>setCommenting(false)}><X/></Button></div>
+          <Comments key={selIds().join(",")} board={board} ids={selIds()} onPosted={()=>{setCommenting(false);clearSel()}}/>
+        </div>}
+      </>}
+      {onBoard && !history && (
         <>
           <Button size="sm" title="Take these off this board and put them on another, or into a section" onClick={(e) => openPicker(at(e), selIds(), "move")}><Layers />Move to…</Button>
           <Button size="sm" variant="destructive" onClick={removeFromBoard}>Remove from board</Button>
@@ -83,6 +96,7 @@ function SelectionBar() {
 
 function emptyText(s: ReturnType<typeof useMoody.getState>) {
   if (s.f.query || s.f.kind || s.f.project || s.f.tag || s.likedOnly) return "Nothing matches. Turn off Liked or clear a filter chip in the search bar.";
+  if (s.historyItems) return "New images from this thread will appear here.";
   if (s.route.name === "board") return s.boardData?.children.length
     ? "Nothing in these sections yet. In Organize, tap the circle on anything, then Save to board and pick a section."
     : "Nothing saved here yet. In Organize, tap the circle on anything, then Save to board. Agents can fill it too.";
@@ -95,18 +109,43 @@ function SectionHead({ section, count, style }: { section: string; count: number
   const board = useMoody((s) => s.board);
   const b = boardById(section);
   const rel = b && bd ? b.path.slice(bd.path.length + 1).concat(section === board ? [] : [b.name]) : [];
+  const name = rel.at(-1) ?? `On ${bd?.name}`;
+  const path = rel.join(" / ") || name;
+  const anchor = `board/${board}/section/${section}`;
+  const heading = useRef<HTMLAnchorElement>(null);
+  const jump = useMoody((s) => s.pendingSection === section);
+  useLayoutEffect(() => {
+    if (!jump || !heading.current) return;
+    heading.current.focus({ preventScroll: true });
+    heading.current.scrollIntoView({ block: "start" });
+    useMoody.setState({ pendingSection: null });
+  }, [jump]);
+  const folded = useMoody((s) => s.folded.has(section));
   return (
-    <div style={style} className="absolute top-0 left-0 flex items-end gap-2 bg-background px-1 pb-2 text-lg">
-      <a href={`#board/${section}`} className="group/h flex flex-wrap items-baseline gap-1">
-        {rel.length ? rel.map((n, i) => (
-          <span key={i} className="flex items-baseline gap-1">
-            {i > 0 && <span className="text-faint">/</span>}
-            {i < rel.length - 1 ? <span className="text-muted-foreground">{n}</span> : <b className="font-medium tracking-tight group-hover/h:underline">{n}</b>}
-          </span>
-        )) : <b className="font-medium tracking-tight group-hover/h:underline">On {bd?.name}</b>}
+    <h2 style={style} className="absolute top-0 left-0 flex items-end pb-2 text-xl text-ink">
+      {/* Native link copying and new tabs, with disclosure behavior for ordinary activation. */}
+      <a ref={heading} id={anchor} href={`#${anchor}`} role="button" aria-expanded={!folded} title={path}
+        onClick={(e) => {
+          if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+          e.preventDefault();
+          toggleSection(section);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === " ") {
+            e.preventDefault();
+            if (!e.repeat) toggleSection(section);
+          }
+        }}
+        className="group/fold flex h-8 scroll-mt-3 min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left max-sm:gap-1">
+        <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground group-hover/fold:text-ink group-aria-expanded/fold:rotate-90 motion-safe:transition-transform" />
+        {rel.length > 1 && <>
+          <span className="shrink-[999] truncate text-muted-foreground">{rel.slice(0, -1).join(" / ")}</span>
+          <span className="text-faint">/</span>
+        </>}
+        <span className="truncate font-medium tracking-tight">{name}</span>
+        <span className="shrink-0 text-md text-muted-foreground tabular-nums">{count.toLocaleString()}</span>
       </a>
-      <span className="text-sm text-muted-foreground">{count}</span>
-    </div>
+    </h2>
   );
 }
 
@@ -120,6 +159,7 @@ function Canvas() {
   const routeName = useMoody((s) => s.route.name);
   const board = useMoody((s) => s.board);
   const bsort = useMoody((s) => s.bsort);
+  const folded = useMoody((s) => s.folded);
   const grouped = useMoody((s) => hasSections(s) && s.bsort === "board");
   const sections = useMoody((s) => hasSections(s));
   const narrow = useIsMobile();
@@ -143,10 +183,10 @@ function Canvas() {
     let last: string | undefined;
     for (const item of items) {
       if (item.section !== last) { last = item.section; out.push({ type: "head", key: "head:" + last, section: last!, count: counts.get(last!)! }); }
-      out.push({ type: "item", key: keyOf(item), item });
+      if (!folded.has(item.section!)) out.push({ type: "item", key: keyOf(item), item });
     }
     return out;
-  }, [items, grouped]);
+  }, [items, grouped, folded]);
 
   const { boxes, height } = useMemo(
     () => layout(entries, width, view, size, natural, narrow),
@@ -154,10 +194,18 @@ function Canvas() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [entries, width, view, size, narrow, naturalVersion],
   );
-  const eager = useMemo(() => new Set(items.slice(0, 16).map((x) => x.id)), [items]);
+  const eager = useMemo(() => {
+    const ids = new Set<string>();
+    for (const entry of entries) {
+      if (entry.type === "item") ids.add(entry.item.id);
+      if (ids.size === 16) break;
+    }
+    return ids;
+  }, [entries]);
 
   // Drag to reorder a board without sections (Board order only).
-  const canDrag = routeName === "board" && bsort === "board" && !sections;
+  const history = useMoody(s=>s.historyItems !== null);
+  const canDrag = !history && routeName === "board" && bsort === "board" && !sections;
   const dragId = useRef<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
   const onDragStart = useCallback((id: string) => { dragId.current = id; }, []);
@@ -182,7 +230,7 @@ function Canvas() {
             selected={sel.has(e.key)}
             focused={focus === e.key}
             selecting={selecting}
-            captionBoard={routeName === "board" ? it.section || board : null}
+            captionBoard={!history && routeName === "board" ? it.section || board : null}
             eager={eager.has(it.id)}
             draggable={canDrag}
             dragOver={over === e.key}

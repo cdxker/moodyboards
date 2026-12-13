@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { Toaster } from "@/components/ui/sonner";
 import { AppSidebar } from "@/components/AppSidebar";
+import { Review } from "@/components/Review";
 import { TopBar } from "@/components/TopBar";
 import { FiltersPanel } from "@/components/FiltersPanel";
 import { Gallery } from "@/components/gallery/Gallery";
@@ -18,6 +19,7 @@ import { loadBoards, loadFacets, route as syncRoute, setMainEl, setSideOpen, use
 
 export function App() {
   const route = useMoody((s) => s.route.name);
+  const board = useMoody(s => s.board);
   const sideOpen = useMoody((s) => s.sideOpen);
   const [main, setMain] = useState<HTMLElement | null>(null);
   useKeyboard();
@@ -43,6 +45,7 @@ export function App() {
         >
           {route === "boards" ? <BoardsPage /> : (
             <>
+              {route === "board" && board && <Review key={board} board={board} />}
               {route === "board" && <BoardHeader />}
               <Gallery scrollRoot={main} />
             </>

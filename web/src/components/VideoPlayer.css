@@ -1,0 +1,138 @@
+.video-player {
+  container-type: inline-size;
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  background: var(--background);
+  color: var(--foreground);
+}
+
+.video-player > video {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  max-height: 65svh;
+  object-fit: contain;
+  background: black;
+  cursor: pointer;
+}
+
+.video-player[data-detail] > video {
+  aspect-ratio: auto;
+  max-height: calc(100svh - 144px);
+}
+
+@media (width < 768px) {
+  .video-player[data-detail] > video { max-height: calc(55svh - 144px); }
+}
+
+.video-player:fullscreen {
+  display: flex;
+  flex-direction: column;
+}
+
+.video-player:fullscreen > video {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+}
+
+.video-controls {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border);
+}
+.video-controls > button { color: var(--foreground); height: 32px; }
+.video-controls > button[data-size=icon] { width: 32px; }
+.video-controls > button:is(:hover, [data-state=open], [aria-pressed=true]) {
+  background: var(--accent);
+  color: var(--foreground);
+}
+.video-controls > button[aria-pressed=true] { box-shadow: inset 0 -2px var(--foreground); }
+.video-time, .video-hint {
+  font: 12px/1.4 var(--font-mono, monospace);
+  font-variant-numeric: tabular-nums;
+}
+.video-seek {
+  position: relative;
+  flex: 1;
+  height: 32px;
+  margin-inline: 10px;
+  display: flex;
+  align-items: center;
+}
+.video-track {
+  position: relative;
+  width: 100%;
+  height: 3px;
+  background: var(--border);
+  transition: height 120ms;
+}
+.video-seek:is(:hover, :focus-within) .video-track { height: 5px; }
+.video-played, .video-buffer { position: absolute; inset: 0 auto 0 0; }
+.video-buffer { background: var(--line-strong, var(--muted-foreground)); }
+.video-played { background: var(--foreground); }
+.video-played::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: 0;
+  transform: translate(50%, -50%);
+  width: 3px;
+  height: 14px;
+  background: var(--foreground);
+  box-shadow: 0 0 0 1px var(--background);
+}
+.video-hint {
+  position: absolute;
+  bottom: 100%;
+  transform: translateX(-50%);
+  z-index: 1;
+  padding-bottom: 3px;
+}
+.video-hint :is(button, span) {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  background: var(--foreground);
+  color: var(--background);
+  padding: 6px 10px;
+  border-radius: var(--radius);
+  box-shadow: 0 0 0 1px var(--background);
+}
+.video-hint button:hover { text-decoration: underline; text-underline-offset: 3px; }
+.video-seek input, .video-volume {
+  appearance: none;
+  cursor: pointer;
+  height: 32px;
+  background: transparent;
+}
+.video-seek input { position: absolute; inset: 0; width: 100%; }
+.video-seek input::-webkit-slider-thumb { appearance: none; width: 1px; height: 32px; background: transparent; }
+.video-seek input::-moz-range-thumb { width: 1px; height: 32px; background: transparent; border: 0; }
+.video-volume {
+  width: 60px;
+  margin-right: 8px;
+  background: linear-gradient(var(--foreground), var(--foreground)) left center no-repeat,
+              linear-gradient(var(--line-strong, var(--muted-foreground)), var(--line-strong, var(--muted-foreground))) left center no-repeat;
+}
+.video-volume::-webkit-slider-thumb { appearance: none; width: 3px; height: 10px; background: var(--foreground); }
+.video-volume::-moz-range-thumb { width: 3px; height: 10px; background: var(--foreground); border: 0; }
+@container (width < 600px) {
+  .video-controls { flex-wrap: wrap; gap: 0; padding-top: 0; }
+  .video-seek { flex: 0 0 calc(100% - 8px); margin-inline: 4px; order: -1; }
+  .video-volume { display: none; }
+  .video-duration { margin-right: auto; }
+  .video-duration::before { content: "/"; padding-inline: 4px; }
+}
+
+@container (width < 310px) {
+  .video-duration { display: none; }
+  .video-time:first-of-type { margin-right: auto; }
+  .video-controls > button[data-size=icon] { width: 28px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .video-track { transition: none; }
+}

@@ -60,6 +60,9 @@ export interface MoodyState {
   loadingMore: boolean;
   boards: Board[];
   facets: Facets | null;
+  pendingSection: string | null;
+  folded: Set<string>;
+  historyItems: Item[] | null;
   /** the open board, with every section's items (?deep=1) */
   boardData: BoardWithItems | null;
   board: string | null;
@@ -67,7 +70,7 @@ export interface MoodyState {
   sel: Set<string>;
   anchor: string | null;
   focus: string | null;
-  detail: { id: string; key: string } | null;
+  detail: { id: string; key: string; version?: number; focusComment?: boolean } | null;
   detailItem: ItemDetail | null;
   picker: Picker | null;
   dialog: Dialog | null;
@@ -104,6 +107,9 @@ export const useMoody = create<MoodyState>(() => ({
   loadingMore: false,
   boards: [],
   facets: null,
+  pendingSection: null,
+  folded: new Set(),
+  historyItems: null,
   boardData: null,
   board: null,
   selData: null,
@@ -152,7 +158,7 @@ export const subtreeIds = (id: string) => {
   return out;
 };
 export const isBoardLike = (r: Route) => r.name === "board" || r.name === "selection";
-export const hasSections = (s: MoodyState = get()) => s.route.name === "board" && (s.boardData?.children.length || 0) > 0;
+export const hasSections = (s: MoodyState = get()) => !s.historyItems && s.route.name === "board" && (s.boardData?.children.length || 0) > 0;
 export const selIds = (s: MoodyState = get()) => [...new Set([...s.sel].map(idOf))];
 export const targetIds = () => {
   const s = get();
@@ -253,12 +259,38 @@ function boardView(items: Item[]) {
   return out;
 }
 
+// Folded sections still contribute to board totals and filtered heading counts.
+export function visibleItems(s: MoodyState) {
+  if (!s.folded.size || !hasSections(s) || s.bsort !== "board") return s.items;
+  return s.items.filter((item) => !s.folded.has(item.section!));
+}
+
+export function toggleSection(section: string) {
+  const s = get();
+  if (!s.board || !hasSections(s) || s.bsort !== "board") return;
+  const folded = new Set(s.folded);
+  if (folded.has(section)) folded.delete(section);
+  else folded.add(section);
+  prefs.set("folded:" + s.board, [...folded]);
+  set({ folded, ...pruneSel(visibleItems({ ...s, folded })) });
+}
+
 function pruneSel(items: Item[]) {
   const keys = new Set(items.map(keyOf)), sel = new Set([...get().sel].filter((k) => keys.has(k)));
-  return sel.size === get().sel.size ? {} : { sel };
+  const { focus, anchor } = get();
+  return {
+    ...(sel.size === get().sel.size ? {} : { sel }),
+    focus: focus && keys.has(focus) ? focus : null,
+    anchor: anchor && keys.has(anchor) ? anchor : null,
+  };
 }
 
 /** Re-derive the gallery from the loaded board or selection (after a filter, sort or Liked change). */
+export function showHistory(items: Item[] | null) {
+  set({historyItems:items,focus:null,sel:new Set()});
+  applyBoardView();
+}
+
 function applyBoardView() {
   const s = get();
   if (s.route.name === "selection" && s.selData) {
@@ -266,19 +298,20 @@ function applyBoardView() {
     return set({ items, total: items.length, ...pruneSel(items) });
   }
   if (s.route.name !== "board" || !s.boardData) return;
-  let items = boardView(s.boardData.items);
+  let items = boardView(s.historyItems ?? s.boardData.items);
   // Board order on a project keeps each section whole (an image saved in two sections shows in both); other sorts show it once.
   if (!(hasSections(s) && s.bsort === "board")) {
     const seen = new Set<string>();
     items = items.filter((x) => !seen.has(x.id) && !!seen.add(x.id));
   }
-  set({ items, total: new Set(items.map((x) => x.id)).size, ...pruneSel(items) });
+  set({ items, total: new Set(items.map((x) => x.id)).size, ...pruneSel(visibleItems({ ...s, items })) });
 }
 
 export async function renderBoard(id: string) {
   const bd = await api<BoardWithItems>(`/boards/${encodeURIComponent(id)}?deep=1`);
   for (const it of bd.items) { it.board_ids = it.in_boards || [it.section!]; it.key = it.section + ":" + it.id; }
-  set({ boardData: bd, board: bd.id, boardStatus: null });
+  const folded = new Set(prefs.get<string[]>("folded:" + bd.id, []));
+  set({ folded, boardData: bd, board: bd.id, boardStatus: null });
   await loadBoards(); // fresh tree: an agent may have added or moved sections since the last paint
   applyBoardView();
 }
@@ -302,14 +335,15 @@ export async function render() {
 
 // ---------- routing ----------
 // Hash routes, the same as the old page so links keep working: #organize, #boards, #board/<id>, #item/<id>,
-// #design; a shared selection is the path /s/<id>.
+// #board/<id>/section/<id>, #design; a shared selection is the path /s/<id>.
 const ROUTES = new Set<RouteName>(["organize", "boards", "board", "design"]);
 const selPath = () => location.pathname.match(/^\/s\/([0-9a-f]+)/)?.[1];
 
 let routeSeq = 0;
 export async function route() {
   const seq = ++routeSeq; // a newer navigation wins; an older one stops after its next await
-  let [head, arg] = location.hash.slice(1).split("/") as [string, string | undefined];
+  const parts = location.hash.slice(1).split("/");
+  let [head, arg] = parts;
   const sp = selPath();
   if (!head && sp) { head = "selection"; arg = sp; }
   if (head === "item" && arg) {
@@ -326,23 +360,52 @@ export async function route() {
   const name: RouteName = head === "selection" ? "selection" : ROUTES.has(head as RouteName) ? (head as RouteName) : "organize"; // old links (explore, timeline, inbox, picks) land in Organize
   const cur = get().route;
   const next: Route = { name, arg: name === "board" || name === "selection" ? arg : undefined };
-  if (next.name !== cur.name || next.arg !== cur.arg) set({ sel: new Set(), focus: null });
+  if (next.name !== cur.name || next.arg !== cur.arg) set({ sel: new Set(), focus: null, historyItems:null });
   if (next.name !== "board") set({ boardData: null, board: null });
-  set({ route: next });
+  const anchor = name === "board" && arg && parts[2] === "section" && parts[3];
+  set({ route: next, pendingSection: null });
+  // Section links always open the grouped board, even from History or a different sort.
+  if (anchor) set({ historyItems: null, bsort: "board" });
   if (name !== "selection" && sp) history.replaceState(null, "", "/" + location.hash); // left the shared page
   scrollTop();
   await render();
+  if (!anchor || seq !== routeSeq) return;
+  const s = get();
+  if (!hasSections(s) || !s.boardData?.items.some((it) => it.section === anchor && it.flag >= 0)) {
+    toast("This section is empty or no longer on this board.");
+    return;
+  }
+  // Clear filters only if they hide the destination. Leave saved sort and fold preferences alone.
+  if (!s.items.some((it) => it.section === anchor)) {
+    set({ likedOnly: false, f: { kind: null, project: null, tag: null, query: "" } });
+    applyBoardView();
+  }
+  const folded = new Set(s.folded);
+  folded.delete(anchor);
+  set({ folded, pendingSection: anchor });
 }
 
 export const go = (hash: string) => { location.hash = hash; };
 
 // ---------- detail ----------
-export async function openDetail(id: string, key?: string) {
+export const positionKey = (board: string, version: number) => "position:" + board + ":" + version;
+
+export async function openDetail(id: string, key?: string, version?: number, focusComment = false) {
   const s = get();
   key = key || (s.detail?.id === id ? s.detail.key : keyOf(s.items.find((x) => x.id === id) || { id }));
-  set({ detail: { id, key }, focus: key });
-  const it = await api<ItemDetail>("/items/" + id);
-  if (get().detail?.id !== id) return;
+  const detail = { id, key, version, focusComment };
+  set({ detail, focus: version == null ? key : s.focus });
+  let it: ItemDetail;
+  try {
+    it = await api<ItemDetail>("/items/" + id);
+  } catch (error) {
+    if (get().detail === detail) {
+      closeDetail();
+      toast.error((error as Error).message);
+    }
+    return;
+  }
+  if (get().detail !== detail) return;
   set({ detailItem: it });
   if (!it.seen) {
     api("/items/" + id, { method: "PATCH", body: { seen: 1 } }).then(loadFacets).catch(() => {});
@@ -366,14 +429,16 @@ export function closeDetail() {
 }
 export function stepDetail(d: number) {
   const s = get();
-  const i = s.items.findIndex((x) => keyOf(x) === s.detail?.key);
-  const n = s.items[i + d];
+  if (s.detail?.version != null) return;
+  const items = visibleItems(s);
+  const i = items.findIndex((x) => keyOf(x) === s.detail?.key);
+  const n = items[i + d];
   if (n) openDetail(n.id, keyOf(n));
 }
 
 // ---------- selection and focus ----------
 export function toggleSel(key: string, range = false) {
-  const s = get(), keys = s.items.map(keyOf), sel = new Set(s.sel);
+  const s = get(), keys = visibleItems(s).map(keyOf), sel = new Set(s.sel);
   let anchor = s.anchor;
   if (range && anchor && keys.includes(anchor)) {
     const [a, b] = [keys.indexOf(anchor), keys.indexOf(key)].sort((x, y) => x - y);
@@ -384,10 +449,10 @@ export function toggleSel(key: string, range = false) {
   }
   set({ sel, anchor });
 }
-export const selectAll = () => set((s) => ({ sel: new Set(s.items.map(keyOf)) }));
+export const selectAll = () => set((s) => ({ sel: new Set(visibleItems(s).map(keyOf)) }));
 export const clearSel = () => set({ sel: new Set() });
 export function moveFocus(d: number) {
-  const s = get(), keys = s.items.map(keyOf);
+  const s = get(), keys = visibleItems(s).map(keyOf);
   if (!keys.length) return;
   let i = s.focus ? keys.indexOf(s.focus) : -1;
   i = i < 0 ? 0 : Math.max(0, Math.min(keys.length - 1, i + d));
@@ -399,35 +464,77 @@ export function moveFocus(d: number) {
 const withPatch = (items: Item[], ids: string[], body: Partial<Item>) =>
   items.map((it) => (ids.includes(it.id) ? { ...it, ...body } : it));
 
-export async function patch(ids: string[], body: Partial<Item>) {
-  if (!ids.length) return;
-  await Promise.all(ids.map((id) => api("/items/" + id, { method: "PATCH", body })));
+// Keep the heart responsive while serializing writes to the same item.
+// Each view (including repeated tiles and the open viewer) sees the same pending choice.
+type FlagEdit = { flag: number; failed?: boolean };
+const useFlagEdits = create<Map<string, FlagEdit>>(() => new Map());
+const writes = new Map<string, Promise<void>>();
+
+export function useRating(it: Item) {
+  const edit = useFlagEdits((edits) => edits.get(it.id));
+  return { flag: edit && !edit.failed ? edit.flag : it.flag, failed: edit?.failed && edit.flag !== -1, dislikeFailed: edit?.failed && edit.flag === -1 };
+}
+
+function applyPatch(ids: string[], body: Partial<Item>) {
   const s = get();
-  const next: Partial<MoodyState> = { items: withPatch(s.items, ids, body) }; // every copy on a project
+  const next: Partial<MoodyState> = { items: withPatch(s.items, ids, body) };
+  if (s.historyItems) next.historyItems = withPatch(s.historyItems, ids, body);
   if (s.boardData) next.boardData = { ...s.boardData, items: withPatch(s.boardData.items, ids, body) };
   if (s.selData) next.selData = { ...s.selData, items: withPatch(s.selData.items, ids, body) };
-  if ("flag" in body && (body.flag === -1 || (s.likedOnly && body.flag === 0)) && !s.detail) { // gone from this view
-    next.items = next.items!.filter((x) => !ids.includes(x.id));
-    next.sel = new Set([...s.sel].filter((k) => !ids.includes(idOf(k))));
-    next.total = Math.max(0, s.total - ids.length);
+  if (s.detailItem && ids.includes(s.detailItem.id)) next.detailItem = { ...s.detailItem, ...body };
+  if (!s.detail && (body.flag === -1 || (s.likedOnly && body.flag === 0))) {
+    const edits = useFlagEdits.getState();
+    const removed = new Set(s.items.filter((x) => ids.includes(x.id) && edits.get(x.id)?.flag === body.flag).map((x) => x.id));
+    next.items = next.items!.filter((x) => !removed.has(x.id));
+    next.sel = new Set([...s.sel].filter((k) => !removed.has(idOf(k))));
+    next.total = Math.max(0, s.total - removed.size);
+    if (s.route.name === "organize") next.offset = Math.max(0, s.offset - removed.size);
   }
   set(next);
-  if (s.detail) refreshDetail();
-  if ("flag" in body) {
-    loadFacets();
-    const what = ({ 1: "Liked", "-1": "Disliked, hidden from your library", 0: "Cleared" } as Record<string, string>)[String(body.flag)];
-    toast(ids.length > 1 ? `${what} · ${ids.length} items` : what);
+}
+
+export async function patch(ids: string[], body: Partial<Item>) {
+  if (!ids.length) return;
+  const save = (id: string) => api("/items/" + id, { method: "PATCH", body });
+  if (body.flag == null) {
+    await Promise.all(ids.map(save));
+    applyPatch(ids, body);
+    return;
   }
+
+  const edit = { flag: body.flag };
+  const edits = new Map(useFlagEdits.getState());
+  for (const id of ids) edits.set(id, edit);
+  useFlagEdits.setState(edits, true);
+  const pending = ids.map((id) => writes.get(id));
+  const done = Promise.allSettled(ids.map(async (id, i) => {
+    await pending[i];
+    return save(id);
+  })).then((results) => {
+    const saved = ids.filter((_, i) => results[i].status === "fulfilled");
+    if (saved.length) applyPatch(saved, body);
+    const next = new Map(useFlagEdits.getState());
+    ids.forEach((id, i) => {
+      if (next.get(id) !== edit) return;
+      writes.delete(id);
+      if (results[i].status === "rejected") next.set(id, { ...edit, failed: true });
+      else next.delete(id);
+    });
+    useFlagEdits.setState(next, true);
+    if (body.flag === -1 && saved.length) void loadFacets();
+  });
+  for (const id of ids) writes.set(id, done);
+  return done;
 }
-/** Heart: like, or clear a like. */
-export function toggleLike(id: string) {
-  const it = get().items.find((x) => x.id === id) || (get().detailItem?.id === id ? get().detailItem : null);
-  return patch([id], { flag: it?.flag === 1 ? 0 : 1 });
-}
+
 export function setFlag(id: string, f: 1 | -1) {
-  const it = get().detailItem?.id === id ? get().detailItem : get().items.find((x) => x.id === id);
-  return patch([id], { flag: it?.flag === f ? 0 : f });
+  const s = get();
+  const it = s.detailItem?.id === id ? s.detailItem : s.items.find((x) => x.id === id);
+  const edit = useFlagEdits.getState().get(id);
+  const flag = edit && !edit.failed ? edit.flag : it?.flag;
+  return patch([id], { flag: flag === f ? 0 : f });
 }
+export const toggleLike = (id: string) => setFlag(id, 1);
 export async function saveNote(id: string, note: string) {
   await api("/items/" + id, { method: "PATCH", body: { note } });
 }
