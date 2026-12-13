@@ -16,6 +16,7 @@ import type { ItemDetail } from "@/lib/types";
 import {
   addTag, boardName, closeDetail, goProject, keyOf, loadBoards, openDetail, openPicker, positionKey, quickSave, refreshDetail, removeTag, saveNote, setFlag, useMoody, useRating, visibleItems,
 } from "@/lib/store";
+import { ZoomImage } from "./ZoomImage";
 import { MiniThumb, SoundArt } from "@/components/media";
 
 type MediaRef = RefObject<HTMLAudioElement & HTMLVideoElement | null>;
@@ -43,7 +44,7 @@ function Stage({ it, media, position, onComment }: { it: ItemDetail; media: Medi
   const lifted = "relative max-h-[calc(100vh-64px)] max-w-full max-md:max-h-[calc(55vh-64px)]";
   let stage: React.ReactNode;
   if (it.kind === "video") stage = <VideoPlayer key={it.id} id={it.id} media={media} detail autoPlay={!position} onComment={onComment} />;
-  else if (it.kind === "image") stage = <img key={it.id} src={fileUrl(it.id)} alt="" className={cn(lifted, "block object-contain")} />;
+  else if (it.kind === "image") stage = <ZoomImage key={it.id} src={fileUrl(it.id)} alt={it.title || "Image"} />;
   else if (it.kind === "poem") stage = <div className={cn(lifted, "w-[min(720px,100%)] overflow-y-auto border bg-background px-14 py-12 font-serif text-[18px] leading-[1.65] whitespace-pre-wrap text-foreground")}>{it.body}</div>;
   else if (it.kind === "email") stage = <iframe ref={frame} onLoad={onFrameLoad} src={`/email/${it.id}`} title={it.title || "Email"} className={cn(lifted, "h-[calc(100vh-64px)] w-[min(760px,100%)] border bg-white")} />;
   else if (it.kind === "song") stage = (
@@ -59,7 +60,7 @@ function Stage({ it, media, position, onComment }: { it: ItemDetail; media: Medi
       <audio ref={media} className="max-w-full" src={fileUrl(it.id)} controls preload={position ? "metadata" : "none"} />
     </div>
   );
-  return <div className="grid min-h-0 min-w-0 grid-cols-1 place-items-center overflow-hidden p-8">{stage}</div>;
+  return <div className="relative grid min-h-0 min-w-0 grid-cols-1 place-items-center overflow-hidden p-8">{stage}</div>;
 }
 
 function SaveBar({ it }: { it: ItemDetail }) {

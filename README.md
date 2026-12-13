@@ -17,6 +17,7 @@ The sidebar has two places, **Organize** (the whole library) and **Moodboards** 
 - **Boards, projects and sections.** A board can hold sections, which are boards themselves, so a project like *Out of This Skin* can have Theme, Characters / Drummer, Characters / Siren, Room, Storyboard and Resources. A project page shows every section in order under its own header, and the sidebar tree moves between them. Drag a board in the sidebar onto another to nest it. The **⋯** on a board in the sidebar (or a right click) has Rename, description, Add section, Move to, Export PDF, Send to reMarkable and Delete. Renamed boards keep their old names as aliases, so older scripts still find them.
 - **Save.** `B` saves to the last board you used. `S` opens the picker, which searches boards by name or path and can create a new board.
 - **Detail view.** `E`, `Enter` or `Space` opens a tile, arrows or `J`/`K` step through, `Esc` or `G` goes back. It holds the note, tags, boards and links for the item.
+- **Image zoom.** Click or tap the picture to zoom in or return to fit. Scroll or pinch to zoom around a point, then drag to pan. The − and + buttons zoom from the center. Click the percentage to fit the whole picture again.
 - `?` lists every shortcut.
 
 ## Run
