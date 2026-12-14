@@ -1,7 +1,7 @@
 // The one strip above the work: search (with the active filters in it), then the gallery's controls as words:
 // Liked, Filter, Sort, and the layout. Nothing else sits between here and the pictures.
 import { useEffect, useRef, useState } from "react";
-import { ChevronDown, Search, X } from "lucide-react";
+import { ChevronDown, ChevronUp, Search, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
@@ -13,6 +13,7 @@ import { SidebarTrigger, useSidebar } from "@/components/ui/sidebar";
 import { copyText, kindFilterName, plural } from "@/lib/format";
 import type { Size, Sort, View } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { shortsKeys, toggleAuto, useShorts } from "@/lib/shorts";
 import { hint, type ShortcutId } from "@/lib/shortcuts";
 import { boardPath, isBoardLike, reshuffle, setFilter, setSize, setSort, setView, toggleLiked, useMoody, type Filters } from "@/lib/store";
 import { FullIcon, SquareIcon, StaggeredIcon } from "@/components/icons";
@@ -168,6 +169,20 @@ function SearchBox() {
   );
 }
 
+function ShortsControls() {
+  const { waiting, auto } = useShorts();
+  return (
+    <div className="ml-auto flex items-center gap-x-5">
+      <span className="text-xs text-faint tabular-nums">{plural(waiting, "clip")}</span>
+      <Button variant="word" size="word" aria-pressed={auto} {...hint(auto ? "Stay and loop" : "Move on when a clip ends", "shortAuto")} onClick={toggleAuto}>Auto</Button>
+      <div className="flex max-md:hidden">
+        <Button variant="ghost" size="icon-sm" {...hint("Previous", "shortPrev")} aria-label="Previous" onClick={() => shortsKeys.current?.prev()}><ChevronUp /></Button>
+        <Button variant="ghost" size="icon-sm" {...hint("Next", "shortNext")} aria-label="Next" onClick={() => shortsKeys.current?.next()}><ChevronDown /></Button>
+      </div>
+    </div>
+  );
+}
+
 export function TopBar() {
   const { open, isMobile } = useSidebar();
   const route = useMoody((s) => s.route.name);
@@ -182,13 +197,13 @@ export function TopBar() {
   }
   if (route === "shorts") {
     return (
-      // On a phone the feed runs under this strip, so its words are white and only they take the touch.
-      <header className={cn("flex h-14 flex-none items-center gap-5 px-4 md:border-b md:px-6", arg ? "border-b" : "max-md:pointer-events-none max-md:absolute max-md:inset-x-0 max-md:top-0 max-md:z-10 max-md:bg-linear-to-b max-md:from-black/60 max-md:to-transparent max-md:text-white max-md:*:pointer-events-auto")}>
-        {(!open || isMobile) && <SidebarTrigger {...hint("Show sidebar", "sidebar")} aria-label="Show sidebar" className={cn("-ml-1.5 flex-none", !arg && "max-md:text-white")} />}
+      <header className="flex h-14 flex-none items-center gap-5 border-b px-4 max-md:h-12 md:px-6">
+        {(!open || isMobile) && <SidebarTrigger {...hint("Show sidebar", "sidebar")} aria-label="Show sidebar" className="-ml-1.5 flex-none" />}
         {([["", "Shorts"], ["analytics", "Analytics"]] as const).map(([page, label]) => (
           <a key={label} href={"#shorts" + (page && "/" + page)} aria-current={(arg || "") === page ? "page" : undefined}
-            className={cn("text-sm transition-colors", (arg || "") === page ? "font-medium text-ink" : "text-muted-foreground hover:text-ink", !arg && "max-md:text-white max-md:drop-shadow", !arg && page && "max-md:opacity-70")}>{label}</a>
+            className={cn("text-sm transition-colors", (arg || "") === page ? "font-medium text-ink" : "text-muted-foreground hover:text-ink")}>{label}</a>
         ))}
+        {!arg && <ShortsControls />}
       </header>
     );
   }

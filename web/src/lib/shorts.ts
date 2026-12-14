@@ -1,6 +1,7 @@
 // Shorts on the client: the queue, and the stopwatch that measures each viewing (shorts.mjs stores it).
 import { create } from "zustand";
 import { api } from "./api";
+import { prefs } from "./store";
 import type { Kind } from "./types";
 
 export interface Short {
@@ -43,7 +44,12 @@ export interface ShortReport extends Short {
 
 export type Exit = "next" | "prev" | "auto" | "slop" | "left";
 
-export const useShorts = create<{ waiting: number }>(() => ({ waiting: 0 }));
+export const useShorts = create<{ waiting: number; /** move on by itself when a clip ends */ auto: boolean }>(() => ({ waiting: 0, auto: prefs.get("shortsAuto", false) }));
+export const toggleAuto = () => {
+  const auto = !useShorts.getState().auto;
+  prefs.set("shortsAuto", auto);
+  useShorts.setState({ auto });
+};
 export const loadQueue = async () => {
   const list = await api<Short[]>("/shorts");
   useShorts.setState({ waiting: list.length });
@@ -52,7 +58,7 @@ export const loadQueue = async () => {
 export const loadWaiting = () => void loadQueue().catch(() => {});
 
 /** The open feed's actions, for the keyboard. */
-export const shortsKeys: { current: Record<"next" | "prev" | "like" | "slop" | "play" | "mute" | "auto" | "comment" | "close", () => void> | null } = { current: null };
+export const shortsKeys: { current: Record<"next" | "prev" | "like" | "slop" | "play" | "mute" | "auto" | "comment", () => void> | null } = { current: null };
 
 export async function sendReaction(id: number, reaction: number, at: number | null) {
   useShorts.setState(await api<{ waiting: number }>(`/shorts/${id}/reaction`, { method: "POST", body: { reaction, at } }));

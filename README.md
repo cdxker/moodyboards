@@ -26,8 +26,8 @@ Agents submit clips, and you scroll through them when you have a minute. The que
 
 - **Watch.** Scroll, swipe or press the arrows. Clips loop until you move on. **Auto** (`A`) moves on when a clip ends. `Space` or a tap pauses, `M` is sound.
 - **Like** (`L`) is the same like as in the library. **SLOP** (`D`) moves straight to the next one. It stays in Shorts and does not dislike the piece in the library. Scroll back and press either again to take it back.
-- **Comment** (`C`). The comment line and list are the same ones as in the library, so a comment is pinned to the moment you started typing and shows on the piece everywhere. Each one is a dot on the clip's timeline: click it, or the time in the list, to go there. The watch clock stops while you write.
-- **Double-tap** likes. Drag along the bottom edge of a clip to move through it.
+- **Comment** (`C`, or the speech bubble). The same small card as on a tile in the gallery. It says the moment the comment is pinned to, where the clip was when you started typing, and the clip keeps playing. Comments show only as marks on the timeline under the clip: point at one or tap it to read it, click it to go there. They are the library's own comments, so they are on the piece everywhere. The watch clock stops while the card is open.
+- **Double-tap** likes. Drag along the timeline to move through a clip. Auto and the arrows are in the strip at the top.
 - **What finishes a short.** Scrolling past it, a like, or SLOP. Closing the page or scrolling back does not, so it waits for next time.
 - **What is recorded.** Every viewing: time watched, with sound or without, each second of the clip and how long it held you, full plays, pauses, and how and when you left. Time counts only while the clip is playing on a visible page, and stops after three minutes without a touch, or twice the clip's length if that is longer. A clip that will not play is reported as that, not as a rejection.
 - **Analytics** (`#shorts/analytics`) has the totals, when you scroll away, how each agent and project does, and a log of every short. Open a row for its second-by-second chart and each viewing.

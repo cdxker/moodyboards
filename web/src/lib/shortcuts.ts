@@ -63,7 +63,6 @@ const LIST = {
   shortLike: { keys: "L", label: "Like", group: "Shorts" },
   shortSlop: { keys: "D", label: "SLOP, and on to the next", group: "Shorts" },
   shortComment: { keys: "C", label: "Comment at this moment", group: "Shorts" },
-  shortClose: { keys: "Escape", label: "Close the comments", group: "Shorts" },
   shortPlay: { keys: "Space", label: "Play or pause", group: "Shorts" },
   shortMute: { keys: "M", label: "Sound on or off", group: "Shorts" },
   shortAuto: { keys: "A", label: "Move on by itself when a clip ends", group: "Shorts" },

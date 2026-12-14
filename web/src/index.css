@@ -232,11 +232,10 @@
   width: 13px;
 }
 
-/* A double tap on a short likes it, and says so over the clip. */
-.like-burst { translate: -50% -50%; animation: like-burst 800ms var(--ease-moody) both; }
+/* A double tap on a short likes it: a paper mark with the heart, for a moment, where the eye is. */
+.like-burst { translate: -50% -50%; color: #f33722; animation: like-burst 700ms var(--ease-moody) both; }
 @keyframes like-burst {
-  0% { opacity: 0; scale: 0.4; }
-  25% { opacity: 1; scale: 1.1; }
-  40%, 65% { opacity: 1; scale: 1; }
-  100% { opacity: 0; scale: 1.15; }
+  0% { opacity: 0; scale: 0.9; }
+  20%, 70% { opacity: 1; scale: 1; }
+  100% { opacity: 0; scale: 1; }
 }

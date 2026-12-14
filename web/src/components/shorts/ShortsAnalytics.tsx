@@ -1,8 +1,9 @@
 // What the Shorts feed has learned: the totals, when he scrolls away, how each agent does, and a log of every short.
 // Open a row for the clip, where it held him second by second, and each viewing.
 import { useEffect, useRef, useState } from "react";
-import { ChevronRight, Heart, MessageCircle } from "lucide-react";
-import { Comments, loadItemNotes } from "@/components/Comments";
+import { ChevronRight, Heart, MessageSquare } from "lucide-react";
+import { loadItemNotes, useComments } from "@/components/Comments";
+import { VideoPlayer } from "@/components/VideoPlayer";
 import { SoundArt } from "@/components/media";
 import { api, fileUrl, thumbUrl } from "@/lib/api";
 import { ago, playbackClock, plural } from "@/lib/format";
@@ -97,15 +98,16 @@ function Attention({ r }: { r: ShortReport }) {
 }
 
 function Detail({ r, all }: { r: ShortReport; all: ShortReport[] }) {
-  const player = useRef<HTMLMediaElement | null>(null);
+  const player = useRef<HTMLVideoElement | null>(null);
+  const notes = useComments((s) => (s.item === r.item ? s.itemNotes : undefined));
   useEffect(() => { void loadItemNotes(r.item); }, [r.item]);
   const takes: ShortReport[] = [];
   for (let t = all.find((x) => x.id === r.revises); t; t = all.find((x) => x.id === t!.revises)) takes.push(t);
   return (
-    <div className="grid gap-6 pt-1 pb-6 md:grid-cols-[240px_1fr]">
+    <div className="grid gap-6 pt-1 pb-6 md:grid-cols-[320px_1fr]">
       <div>
-        {r.kind === "video" ? <video ref={(el) => { player.current = el; }} controls preload="metadata" src={fileUrl(r.media)} className="max-h-80 w-full bg-surface object-contain" />
-          : r.kind === "audio" ? <audio ref={(el) => { player.current = el; }} controls preload="none" src={fileUrl(r.media)} className="w-full" />
+        {r.kind === "video" ? <VideoPlayer id={r.media} media={player} marks={notes} />
+          : r.kind === "audio" ? <audio controls preload="none" src={fileUrl(r.media)} className="w-full" />
           : r.kind === "image" ? <img src={thumbUrl(r.media)} alt="" className="max-h-80 w-full object-contain" /> : null}
       </div>
       <div className="min-w-0 space-y-5 text-sm">
@@ -122,7 +124,6 @@ function Detail({ r, all }: { r: ShortReport; all: ShortReport[] }) {
             ))}
           </ul>
         )}
-        <Comments ids={[r.item]} player={r.duration ? () => player.current : undefined} limit={5} />
         {takes.map((t) => <p key={t.id} className="text-muted-foreground">Take {t.take}: {t.verdict}</p>)}
         <p className="flex gap-4"><a className="underline underline-offset-4" href={`#item/${r.item}`}>Open in library</a>
           {r.thread && /^https?:/.test(r.thread) && <a className="underline underline-offset-4" href={r.thread} target="_blank" rel="noreferrer">Open thread</a>}</p>
@@ -178,7 +179,7 @@ export function ShortsAnalytics() {
                   <span className="block truncate text-md text-ink">{r.title}{r.take > 1 && <span className="text-muted-foreground"> · Take {r.take}</span>}</span>
                   <span className="block truncate text-sm text-muted-foreground">{r.verdict}</span>
                 </span>
-                {r.comments.length > 0 && <span aria-label={plural(r.comments.length, "comment")} className="flex flex-none items-center gap-1 text-xs text-muted-foreground tabular-nums"><MessageCircle className="size-4 -scale-x-100" />{r.comments.length}</span>}
+                {r.comments.length > 0 && <span aria-label={plural(r.comments.length, "comment")} className="flex flex-none items-center gap-1 text-xs text-muted-foreground tabular-nums"><MessageSquare className="size-3" />{r.comments.length}</span>}
                 {r.reaction === 1 && <Heart aria-label="Liked" className="size-4 flex-none fill-[#f33722] text-[#f33722]" />}
                 {r.reaction === -1 && <span className="flex-none rounded-xs bg-ink px-1.5 py-0.5 text-xs font-semibold text-background">SLOP</span>}
                 <span className="w-12 flex-none text-right text-sm tabular-nums max-sm:hidden">{r.status === "reviewed" ? pct(r.seen) : ""}</span>

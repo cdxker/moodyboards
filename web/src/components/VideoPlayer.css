@@ -177,3 +177,12 @@
 @media (prefers-reduced-motion: reduce) {
   .video-track, .video-mark::before { transition: none; }
 }
+
+/* Under a short the timeline runs the width of the clip, right against it. */
+.short-timeline .video-seek { margin-inline: 0; height: 28px; align-items: flex-start; }
+.short-timeline .video-seek input { height: 28px; }
+.short-timeline .video-mark { top: 4px; }
+.short-timeline .video-played::after { display: none; }
+@media (hover: none) {
+  .short-timeline .video-mark::after { content: ""; position: absolute; inset: -6px -10px -10px; }
+}
