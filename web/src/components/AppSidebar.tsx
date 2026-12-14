@@ -1,4 +1,4 @@
-// The sidebar: Journal, Organize, Moodboards, and the board tree, as plain words on paper. Sections indent under their
+// The sidebar: Organize, Journal, Moodboards, and the board tree, as plain words on paper. Sections indent under their
 // project along a 1px guide and fold with the caret. Drag a board onto another to nest it, or onto "Boards" to move
 // it to the top level; ⋯ or a right click on a board has everything else.
 import { useRef, useState } from "react";
@@ -122,7 +122,7 @@ export function AppSidebar() {
       </SidebarHeader>
       <SidebarContent className="gap-0 pt-3 [scrollbar-width:none]">
         <nav aria-label="Places">
-          {([["journal", "Journal"], ["organize", "Organize"], ["boards", "Moodboards"]] as const).map(([id, label]) => (
+          {([["organize", "Organize"], ["journal", "Journal"], ["boards", "Moodboards"]] as const).map(([id, label]) => (
             <a key={id} href={`#${id}`} aria-current={route === id ? "page" : undefined} {...hint(SHORTCUTS[id].label, id, "right")} onClick={() => setOpenMobile(false)}
               className={cn("relative flex h-7 items-center pl-5 text-sm transition-colors", route === id ? "font-medium text-ink" : "text-muted-foreground hover:text-ink")}>
               {route === id && <Here />}{label}
