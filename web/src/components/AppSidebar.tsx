@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Sidebar, SidebarContent, SidebarFooter, SidebarHeader, SidebarTrigger, useSidebar } from "@/components/ui/sidebar";
 import { BoardMenu } from "@/components/boards/BoardMenu";
 import { cn } from "@/lib/utils";
+import { hint, SHORTCUTS } from "@/lib/shortcuts";
 import { boardPath, createBoard, nestBoard, reindex, subtreeIds, toggleOpen, toggleTheme, useMoody } from "@/lib/store";
 
 const PAD = 20;      // the sidebar's left edge
@@ -46,7 +47,7 @@ function BoardTree() {
         className={cn("mt-5 flex h-8 items-center justify-between pr-3 pl-5 text-xs text-faint", over === "top" && dropping)}
       >
         Boards
-        <Button variant="ghost" size="icon-xs" title="New board" aria-label="New board" onClick={() => { setOpenMobile(false); createBoard(); }}><Plus className="size-3.5" /></Button>
+        <Button variant="ghost" size="icon-xs" {...hint("New board")} aria-label="New board" onClick={() => { setOpenMobile(false); createBoard(); }}><Plus className="size-3.5" /></Button>
       </div>
       {shown.length === 0 && <p className="m-0 px-5 text-sm text-muted-foreground">None yet</p>}
       <ul className="m-0 list-none p-0">
@@ -117,12 +118,12 @@ export function AppSidebar() {
     <Sidebar collapsible="offcanvas">
       <SidebarHeader className="h-14 flex-row items-center justify-between gap-1 p-0 pr-2.5 pl-5">
         <a href="#organize" onClick={() => setOpenMobile(false)} className="text-[15px] font-semibold tracking-tight whitespace-nowrap text-ink">MoodyBoards</a>
-        <SidebarTrigger title="Hide sidebar ([)" aria-label="Hide sidebar" />
+        <SidebarTrigger {...hint("Hide sidebar", "sidebar")} aria-label="Hide sidebar" />
       </SidebarHeader>
       <SidebarContent className="gap-0 pt-3 [scrollbar-width:none]">
         <nav aria-label="Places">
           {([["organize", "Organize"], ["boards", "Moodboards"]] as const).map(([id, label]) => (
-            <a key={id} href={`#${id}`} aria-current={route === id ? "page" : undefined} onClick={() => setOpenMobile(false)}
+            <a key={id} href={`#${id}`} aria-current={route === id ? "page" : undefined} {...hint(SHORTCUTS[id].label, id, "right")} onClick={() => setOpenMobile(false)}
               className={cn("relative flex h-7 items-center pl-5 text-sm transition-colors", route === id ? "font-medium text-ink" : "text-muted-foreground hover:text-ink")}>
               {route === id && <Here />}{label}
             </a>
@@ -131,11 +132,11 @@ export function AppSidebar() {
         <BoardTree />
       </SidebarContent>
       <SidebarFooter className="flex-row items-center gap-1 border-t px-5 py-2">
-        <Button variant="word" size="word" title="Light or dark (T)" onClick={toggleTheme} className="mr-auto gap-2">
+        <Button variant="word" size="word" {...hint(theme === "dark" ? "Switch to light" : "Switch to dark", "theme")} onClick={toggleTheme} className="mr-auto gap-2">
           {theme === "dark" ? <Sun className="size-3.5" /> : <Moon className="size-3.5" />}{theme === "dark" ? "Light" : "Dark"}
         </Button>
-        <Button variant="ghost" size="icon-sm" title="Rescan for new work" aria-label="Rescan" onClick={reindex}><RefreshCw className="size-3.5" /></Button>
-        <Button variant="ghost" size="icon-sm" title="Shortcuts (?)" aria-label="Shortcuts" onClick={() => { setOpenMobile(false); useMoody.setState({ keysOpen: true }); }}><Keyboard className="size-4" /></Button>
+        <Button variant="ghost" size="icon-sm" {...hint("Rescan for new work")} aria-label="Rescan" onClick={reindex}><RefreshCw className="size-3.5" /></Button>
+        <Button variant="ghost" size="icon-sm" {...hint("Keyboard shortcuts", "help")} aria-label="Shortcuts" onClick={() => { setOpenMobile(false); useMoody.setState({ keysOpen: true }); }}><Keyboard className="size-4" /></Button>
       </SidebarFooter>
     </Sidebar>
   );

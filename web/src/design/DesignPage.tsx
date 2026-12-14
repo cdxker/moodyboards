@@ -2,10 +2,10 @@
 // Black, white and neutral grays only. Light by default, dark (true black) on T. Every value comes from tokens.ts,
 // and the app itself uses the same ones (src/index.css). Served at /design.html (and #design in the app).
 import { useEffect, useMemo, useState } from "react";
-import { Check, Copy, Moon, MoreHorizontal, Plus, Search, Sun } from "lucide-react";
+import { Check, Copy, Moon, MoreHorizontal, Plus, Search, Send, Sun } from "lucide-react";
 import { FORM, PALETTE, exportCss, stylesheet, type Mode, type Palette } from "./tokens";
 import { useLibrary, hasPicture, type Library } from "./data";
-import { AppPreview, Block } from "./AppPreview";
+import { AppPreview, Block, SelBar } from "./AppPreview";
 import { Landing } from "./Landing";
 import { thumbUrl } from "@/lib/api";
 import { ago } from "@/lib/format";
@@ -232,6 +232,7 @@ function Tokens({ mode }: { mode: Mode }) {
           <dt>Sidebar</dt><dd>{f.sidebarW}px</dd>
           <dt>Hover / colour</dt><dd>{f.dur}ms</dd>
           <dt>Press</dt><dd>opacity 0.7</dd>
+          <dt>Hint</dt><dd>450ms wait, 130ms in, 80ms out</dd>
           <dt>Easing</dt><dd className="truncate">{f.ease}</dd>
         </dl>
       </div>
@@ -262,7 +263,7 @@ function Parts({ pics }: { pics: Item[] }) {
             <button key={n} type="button" className="ds-link" aria-pressed={on === n} onClick={() => setOn(n)}>{n}</button>
           ))}
         </div>
-        <p className="ds-meta m-0">Gray at rest, ink on hover with a faint rule, ink with a 1px underline when chosen. The selection strip and every quiet action work this way.</p>
+        <p className="ds-meta m-0">Gray at rest, ink on hover with a faint rule, ink with a 1px underline when chosen. The words in the selection bar and every quiet action work this way.</p>
 
         <div className="ds-panel-head mt-8"><div className="ds-heading">Buttons</div></div>
         <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -275,6 +276,25 @@ function Parts({ pics }: { pics: Item[] }) {
 
         <div className="ds-panel-head mt-8"><div className="ds-heading">Field</div></div>
         <label className="ds-field"><Search /><input placeholder="What are you looking for?" aria-label="Search" /><kbd>/</kbd></label>
+
+        <div className="ds-panel-head mt-8"><div className="ds-heading">Comment line</div></div>
+        <label className="ds-field mb-3"><input placeholder="Comment at 0:14" aria-label="Add a comment" /><kbd>C</kbd><Send /></label>
+        <p className="ds-meta m-0">One line, right under the work. On a video or a sound it names the moment it will be pinned to. Enter posts. What was said is listed below it, and each moment is a mark under the timeline.</p>
+
+        <div className="ds-panel-head mt-8"><div className="ds-heading">Comment card</div></div>
+        <div className="ds-card mb-3">
+          <textarea rows={3} placeholder="Add a comment…" aria-label="Add a comment" />
+          <div><button type="button" className="ds-btn">Cancel</button><button type="button" className="ds-btn ds-btn--primary">Post</button></div>
+        </div>
+        <p className="ds-meta m-0">Opens at once from the speech bubble on any tile, just above it, so a remark does not need the work opened large. The comment lands on the asset, wherever it is shown. Enter posts. Esc closes it and keeps the words. Cancel throws them away.</p>
+
+        <div className="ds-panel-head mt-8"><div className="ds-heading">Shortcut hint</div></div>
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <span className="ds-hint">Filter<kbd>F</kbd></span>
+          <span className="ds-hint">Show only liked<kbd>Shift</kbd><kbd>L</kbd></span>
+          <span className="ds-hint">Go to Organize<kbd>G</kbd><i>then</i><kbd>O</kbd></span>
+        </div>
+        <p className="ds-meta m-0">Rest on a control and its hint says what it is and which keys do the same. The first one waits, then fades in and grows out of its control. While one is showing, the next is there at once. A click or a key puts it away.</p>
       </div>
 
       <div className="ds-panel col-span-12 lg:col-span-6">
@@ -287,18 +307,13 @@ function Parts({ pics }: { pics: Item[] }) {
             </figure>
           ))}
         </div>
-        <p className="ds-meta mt-4 mb-0">Select and like appear on hover. A liked heart fills red and stays visible. Selection draws a 1px ink frame 4px outside the picture.</p>
+        <p className="ds-meta mt-4 mb-0">Select and like appear on hover. A liked heart fills red and stays visible. A selected picture steps back inside its frame, which shows around it as a gray mat.</p>
 
-        <div className="ds-panel-head mt-8"><div className="ds-heading">Selection strip</div></div>
-        <div className="relative h-[52px] border border-[var(--ds-line)]">
-          <div className="ds-selbar">
-            <span className="ds-small ds-ink">3 selected</span>
-            <button type="button" className="ds-link">Like</button>
-            <button type="button" className="ds-link">Save to board</button>
-            <button type="button" className="ds-link">Export</button>
-            <button type="button" className="ds-btn ds-btn--primary ml-auto">Done</button>
-          </div>
+        <div className="ds-panel-head mt-8"><div className="ds-heading">Selection bar</div></div>
+        <div className="relative h-[84px] border border-[var(--ds-line)]">
+          <SelBar count={3} />
         </div>
+        <p className="ds-meta mt-4 mb-0">It floats over the bottom of the gallery while anything is selected. Actions an icon says plainly are icons, the rest stay words, and saving is the one ink button.</p>
       </div>
     </div>
   );

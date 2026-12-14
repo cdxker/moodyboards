@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeftRight, ChevronDown, ChevronUp, Copy, History, Link2, MessageSquare } from "lucide-react";
+import { ArrowLeftRight, ChevronDown, ChevronUp, Copy, History, Link2 } from "lucide-react";
 import { toast } from "sonner";
 import { VideoPlayer } from "./VideoPlayer";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
 import { Textarea } from "./ui/textarea";
-import { Comments, LinkedThread, Receipt, useComments, type AgentLinkData, type Note } from "./Comments";
+import { Comments, LinkedThread, useComments, type AgentLinkData, type Note } from "./Comments";
 import { ago } from "@/lib/format";
+import { hint } from "@/lib/shortcuts";
 import { api, fileUrl, thumbUrl } from "@/lib/api";
 import { useMoody, showHistory, renderBoard, openDetail, positionKey } from "@/lib/store";
 import type { Item } from "@/lib/types";
@@ -62,7 +63,7 @@ function AgentLink({
       (!link
         ? "Include your own local T3 thread UUID as thread on each call to capture media in History and identify your comment pickups. "
         : "If you are the linked thread, include your own thread UUID as thread on each call to identify comment pickups. ") +
-      "Keep the returned after cursor. Check for new comments between edits and before expensive renders. While waiting use waitSeconds 20 and repeat with the new cursor.",
+      "Keep the returned after cursor. Check for new comments between edits and before expensive renders. When the work is done and you are only waiting, check at most three times with waitSeconds 20. After three checks in a row with no new comments, stop: no more polling, no background watcher, no timer. Say you have stopped watching and end your turn. He will message you when he has notes.",
     "If MCP is unavailable, poll " +
       host +
       "/api/boards/" +
@@ -173,10 +174,9 @@ function AgentLink({
 function Player({ board, current, prior }: { board: string; current: Version; prior?: Version }) {
   const player = useRef<HTMLVideoElement & HTMLAudioElement>(null);
   const other = useRef<HTMLVideoElement>(null);
-  const [comment, setComment] = useState<{ at: number }>();
+  const [pin, setPin] = useState<number>(); // where the comment being written sits on the timeline
   const detail = useMoody((s) => s.detail?.id);
   const notes = useComments((s) => s.notes).filter((n) => n.version === current.version);
-  const count = notes.length;
   const key = positionKey(board, current.version);
   function inspect() {
     player.current?.pause();
@@ -187,7 +187,6 @@ function Player({ board, current, prior }: { board: string; current: Version; pr
     if (detail) player.current?.pause();
     else if (player.current?.readyState) resume();
   }, [detail, key]);
-  useEffect(() => setComment(undefined), [!!prior]);
   function sync() {
     const a = player.current,
       b = other.current;
@@ -222,7 +221,7 @@ function Player({ board, current, prior }: { board: string; current: Version; pr
           </button>
         ) : current.kind === "video" ? (
           <VideoPlayer id={current.id} media={player} onReady={resume} onRemember={remember} onSync={sync}
-            onComment={(at) => setComment({ at })} />
+            marks={notes} draftAt={pin} />
         ) : (
           <audio
             ref={player}
@@ -254,25 +253,15 @@ function Player({ board, current, prior }: { board: string; current: Version; pr
           )}
         </div>
       )}
-      {prior ? (
-        <div className="min-w-0 md:col-span-2">
-          <p className="text-sm">Comment on {label(current)}</p>
-          <Comments board={board} version={current.version} player={() => player.current} focusAt={comment} />
-        </div>
-      ) : comment ? (
-        <Comments board={board} version={current.version} player={() => player.current} focusAt={comment}
-          onDismiss={() => setComment(undefined)}
-          onPosted={() => setComment(undefined)} />
-      ) : (
-        <div className="mt-2 flex flex-wrap items-center gap-x-3">
-          <Button {...word} onClick={inspect} aria-haspopup="dialog">
-            <MessageSquare /> Details &amp; comments {count || ""}
-          </Button>
-          <span role="status" className="text-xs text-muted-foreground">
-            {notes[0]?.tracked ? <Receipt note={notes[0]} /> : null}
-          </span>
-        </div>
-      )}
+      {/* Comments sit right under the work. Comparing two takes, the line says which one it is on. */}
+      <div className={prior ? "min-w-0 md:col-span-2" : "mt-2"}>
+        <Comments key={current.version} board={board} version={current.version} player={() => player.current} onAt={setPin}
+          about={prior ? label(current) : undefined} limit={3}
+          actions={!prior && (
+            <Button {...word} className="mt-1 flex-none" onClick={inspect} aria-haspopup="dialog"
+              {...hint("Open large, with like, save and download")}>Details</Button>
+          )} />
+      </div>
     </div>
   );
 }

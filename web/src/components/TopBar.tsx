@@ -12,14 +12,15 @@ import { FilterMenu } from "@/components/FilterMenu";
 import { SidebarTrigger, useSidebar } from "@/components/ui/sidebar";
 import { copyText, kindFilterName, plural } from "@/lib/format";
 import type { Size, Sort, View } from "@/lib/types";
+import { hint, type ShortcutId } from "@/lib/shortcuts";
 import { boardPath, isBoardLike, reshuffle, setFilter, setSize, setSort, setView, toggleLiked, useMoody, type Filters } from "@/lib/store";
 import { FullIcon, SquareIcon, StaggeredIcon } from "@/components/icons";
 import { toast } from "sonner";
 
-const VIEWS: { value: View; label: string; title: string; Icon: typeof StaggeredIcon }[] = [
-  { value: "masonry", label: "Staggered", title: "Staggered", Icon: StaggeredIcon },
-  { value: "square", label: "Square", title: "Square grid", Icon: SquareIcon },
-  { value: "full", label: "Full", title: "Full pictures in even rows", Icon: FullIcon },
+const VIEWS: { value: View; label: string; title: string; keys: ShortcutId; Icon: typeof StaggeredIcon }[] = [
+  { value: "masonry", label: "Staggered", title: "Staggered", keys: "staggered", Icon: StaggeredIcon },
+  { value: "square", label: "Square", title: "Square grid", keys: "square", Icon: SquareIcon },
+  { value: "full", label: "Full", title: "Full pictures in even rows", keys: "full", Icon: FullIcon },
 ];
 const SIZES: { value: Size; label: string }[] = [
   { value: "tiny", label: "Tiny" }, { value: "small", label: "Small" }, { value: "medium", label: "Medium" }, { value: "large", label: "Large" },
@@ -36,11 +37,11 @@ function ViewControls() {
   return (
     <div className="flex flex-none items-center">
       <ToggleGroup type="single" value={view} onValueChange={(v) => v && setView(v as View)} className="hidden md:flex">
-        {VIEWS.map(({ value, title, Icon }) => (
+        {VIEWS.map(({ value, title, keys, Icon }) => (
           <ToggleGroupItem
             key={value}
             value={value}
-            title={title}
+            {...hint(title, keys)}
             aria-label={title}
             className="size-7 min-w-7 px-0 text-faint hover:bg-transparent hover:text-ink data-[state=on]:bg-transparent data-[state=on]:text-ink"
           >
@@ -50,7 +51,7 @@ function ViewControls() {
       </ToggleGroup>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon-sm" title="Layout and size" aria-label="Layout and size" className="w-5 data-[state=open]:text-ink max-md:w-auto">
+          <Button variant="ghost" size="icon-sm" {...hint("Layout and size")} aria-label="Layout and size" className="w-5 data-[state=open]:text-ink max-md:w-auto">
             <span className="text-sm font-normal md:hidden">Layout</span><ChevronDown className="size-3.5" />
           </Button>
         </DropdownMenuTrigger>
@@ -79,7 +80,7 @@ function SortMenu() {
       {sort === "random" && <Button variant="word" size="word" onClick={reshuffle}>Shuffle again</Button>}
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="word" size="word" aria-label="Sort" title="Sort" className="gap-1 data-[state=open]:text-ink">
+          <Button variant="word" size="word" aria-label="Sort" {...hint("Sort")} className="gap-1 data-[state=open]:text-ink">
             {options.find(([v]) => v === sort)?.[1] || "Sort"}<ChevronDown className="size-3.5" />
           </Button>
         </DropdownMenuTrigger>
@@ -104,7 +105,7 @@ function GalleryControls() {
       {shared && (
         <Button variant="word" size="word" onClick={() => copyText(location.origin + location.pathname).then(() => toast("Link copied"))}>Copy link</Button>
       )}
-      <Button variant="word" size="word" aria-pressed={likedOnly} onClick={toggleLiked}>Liked</Button>
+      <Button variant="word" size="word" aria-pressed={likedOnly} {...hint(likedOnly ? "Show everything" : "Show only liked", "liked")} onClick={toggleLiked}>Liked</Button>
       <FilterMenu />
       <SortMenu />
       <ViewControls />
@@ -157,8 +158,10 @@ function SearchBox() {
           t.current = window.setTimeout(() => setFilter("query", v.trim()), 230);
         }}
         onKeyDown={(e) => { if (e.key === "Escape") e.currentTarget.blur(); }}
-        className="h-full min-w-[60px] flex-1 truncate border-0 bg-transparent text-md text-ink outline-none placeholder:text-muted-foreground focus-visible:outline-none [&::-webkit-search-cancel-button]:appearance-none"
+        className="peer h-full min-w-[60px] flex-1 truncate border-0 bg-transparent text-md text-ink outline-none placeholder:text-muted-foreground focus-visible:outline-none [&::-webkit-search-cancel-button]:appearance-none"
       />
+      {/* The key that brings you here, while the field is empty and idle. */}
+      {!value && <kbd aria-hidden className="flex-none peer-focus:hidden max-md:hidden">/</kbd>}
       <FilterChips />
     </div>
   );
@@ -170,7 +173,7 @@ export function TopBar() {
   return (
     <header className="flex flex-none flex-wrap items-center gap-x-4 border-b px-4 md:px-6 lg:flex-nowrap lg:gap-x-6">
       {(!open || isMobile) && (
-        <SidebarTrigger title="Show sidebar ([)" aria-label="Show sidebar" className="-ml-1.5 flex-none" />
+        <SidebarTrigger {...hint("Show sidebar", "sidebar")} aria-label="Show sidebar" className="-ml-1.5 flex-none" />
       )}
       <SearchBox />
       {gallery && <GalleryControls />}

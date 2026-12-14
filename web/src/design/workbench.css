@@ -174,6 +174,30 @@
   height: 18px;
 }
 
+/* The comment card on a tile: words on top, Cancel and Post at the bottom right. */
+.ds-card {
+  width: 320px;
+  max-width: 100%;
+  border: 1px solid var(--ds-line-strong);
+  border-radius: var(--ds-radius-control);
+  background: var(--ds-ground);
+}
+.ds-card textarea {
+  display: block;
+  width: 100%;
+  padding: 12px 12px 4px;
+  resize: none;
+  background: none;
+  border: 0;
+  outline: none;
+  color: var(--ds-text);
+  font: inherit;
+  font-size: var(--ds-size-small);
+  line-height: 20px;
+}
+.ds-card textarea::placeholder { color: var(--ds-text-3); }
+.ds-card > div { display: flex; justify-content: flex-end; gap: 8px; padding: 4px 12px 12px; }
+
 /* ---------- page chrome ---------- */
 .ds-topbar {
   position: sticky;
@@ -294,7 +318,7 @@
   background: var(--ds-wash-1);
   outline: 1px solid transparent;
   outline-offset: 4px;
-  transition: outline-color var(--ds-dur) var(--ds-ease);
+  transition: outline-color var(--ds-dur) var(--ds-ease), background-color var(--ds-dur) var(--ds-ease);
 }
 .ds-block-media img {
   display: block;
@@ -302,10 +326,13 @@
   height: 100%;
   object-fit: cover;
   opacity: 0;
-  transition: opacity 260ms var(--ds-ease);
+  transition: opacity 260ms var(--ds-ease), transform 200ms var(--ds-ease);
 }
 .ds-block-media img[data-loaded="true"] { opacity: 1; }
-.ds-block[aria-selected="true"] .ds-block-media { outline-color: var(--ds-ink); }
+/* Selected: the picture steps back inside its frame, and the frame shows around it as a gray mat. */
+.ds-block[aria-selected="true"] .ds-block-media { background: var(--ds-wash-2); }
+.ds-block[aria-selected="true"] .ds-block-media img { transform: scale(0.84); }
+.ds-block[aria-selected="true"] .ds-poem { outline-color: var(--ds-ink); }
 .ds-block-cap {
   display: flex;
   align-items: baseline;
@@ -319,7 +346,8 @@
 @media (hover: hover) and (pointer: fine) {
   .ds-block:hover .ds-block-cap { color: var(--ds-ink); }
   .ds-block:hover .ds-block-media { outline-color: var(--ds-line-strong); }
-  .ds-block[aria-selected="true"]:hover .ds-block-media { outline-color: var(--ds-ink); }
+  .ds-block[aria-selected="true"]:hover .ds-block-media { outline-color: transparent; }
+  .ds-block[aria-selected="true"]:hover .ds-poem { outline-color: var(--ds-ink); }
 }
 /* Two small square controls, shown on hover: select (top left) and like (top right). Paper on the picture. */
 .ds-mark {
@@ -355,21 +383,59 @@
   overflow: hidden;
 }
 
-/* Selection: a plain strip along the bottom of the frame, ruled above. */
+/* Selection: a bar floating over the bottom of the frame, on the same gray as a selected block's mat.
+   Icons for what an icon says plainly, words for the rest, one ink button for saving. */
 .ds-selbar {
   position: absolute;
-  inset: auto 0 0 0;
+  bottom: 16px;
+  left: 50%;
   z-index: 6;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 20px;
-  height: 52px;
-  padding: 0 24px 0 28px;
-  background: var(--ds-ground);
-  border-top: 1px solid var(--ds-ink);
-  transition: transform 200ms var(--ds-ease);
+  justify-content: center;
+  gap: 4px;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  padding: 8px;
+  background: var(--ds-wash-2);
+  border: 1px solid var(--ds-line-strong);
+  border-radius: var(--ds-radius-control);
+  box-shadow: var(--ds-shadow-menu);
+  translate: -50% 0;
+  transition: opacity 200ms var(--ds-ease), translate 200ms var(--ds-ease);
 }
-@starting-style { .ds-selbar { transform: translateY(100%); } }
+@starting-style { .ds-selbar { opacity: 0; translate: -50% 8px; } }
+.ds-selbar > .ds-small, .ds-selbar > .ds-link { padding: 0 8px; }
+.ds-selbar-rule { width: 1px; height: 20px; margin: 0 4px; background: var(--ds-line-strong); }
+
+/* A shortcut hint: the raised gray of the selection bar, a name, then its keys one cap each. */
+.ds-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 4px 0 8px;
+  background: var(--ds-wash-2);
+  border: 1px solid var(--ds-line-strong);
+  border-radius: var(--ds-radius-control);
+  font-size: 12px;
+  color: var(--ds-ink);
+  white-space: nowrap;
+}
+.ds-hint kbd {
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  margin-left: -4px;
+  font: 500 11px/18px var(--ds-font-mono);
+  color: var(--ds-text-2);
+  text-align: center;
+  border: 1px solid var(--ds-line-strong);
+  border-radius: var(--ds-radius-control);
+}
+.ds-hint kbd:first-of-type { margin-left: 0; }
+.ds-hint i { font-style: normal; color: var(--ds-text-2); margin-left: -4px; }
 
 /* ---------- moodboard covers: channel blocks ---------- */
 .ds-covers { display: grid; grid-template-columns: repeat(auto-fill, minmax(248px, 1fr)); gap: 24px; }
@@ -551,4 +617,3 @@
   .ds-toggle button { padding: 0 7px; }
 }
 @media (max-width: 380px) { .ds-topbar { gap: 10px; padding: 0 12px; } .ds-topbar nav, .ds-topbar-end { gap: 10px; } .ds-wordmark { font-size: 13px; } }
-@media (max-width: 640px) { .ds-selbar { gap: 10px; padding-left: 12px; padding-right: 10px; } }

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Minus, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { hint } from "@/lib/shortcuts";
 
 type Point = { x: number; y: number };
 const fit = { x: 0, y: 0, scale: 1 };
@@ -100,11 +101,11 @@ export function ZoomImage({ src, alt }: { src: string; alt: string }) {
             cursor: view.scale === 1 ? "zoom-in" : "grab" }} />
       </div>
       <div role="group" aria-label="Image zoom" className="flex shrink-0 items-center justify-center gap-1 pb-4">
-        <Button variant="ghost" size="icon" aria-label="Zoom out" disabled={view.scale === 1} onClick={() => move(1 / 1.5)}><Minus /></Button>
-        <Button variant="ghost" className="w-20 tabular-nums" title="Fit image" aria-label={`Fit image, currently ${Math.round(view.scale * 100)}%`} onClick={() => setView(fit)}>
+        <Button variant="ghost" size="icon" aria-label="Zoom out" {...hint("Zoom out", undefined, "top")} disabled={view.scale === 1} onClick={() => move(1 / 1.5)}><Minus /></Button>
+        <Button variant="ghost" className="w-20 tabular-nums" {...hint("Fit image", undefined, "top")} aria-label={`Fit image, currently ${Math.round(view.scale * 100)}%`} onClick={() => setView(fit)}>
           {Math.round(view.scale * 100)}%
         </Button>
-        <Button variant="ghost" size="icon" aria-label="Zoom in" disabled={view.scale === maxScale} onClick={() => move(1.5)}><Plus /></Button>
+        <Button variant="ghost" size="icon" aria-label="Zoom in" {...hint("Zoom in", undefined, "top")} disabled={view.scale === maxScale} onClick={() => move(1.5)}><Plus /></Button>
       </div>
     </div>
   );

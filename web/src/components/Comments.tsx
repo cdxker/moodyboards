@@ -1,16 +1,42 @@
-import { useEffect, useRef, useState } from "react";
-import { ArrowUpRight, Link2 } from "lucide-react";
+// Comments on a piece of work, right under it: one line to write in, and what was said below that.
+// A comment belongs to the asset it is about, so it shows on that asset in the library and on every board that
+// holds it. Only a comment on a board's draft (a take) belongs to the board.
+// On a video or a sound the line says the moment it will be pinned to, "Comment at 0:14", and each comment leads with
+// its moment. The player draws the same moments as marks on its timeline (VideoPlayer).
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { ArrowUpRight, Link2, Send, X } from "lucide-react";
 import { create } from "zustand";
 import { Button } from "./ui/button";
-import { Textarea } from "./ui/textarea";
 import { api } from "@/lib/api";
-import { ago, playbackClock } from "@/lib/format";
+import { ago, playbackClock as clock } from "@/lib/format";
+import { hint } from "@/lib/shortcuts";
+import { cn } from "@/lib/utils";
 
-export type Note = { id: string; time: number; version?: number; ids: string[]; text: string; at?: number; tracked?: number; fetchedAt?: number; fetchedBy?: string };
+export type Note = {
+  id: string; time: number; version?: number; ids: string[]; text: string; at?: number;
+  tracked?: number; fetchedAt?: number; fetchedBy?: string;
+  /** on an asset's comment: the kind of agent that read it, and whether any agent is listening for it */
+  fetchedWith?: string | null; watched?: boolean;
+};
 export type AgentLinkData = { thread: string; title: string; provider: string; error: string | null; url?: string | null };
-export const useComments = create<{ board: string; notes: Note[]; link?: AgentLinkData | null }>(() => ({ board: "", notes: [] }));
-export const agentName = (link: AgentLinkData) =>
-  link.provider === "codex" ? "Codex" : link.provider === "Fable" ? "Fable" : "Claude";
+export const useComments = create<{
+  /** the board being looked at: its drafts' comments and its linked agent */
+  board: string; notes: Note[]; link?: AgentLinkData | null;
+  /** how many comments each commented asset has, for the tiles */
+  counts: Record<string, number>;
+  /** the asset open large, and its comments */
+  item: string; itemNotes: Note[];
+}>(() => ({ board: "", notes: [], counts: {}, item: "", itemNotes: [] }));
+const provider = (name: string) => (name === "codex" ? "Codex" : name === "Fable" ? "Fable" : "Claude");
+export const agentName = (link: AgentLinkData) => provider(link.provider);
+
+export const loadCounts = () =>
+  api<{ counts: Record<string, number> }>("/comments").then(({ counts }) => useComments.setState({ counts })).catch(() => {});
+export async function loadItemNotes(id: string) {
+  if (useComments.getState().item !== id) useComments.setState({ item: id, itemNotes: [] });
+  const { notes } = await api<{ notes: Note[] }>("/items/" + id + "/comments").catch(() => ({ notes: [] as Note[] }));
+  if (useComments.getState().item === id) useComments.setState({ itemNotes: notes });
+}
 
 export function LinkedThread({ link }: { link: AgentLinkData }) {
   const title = link.title || "Untitled thread";
@@ -35,171 +61,299 @@ export function LinkedThread({ link }: { link: AgentLinkData }) {
 export function Receipt({ note }: { note: Note }) {
   const link = useComments(s => s.link);
   if (!note.tracked) return null;
-  const by = link && link.thread === note.fetchedBy ? agentName(link) : null;
-  if (!note.fetchedAt) return <span>{link ? "Waiting for pickup" : "Saved to board"}</span>;
+  const by = note.fetchedWith ? provider(note.fetchedWith) : link && link.thread === note.fetchedBy ? agentName(link) : null;
+  // An asset's comment says itself whether an agent is listening. A draft's goes to its board's agent.
+  if (!note.fetchedAt) return <span>{(note.watched ?? !!link) ? "Waiting for pickup" : "Saved"}</span>;
   return (
     <span title={new Date(note.fetchedAt).toLocaleString() + " · Retrieved from the comment feed"}>
-      {by ? "Picked up by " + by : "Fetched"} · {Date.now() - note.fetchedAt < 60000 ? "just now" : ago(note.fetchedAt) + " ago"}
+      {by ? "Picked up by " + by : "Fetched"}
     </span>
   );
 }
-const clock = (at: number) => playbackClock(at, true);
 const requestId = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) => n.toString(16).padStart(2, "0")).join("");
+const exact = (t: number) => Math.round(t * 1000) / 1000;
 
-type Props = {
-  board: string;
-  ids?: string[];
-  version?: number;
-  player?: () => HTMLMediaElement | null;
-  autoFocus?: boolean;
-  focusAt?: { at: number };
-  onDismiss?: () => void;
-  onPosted?: () => void;
-};
-
-export function Comments({ board, ids = [], version, player, autoFocus, focusAt, onDismiss, onPosted }: Props) {
-  // Keep unsent words and their original playback position while browsing other media.
-  const key = "comment:" + board + ":" + (version ?? ids.join(","));
-  const [draft] = useState<{ text: string; at?: number }>(() =>
+/** The comment being written: its words, the moment it is pinned to, and posting it. It is on the assets in
+ *  ids, or with a board and version on that board's draft. Unsent words are kept for this tab, wherever the same
+ *  work is commented on. */
+export function useDraft(ids: string[], board?: string, version?: number) {
+  const key = "comment:" + (version != null ? board + ":" + version : ids.join(","));
+  const [saved] = useState<{ text: string; at?: number }>(() =>
     JSON.parse(sessionStorage.getItem(key) || '{"text":""}'),
   );
-  const [text, write] = useState(draft.text);
+  const [text, setText] = useState(saved.text);
+  const [at, setAt] = useState<number | undefined>(saved.at);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [at, setAt] = useState<number | undefined>(draft.at);
   const request = useRef<{ key: string; id: string } | null>(null);
-  const field = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => {
-    if (!focusAt) return;
-    field.current?.focus({ preventScroll: true });
-    field.current?.form?.scrollIntoView({ block: "nearest" });
-    // A deliberate timeline pick can reposition an existing draft. Ordinary
-    // playback and refocusing the field leave its timestamp alone.
-    const next = Math.round(focusAt.at * 1000) / 1000;
-    setAt(next);
-    const saved = sessionStorage.getItem(key);
-    if (saved) sessionStorage.setItem(key, JSON.stringify({ ...JSON.parse(saved), at: next }));
-  }, [focusAt, key]);
-  const data = useComments();
-  const link = data.board === board ? data.link : undefined;
-  const notes =
-    data.board !== board || onPosted
-      ? []
-      : data.notes.filter((n) => (version != null ? n.version === version : n.ids.includes(ids[0])));
-  function pause() {
-    const el = player?.();
-    if (!el) return;
-    el.pause();
-    if (!text && (!focusAt || at == null)) setAt(Math.round(el.currentTime * 1000) / 1000);
+
+  function write(value: string, pin: number | undefined) {
+    setText(value);
+    setAt(pin);
+    if (value) sessionStorage.setItem(key, JSON.stringify({ text: value, at: pin }));
+    else sessionStorage.removeItem(key);
   }
-  async function submit() {
-    if (busy || !text.trim()) return;
+  /** Resolves true once the comment is on the board. A retry of the same words is the same comment. */
+  async function post() {
+    if (busy || !text.trim()) return false;
     setBusy(true);
     setError("");
     try {
-      const body = { action: "comment", text, at, ids, version };
+      const body = { text, at, ids, version };
       const fingerprint = JSON.stringify(body);
       if (request.current?.key !== fingerprint) request.current = { key: fingerprint, id: requestId() };
-      const { notes } = await api<{ notes: Note[] }>("/boards/" + board + "/review", {
-        method: "POST",
-        body: { ...body, id: request.current.id },
-      });
-      if (useComments.getState().board === board) useComments.setState({ notes });
+      const id = request.current.id;
+      if (version != null) {
+        const { notes } = await api<{ notes: Note[] }>("/boards/" + board + "/review", {
+          method: "POST",
+          body: { action: "comment", ...body, id },
+        });
+        if (useComments.getState().board === board) useComments.setState({ notes });
+      } else {
+        const d = await api<{ counts: Record<string, number>; notes: Note[] }>("/comments", {
+          method: "POST",
+          body: { text, at, ids, id },
+        });
+        useComments.setState((s) => ({ counts: d.counts, ...(ids.length === 1 && s.item === ids[0] ? { itemNotes: d.notes } : {}) }));
+      }
       request.current = null;
-      sessionStorage.removeItem(key);
-      write("");
-      setAt(undefined);
-      onPosted?.();
+      write("", undefined);
+      return true;
     } catch (err) {
       setError((err as Error).message);
+      return false;
     } finally {
       setBusy(false);
     }
   }
+  return { text, at, busy, error, write, post };
+}
+
+type Props = {
+  /** the assets the comment is on */
+  ids?: string[];
+  /** or a board's draft: the board and the draft's version */
+  board?: string;
+  version?: number;
+  player?: () => HTMLMediaElement | null;
+  autoFocus?: boolean;
+  /** What the comment is on, where the line does not sit right under it: "3 items", "Take 2 · Draft". */
+  about?: string;
+  /** Name the agent thread that reads these. A board says so under its title, so only the large view asks. */
+  linked?: boolean;
+  /** Show this many comments, the newest, with a way to the rest. */
+  limit?: number;
+  /** Controls at the end of the line's row. */
+  actions?: ReactNode;
+  /** Told where the comment being written is pinned, so the player can mark it on its timeline. */
+  onAt?: (at: number | undefined) => void;
+  onDismiss?: () => void;
+  onPosted?: () => void;
+};
+
+export function Comments({ board, ids = [], version, player, autoFocus, about, linked, limit, actions, onAt, onDismiss, onPosted }: Props) {
+  const { text, at, busy, error, write, post } = useDraft(ids, board, version);
+  const [now, setNow] = useState<number>(); // the playhead in whole seconds, for "Comment at 0:14"
+  const [all, setAll] = useState(false);
+  const field = useRef<HTMLTextAreaElement>(null);
+  const media = useRef(player);
+  media.current = player;
+
+  useEffect(() => {
+    const el = media.current?.();
+    if (!el) return;
+    const tick = () => setNow(Math.floor(el.currentTime));
+    tick();
+    el.addEventListener("timeupdate", tick);
+    el.addEventListener("seeked", tick);
+    return () => {
+      el.removeEventListener("timeupdate", tick);
+      el.removeEventListener("seeked", tick);
+    };
+  }, []);
+  useEffect(() => {
+    onAt?.(at);
+    return () => onAt?.(undefined);
+  }, [at, onAt]);
+  // The line grows with what is written, up to a few lines.
+  useLayoutEffect(() => {
+    const el = field.current!;
+    el.style.height = "auto";
+    el.style.height = el.scrollHeight + "px";
+  }, [text]);
+
+  function seek(to: number) {
+    const el = player?.();
+    if (!el) return;
+    el.pause();
+    el.currentTime = to;
+  }
+  const playhead = () => {
+    const el = player?.();
+    return el ? exact(el.currentTime) : undefined;
+  };
+  async function submit() {
+    if (!(await post())) return;
+    field.current?.blur();
+    onPosted?.();
+  }
+
+  const data = useComments();
+  const link = board && data.board === board ? data.link : undefined;
+  // A draft lists its board's comments on it. One asset lists its own, from anywhere. A selection lists none.
+  const notes = onPosted
+    ? []
+    : version != null
+      ? data.board === board ? data.notes.filter((n) => n.version === version) : []
+      : ids.length === 1 && data.item === ids[0] ? data.itemNotes : [];
+  const shown = limit && !all ? notes.slice(0, limit) : notes;
+  const moment = (n: Note) => n.at != null && !!player && n.version === version;
+  const timed = notes.some(moment);
+  const time = at ?? now;
+  const placeholder =
+    (about ? "Comment on " + about : time != null ? "Comment" : "Add a comment") + (time != null ? " at " + clock(time) : "");
+  const moved = at != null && now != null && Math.floor(at) !== now;
+  const inBar = "mt-[3px] flex-none";
   return (
-    <section aria-label="Comments" className="my-3 min-w-0 text-sm">
-      {link !== undefined && (
-        <div className="mb-2 space-y-1.5">
-          {link && <LinkedThread link={link} />}
-          <p className="text-xs text-muted-foreground">
-            {link ? `${agentName(link)} can pick this up on its next check.` : "Comments stay on this board. No thread linked."}
-          </p>
-        </div>
-      )}
-      <form
-        className="rounded-xs border focus-within:border-foreground/60"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void submit();
-        }}
-      >
-        <Textarea
-          ref={field}
-          autoFocus={autoFocus}
-          aria-label="Add a comment"
-          placeholder="Add a comment…"
-          className="max-h-36 min-h-14 resize-none rounded-none border-0 bg-transparent shadow-none focus-visible:ring-0 dark:bg-transparent"
-          maxLength={4000}
-          value={text}
-          readOnly={busy}
-          onFocus={pause}
-          onClick={pause}
-          onChange={(e) => {
-            const value = e.target.value;
-            write(value);
-            if (value) sessionStorage.setItem(key, JSON.stringify({ text: value, at }));
-            else sessionStorage.removeItem(key);
+    <section aria-label="Comments" className="min-w-0 text-sm">
+      <div className="flex items-start gap-3">
+        <form
+          className="flex min-w-0 flex-1 items-start gap-1 rounded-xs border bg-background pr-1 pl-3 focus-within:border-foreground/60"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void submit();
           }}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
-              e.preventDefault();
-              void submit();
-            }
-          }}
-        />
-        <div className="flex items-center justify-between gap-2 px-2 pb-2">
-          <span className="pl-1 text-xs text-muted-foreground">{at != null ? "At " + clock(at) : ""}</span>
-          {onDismiss && <Button type="button" size="sm" variant="ghost" className="ml-auto"
-            disabled={busy} onClick={onDismiss}>Close</Button>}
-          <Button size="sm" variant="default" type="submit" disabled={busy || !text.trim()}>
-            {busy ? "Posting…" : "Comment"}
+        >
+          <textarea
+            ref={field}
+            rows={1}
+            autoFocus={autoFocus}
+            data-comment-box
+            aria-label="Add a comment"
+            placeholder={placeholder}
+            className="peer max-h-32 min-w-0 flex-1 resize-none bg-transparent py-[7px] leading-5 outline-none placeholder:text-muted-foreground focus-visible:outline-none"
+            maxLength={4000}
+            value={text}
+            readOnly={busy}
+            onFocus={() => {
+              // The line lives outside a fullscreen player. Playback carries on.
+              if (player && document.fullscreenElement) void document.exitFullscreen();
+            }}
+            // The first character pins the comment to where the player is. It keeps playing.
+            onChange={(e) => write(e.target.value, e.target.value ? (at ?? playhead()) : undefined)}
+            onKeyDown={(e) => {
+              // Enter posts. Shift+Enter starts a new line.
+              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                void submit();
+              }
+              // Esc leaves the line, so the page's keys work again. What you typed stays.
+              if (e.key === "Escape") e.currentTarget.blur();
+            }}
+          />
+          {text && at != null && (
+            <button
+              type="button"
+              {...hint(moved ? "Move to " + clock(now!) : "Pinned to this moment", undefined, "top")}
+              className="mt-2 flex-none px-1 font-mono text-xs leading-5 whitespace-nowrap text-muted-foreground tabular-nums hover:text-ink"
+              onClick={() => write(text, playhead())}
+            >
+              at {clock(at)}
+            </button>
+          )}
+          {!text && !autoFocus && <kbd aria-hidden className="mt-[7px] flex-none peer-focus:hidden max-md:hidden">C</kbd>}
+          {(text || onDismiss) && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              className={inBar}
+              disabled={busy}
+              aria-label={text ? "Discard comment" : "Close"}
+              {...hint(text ? "Discard" : "Close", undefined, "top")}
+              onClick={() => {
+                if (text) write("", undefined);
+                if (text && !onDismiss) field.current?.focus();
+                else onDismiss?.();
+              }}
+            >
+              <X />
+            </Button>
+          )}
+          <Button
+            type="submit"
+            variant="ghost"
+            size="icon-sm"
+            className={cn(inBar, text.trim() && "text-ink")}
+            disabled={busy || !text.trim()}
+            aria-label="Post comment"
+            {...hint(busy ? "Posting…" : "Post", "post", "top")}
+          >
+            <Send />
           </Button>
-        </div>
-      </form>
+        </form>
+        {actions}
+      </div>
       {error && (
-        <p role="alert" className="mt-2">
-          {error}
+        <p role="alert" className="mt-1.5 text-xs">
+          Couldn’t post. {error}
         </p>
       )}
-      <div aria-live="polite" className="max-h-52 overflow-auto">
-        {notes.map((n) => (
-          <article key={n.id} className="mt-3 border-b pb-3 last:border-0">
-            <div className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-              {n.at != null && player && n.version === version && (
+      {linked && link !== undefined && (
+        <p className="mt-1.5 flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+          {link ? (
+            <>
+              <Link2 aria-hidden className="size-3 flex-none" />
+              <span className="truncate">
+                {agentName(link)} reads these on its next check
+                {" · "}
+                {link.url ? (
+                  <a className="hover:text-ink hover:underline" href={link.url} title="Open thread in T3 Code">
+                    {link.title || "Untitled thread"} <ArrowUpRight aria-hidden className="inline size-[1em]" />
+                  </a>
+                ) : (
+                  link.title || "Untitled thread"
+                )}
+              </span>
+            </>
+          ) : (
+            "No agent is linked. Comments stay on this board."
+          )}
+        </p>
+      )}
+      <ul aria-live="polite" className={cn("grid gap-x-3", timed ? "grid-cols-[auto_minmax(0,1fr)]" : "grid-cols-1")}>
+        {shown.map((n) => (
+          <li key={n.id} className="col-span-full grid grid-cols-subgrid items-baseline pt-2">
+            {timed &&
+              (moment(n) ? (
                 <button
-                  className="font-mono text-foreground underline underline-offset-2"
                   type="button"
-                  onClick={() => {
-                    const el = player();
-                    if (el) {
-                      el.pause();
-                      el.currentTime = n.at!;
-                      if (!text) setAt(n.at);
-                    }
-                  }}
+                  {...hint("Go to this moment")}
+                  className="text-left font-mono text-xs text-muted-foreground tabular-nums hover:text-ink hover:underline"
+                  onClick={() => seek(n.at!)}
                 >
-                  {clock(n.at)}
+                  {clock(n.at!)}
                 </button>
-              )}
-              <span>{ago(n.time)} ago</span>
-              <Receipt note={n} />
-              {n.ids.length > 1 && <span>On {n.ids.length} items</span>}
-            </div>
-            <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{n.text || "Shared references"}</p>
-          </article>
+              ) : (
+                <span />
+              ))}
+            <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">
+              {n.text || "Shared references"}
+              <span className="ml-2 text-xs whitespace-nowrap text-muted-foreground">
+                {ago(n.time)} ago
+                {n.tracked ? <> · <Receipt note={n} /></> : null}
+                {n.ids.length > 1 && " · On " + n.ids.length + " items"}
+              </span>
+            </p>
+          </li>
         ))}
-      </div>
+      </ul>
+      {shown.length < notes.length && (
+        <Button variant="word" size="word" className="mt-1 text-xs" onClick={() => setAll(true)}>
+          All {notes.length} comments
+        </Button>
+      )}
     </section>
   );
 }

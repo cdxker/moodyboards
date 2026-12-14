@@ -191,6 +191,27 @@
   }
 }
 
+/* A hint (components/Hints.tsx): what a control is, and the keys that do the same. It floats in the raised gray of the
+   selection bar. The first one fades in and grows out of its control. One that follows another is simply there
+   (data-instant). It leaves faster than it came, and keeps its size while it goes. */
+.hint {
+  @apply pointer-events-none fixed top-0 left-0 z-[100] flex h-7 items-center gap-2 rounded-xs border border-line-strong bg-surface-2 px-2 text-xs whitespace-nowrap text-ink shadow-lg;
+  opacity: 0;
+  scale: 0.96;
+  transition: opacity 80ms ease-out, scale 0s linear 80ms;
+}
+.hint[data-open] {
+  opacity: 1;
+  scale: 1;
+  transition: opacity 130ms var(--ease-moody), scale 130ms var(--ease-moody);
+}
+.hint[data-instant] {
+  transition: none;
+}
+.hint kbd {
+  @apply -mr-1 border-line-strong;
+}
+
 /* Keep like feedback on the heart. The hit area never moves. */
 .like-button[aria-pressed="true"] > svg {
   color: #f33722;

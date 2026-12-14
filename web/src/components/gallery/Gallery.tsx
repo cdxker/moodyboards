@@ -1,9 +1,10 @@
 // The one gallery: Organize (the whole library), every board and shared selections all use it.
-// Same tiles, same selection strip. It opens straight into the work: its controls are in the top strip (TopBar).
+// Same tiles, same selection bar. It opens straight into the work: its controls are in the top strip (TopBar).
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ChevronRight, X } from "lucide-react";
+import { ChevronRight, FolderPlus, Heart, Link, MessageSquare, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { layout, type Entry } from "@/lib/layout";
+import { hint } from "@/lib/shortcuts";
 import { useIsMobile } from "@/hooks/use-mobile";
 import {
   boardById, toggleSection, clearSel, copySelection, hasSections, keyOf, loadMore, openPicker, patch, removeFromBoard,
@@ -12,7 +13,8 @@ import {
 import { Comments } from "../Comments";
 import { Tile } from "./Tile";
 
-/** What to do with the selection: a strip over the bottom of the page, so picking never moves the gallery. */
+/** What to do with the selection: a bar floating over the bottom of the page, so picking never moves the gallery.
+    Actions an icon says plainly are icons; the rest stay words. */
 export function SelectionBar() {
   const n = useMoody((s) => selIds(s).length);
   const onBoard = useMoody((s) => s.route.name === "board");
@@ -22,28 +24,30 @@ export function SelectionBar() {
   useEffect(()=>setCommenting(false),[board,history,n===0]);
   if (!n) return null;
   const at = (e: React.MouseEvent) => (e.currentTarget as HTMLElement).getBoundingClientRect();
-  const word = { variant: "word", size: "word" } as const;
+  const word = { variant: "word", size: "word", className: "px-2" } as const;
+  const icon = { variant: "ghost", size: "icon" } as const;
   return (
-    <div role="toolbar" aria-label="Selection" className="absolute inset-x-0 bottom-0 z-10 flex min-h-[52px] flex-wrap items-center gap-x-5 gap-y-1 border-t border-ink bg-background px-4 py-2 md:px-6">
-      <span className="mr-2 text-sm font-medium text-ink tabular-nums">{n} selected</span>
-      <Button {...word} title="Like (L)" onClick={() => patch(selIds(), { flag: 1 })}>Like</Button>
-      <Button {...word} title="Choose a board (S)" onClick={(e) => openPicker(at(e), selIds())}>Save to board</Button>
-      <Button {...word} title="Copy one link to these items for an agent" onClick={() => copySelection(selIds())}>Copy link</Button>
-      {onBoard && board && <>
-        <Button {...word} aria-expanded={commenting} onClick={()=>setCommenting(!commenting)}>Comment</Button>
-        {commenting && <div className="absolute bottom-full left-4 w-[min(400px,90%)] border bg-background px-4 pt-3 shadow-lg">
-          <div className="flex items-center justify-between">Comment on {n} selected{n===1?" item":" items"}<Button size="icon-sm" variant="ghost" aria-label="Cancel comment" onClick={()=>setCommenting(false)}><X/></Button></div>
-          <Comments key={selIds().join(",")} board={board} ids={selIds()} onPosted={()=>{setCommenting(false);clearSel()}}/>
+    <div className="pointer-events-none absolute inset-x-0 bottom-4 z-10 flex justify-center px-3">
+      <div role="toolbar" aria-label="Selection" className="pointer-events-auto relative flex max-w-full flex-wrap items-center justify-center gap-1 rounded-xs border border-line-strong bg-surface-2 p-2 shadow-lg transition-[opacity,translate] duration-200 ease-moody starting:translate-y-2 starting:opacity-0">
+        <span className="px-2 text-sm font-medium text-ink tabular-nums">{n} selected</span>
+        <Button {...word} {...hint("Select everything here", "selectAll")} onClick={selectAll}>Select all</Button>
+        <Button {...icon} {...hint("Like", "like")} aria-label="Like" onClick={() => patch(selIds(), { flag: 1 })}><Heart /></Button>
+        <Button {...icon} {...hint("Copy one link to these for an agent", "copyLink")} aria-label="Copy link" onClick={() => copySelection(selIds())}><Link /></Button>
+        <Button {...icon} id="selection-comment" {...hint("Comment", "comment")} aria-label="Comment" aria-expanded={commenting} className="aria-expanded:text-ink" onClick={()=>setCommenting(!commenting)}><MessageSquare /></Button>
+        {commenting && <div className="absolute inset-x-0 bottom-full mb-2 shadow-lg">
+          <Comments key={selIds().join(",")} ids={selIds()} autoFocus about={n === 1 ? "1 item" : n + " items"}
+            onDismiss={()=>setCommenting(false)} onPosted={()=>{setCommenting(false);clearSel()}}/>
         </div>}
-      </>}
-      {onBoard && !history && (
-        <>
-          <Button {...word} title="Take these off this board and put them on another, or into a section" onClick={(e) => openPicker(at(e), selIds(), "move")}>Move to…</Button>
-          <Button {...word} onClick={removeFromBoard}>Remove from board</Button>
-        </>
-      )}
-      <Button {...word} className="sm:ml-auto" onClick={selectAll}>Select all</Button>
-      <Button variant="default" size="sm" onClick={clearSel}><X />Done</Button>
+        {onBoard && !history && (
+          <>
+            <Button {...word} {...hint("Move to another board or section", "moveTo")} onClick={(e) => openPicker(at(e), selIds(), "move")}>Move to…</Button>
+            <Button {...icon} {...hint("Remove from board")} aria-label="Remove from board" onClick={removeFromBoard}><Trash2 /></Button>
+          </>
+        )}
+        <span aria-hidden className="mx-1 h-5 w-px bg-line-strong max-sm:hidden" />
+        <Button variant="default" {...hint("Choose a board", "pick")} onClick={(e) => openPicker(at(e), selIds())}><FolderPlus /><span>Save<span className="max-sm:hidden"> to board</span></span></Button>
+        <Button {...icon} {...hint("Done", "done")} aria-label="Done" onClick={clearSel}><X /></Button>
+      </div>
     </div>
   );
 }

@@ -5,6 +5,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { useSidebar } from "@/components/ui/sidebar";
 import { addSection, deleteBoard, describeBoard, exportBoard, openPicker, renameBoard } from "@/lib/store";
 import type { Board } from "@/lib/types";
+import { hint } from "@/lib/shortcuts";
 
 export function BoardMenu({ board: b, open, onOpenChange, className }: { board: Board; open: boolean; onOpenChange: (o: boolean) => void; className?: string }) {
   const { isMobile, setOpenMobile } = useSidebar();
@@ -20,7 +21,7 @@ export function BoardMenu({ board: b, open, onOpenChange, className }: { board: 
   };
   return (
     <DropdownMenu modal={false} open={open} onOpenChange={onOpenChange}>
-      <DropdownMenuTrigger ref={trigger} aria-label={`Actions for ${b.name}`} title="Board actions" className={className}>
+      <DropdownMenuTrigger ref={trigger} aria-label={`Actions for ${b.name}`} {...hint("Board actions")} className={className}>
         <MoreHorizontal className="size-4" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="min-w-[200px]" onCloseAutoFocus={(e) => e.preventDefault()}>

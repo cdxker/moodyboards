@@ -156,9 +156,18 @@ export const subtreeIds = (id: string) => {
 export const isBoardLike = (r: Route) => r.name === "board" || r.name === "selection";
 export const hasSections = (s: MoodyState = get()) => !s.historyItems && s.route.name === "board" && (s.boardData?.children.length || 0) > 0;
 export const selIds = (s: MoodyState = get()) => [...new Set([...s.sel].map(idOf))];
+/** The tile under the pointer. Not state: nothing redraws as the pointer crosses the gallery. */
+let hovered: string | null = null;
+export const setHovered = (key: string | null) => { hovered = key; };
+/** The one tile a key acts on: the tile under the pointer, or else the one the arrows are on. */
+export const currentKey = (s: MoodyState = get()) => {
+  if (hovered && !document.querySelector(`[data-key="${CSS.escape(hovered)}"]`)) hovered = null; // it has left the page
+  return hovered ?? s.focus;
+};
+/** What a key or the selection bar acts on: the item open large, or the selection, or else the current tile. */
 export const targetIds = () => {
-  const s = get();
-  return s.detail ? [s.detail.id] : s.sel.size ? selIds(s) : s.focus ? [idOf(s.focus)] : [];
+  const s = get(), key = currentKey(s);
+  return s.detail ? [s.detail.id] : s.sel.size ? selIds(s) : key ? [idOf(key)] : [];
 };
 
 /** Learned height/width of pictures the server hasn't measured yet. */
@@ -239,14 +248,56 @@ export async function loadMore() {
   try { await fetchItems(true); } finally { set({ loadingMore: false }); }
 }
 
+type Narrowing = Pick<MoodyState, "f" | "likedOnly">;
+type Loaded = Pick<MoodyState, "route" | "boardData" | "historyItems" | "selData">;
+
+/** The test a board or selection runs on each item. `skip` leaves one filter out. */
+function matcher({ f, likedOnly }: Narrowing, skip?: "kind" | "project" | "tag") {
+  const terms = (f.query || "").toLowerCase().split(/\s+/).filter(Boolean);
+  const kinds = skip === "kind" ? null : f.kind?.split(",");
+  const project = skip === "project" ? null : f.project, tag = skip === "tag" ? null : f.tag;
+  return (it: Item) =>
+    it.flag >= 0 && (!likedOnly || it.flag === 1) && (!kinds || kinds.includes(it.kind)) && (!project || it.project === project) && (!tag || it.tags.includes(tag))
+    && terms.every((t) => `${it.title} ${it.project || ""} ${it.body || ""} ${it.tags.join(" ")} ${it.caption || ""}`.toLowerCase().includes(t));
+}
+
+/** Everything a board or shared selection has loaded, before any filter. While History is open, that is History's media. */
+const loadedItems = (s: Loaded) =>
+  s.route.name === "selection" ? s.selData?.items : s.route.name === "board" ? s.historyItems ?? s.boardData?.items : undefined;
+
+/** The choices Filter offers. In Organize they cover the library. On a board or shared selection they cover only what it
+ *  holds: each count is what choosing that row would show, with search, Liked and the other two filters left as they are. */
+export function viewFacets(s: Loaded & Narrowing & Pick<MoodyState, "facets">): Facets | null {
+  const pool = loadedItems(s);
+  if (!pool) return s.facets;
+  const tally = <K extends string>(skip: "kind" | "project" | "tag", keys: (it: Item) => K[], on?: K | null) => {
+    const ok = matcher(s, skip), seen = new Set<string>(), n = new Map<K, number>();
+    for (const it of pool) {
+      if (seen.has(it.id) || !ok(it)) continue; // an item saved in two sections counts once, as in the board's total
+      seen.add(it.id);
+      for (const k of keys(it)) n.set(k, (n.get(k) || 0) + 1);
+    }
+    if (on && !n.has(on)) n.set(on, 0); // the one that is on stays listed, so it can be turned off
+    return { n, total: seen.size };
+  };
+  const kinds = tally("kind", (it) => [it.kind]);
+  const projects = tally("project", (it) => (it.project ? [it.project] : []), s.f.project);
+  const tags = tally("tag", (it) => it.tags, s.f.tag);
+  // Projects keep the library's order, newest work first, whatever else is filtered.
+  const latest = new Map<string, number>();
+  for (const it of pool) if (it.project) latest.set(it.project, Math.max(latest.get(it.project) || 0, it.created_at));
+  return {
+    total: kinds.total,
+    kinds: [...kinds.n].map(([kind, n]) => ({ kind, n })),
+    projects: [...projects.n].map(([project, n]) => ({ project, n })).sort((a, b) => (latest.get(b.project) || 0) - (latest.get(a.project) || 0)),
+    tags: [...tags.n].map(([tag, n]) => ({ tag, n })).sort((a, b) => b.n - a.n || a.tag.localeCompare(b.tag)),
+  };
+}
+
 /** Boards and selections load whole; filters, Liked and sort run here so they behave the same as in Organize. */
 function boardView(items: Item[]) {
-  const { f, likedOnly, bsort, shuffleSeed } = get();
-  const terms = (f.query || "").toLowerCase().split(/\s+/).filter(Boolean);
-  const kinds = f.kind?.split(",");
-  const out = items.filter((it) =>
-    it.flag >= 0 && (!likedOnly || it.flag === 1) && (!kinds || kinds.includes(it.kind)) && (!f.project || it.project === f.project) && (!f.tag || it.tags.includes(f.tag))
-    && terms.every((t) => `${it.title} ${it.project || ""} ${it.body || ""} ${it.tags.join(" ")} ${it.caption || ""}`.toLowerCase().includes(t)));
+  const { bsort, shuffleSeed } = get();
+  const out = items.filter(matcher(get()));
   if (bsort === "new") out.sort((a, b) => b.created_at - a.created_at);
   if (bsort === "old") out.sort((a, b) => a.created_at - b.created_at);
   if (bsort === "random") {
@@ -357,7 +408,7 @@ export async function route() {
   const name: RouteName = head === "selection" ? "selection" : ROUTES.has(head as RouteName) ? (head as RouteName) : "organize"; // old links (explore, timeline, inbox, picks) land in Organize
   const cur = get().route;
   const next: Route = { name, arg: name === "board" || name === "selection" ? arg : undefined };
-  if (next.name !== cur.name || next.arg !== cur.arg) set({ sel: new Set(), focus: null, historyItems:null });
+  if (next.name !== cur.name || next.arg !== cur.arg) { hovered = null; set({ sel: new Set(), focus: null, historyItems:null }); }
   if (next.name !== "board") set({ boardData: null, board: null });
   const anchor = name === "board" && arg && parts[2] === "section" && parts[3];
   set({ route: next, pendingSection: null });
@@ -437,7 +488,8 @@ export function stepDetail(d: number) {
 export function toggleSel(key: string, range = false) {
   const s = get(), keys = visibleItems(s).map(keyOf), sel = new Set(s.sel);
   let anchor = s.anchor;
-  if (range && anchor && keys.includes(anchor)) {
+  // A range needs something already picked: the first shift-click of a selection picks one tile.
+  if (range && s.sel.size && anchor && keys.includes(anchor)) {
     const [a, b] = [keys.indexOf(anchor), keys.indexOf(key)].sort((x, y) => x - y);
     keys.slice(a, b + 1).forEach((x) => sel.add(x));
   } else {
@@ -451,7 +503,10 @@ export const clearSel = () => set({ sel: new Set() });
 export function moveFocus(d: number) {
   const s = get(), keys = visibleItems(s).map(keyOf);
   if (!keys.length) return;
-  let i = s.focus ? keys.indexOf(s.focus) : -1;
+  // The arrows start from the tile under the pointer, then keep their own place until the pointer moves again.
+  const from = currentKey(s);
+  hovered = null;
+  let i = from ? keys.indexOf(from) : -1;
   i = i < 0 ? 0 : Math.max(0, Math.min(keys.length - 1, i + d));
   set({ focus: keys[i] });
   document.querySelector(`[data-key="${CSS.escape(keys[i])}"]`)?.scrollIntoView({ block: "nearest" });
@@ -532,9 +587,6 @@ export function setFlag(id: string, f: 1 | -1) {
   return patch([id], { flag: flag === f ? 0 : f });
 }
 export const toggleLike = (id: string) => setFlag(id, 1);
-export async function saveNote(id: string, note: string) {
-  await api("/items/" + id, { method: "PATCH", body: { note } });
-}
 export async function addTag(id: string, tag: string) {
   const it = await api<ItemDetail>("/items/" + id);
   if (it.tags.includes(tag)) return;

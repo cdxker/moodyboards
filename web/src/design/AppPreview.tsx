@@ -1,7 +1,7 @@
 // A project page in the MoodyBoards design system: the sidebar, then straight into the artwork. No top bar: the
 // sidebar already says where you are and takes you everywhere else. Real boards and pictures; nothing is saved.
 import { useMemo, useState } from "react";
-import { Check, ChevronDown, Heart, Keyboard, Plus, RefreshCw, Search } from "lucide-react";
+import { Check, ChevronDown, FolderPlus, Heart, Keyboard, Link, Plus, RefreshCw, Search, X } from "lucide-react";
 import { thumbUrl } from "@/lib/api";
 import type { Board, Item } from "@/lib/types";
 import { hasPicture, type Library } from "./data";
@@ -88,6 +88,21 @@ export function Block({ it, selected, liked, onSelect, onLike, force }: {
   );
 }
 
+/** The selection bar: it floats over the bottom of the gallery. Plain actions are icons, the rest are words. */
+export function SelBar({ count, onAll, onDone }: { count: number; onAll?: () => void; onDone?: () => void }) {
+  return (
+    <div className="ds-selbar" role="toolbar" aria-label="Selection">
+      <span className="ds-small ds-ink ds-num">{count} selected</span>
+      <button type="button" className="ds-link" onClick={onAll}>Select all</button>
+      <button type="button" className="ds-btn ds-btn--icon" aria-label="Like" title="Like"><Heart /></button>
+      <button type="button" className="ds-btn ds-btn--icon" aria-label="Copy link" title="Copy link"><Link /></button>
+      <span className="ds-selbar-rule" aria-hidden />
+      <button type="button" className="ds-btn ds-btn--primary"><FolderPlus />Save to board</button>
+      <button type="button" className="ds-btn ds-btn--icon" aria-label="Done" title="Done" onClick={onDone}><X /></button>
+    </div>
+  );
+}
+
 export function Gallery({ items, emptyNote }: { items: Item[]; emptyNote?: string }) {
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [likes, setLikes] = useState<Set<string>>(() => new Set(items.filter((i) => i.flag === 1).map((i) => i.id)));
@@ -101,15 +116,7 @@ export function Gallery({ items, emptyNote }: { items: Item[]; emptyNote?: strin
         ))}
         {items.length === 0 && <p className="ds-muted">{emptyNote || "Nothing on this board yet."}</p>}
       </div>
-      {sel.size > 0 && (
-        <div className="ds-selbar">
-          <span className="ds-small ds-ink ds-num">{sel.size} selected</span>
-          <button type="button" className="ds-link">Like</button>
-          <button type="button" className="ds-link">Save to board</button>
-          <button type="button" className="ds-link">Export</button>
-          <button type="button" className="ds-btn ds-btn--primary ml-auto" onClick={() => setSel(new Set())}>Done</button>
-        </div>
-      )}
+      {sel.size > 0 && <SelBar count={sel.size} onAll={() => setSel(new Set(items.map((i) => i.id)))} onDone={() => setSel(new Set())} />}
     </>
   );
 }

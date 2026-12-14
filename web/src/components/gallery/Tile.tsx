@@ -1,6 +1,7 @@
 // The one tile, used by every gallery: a square-cornered picture with its title underneath (a caption you can edit
-// on boards), and small controls for selection, commenting and liking. Its box comes from lib/layout.ts, so it is placed at its final size before its picture loads. The picture
-// fades in over a blurred 16px preview; a picture seen once shows at once on any redraw.
+// on boards), and small controls for selection, commenting (a card on the tile, TileComment) and liking. Its box comes from lib/layout.ts, so it is placed at its final size before its picture loads. The picture
+// fades in over a blurred 16px preview; a picture seen once shows at once on any redraw. A selected tile's picture
+// steps back inside its own frame, so the frame shows around it as a gray mat.
 import { memo, useRef, useState } from "react";
 import { useComments } from "../Comments";
 import { Check, Heart, MessageSquare, Play } from "lucide-react";
@@ -9,8 +10,10 @@ import { fileUrl, thumbUrl } from "@/lib/api";
 import { kindName } from "@/lib/format";
 import { CAP_H, type Box } from "@/lib/layout";
 import type { Item } from "@/lib/types";
+import { hint } from "@/lib/shortcuts";
 import { learnRatio, openDetail, seenPics, setCaption, toggleLike, toggleSel, useMoody, useRating } from "@/lib/store";
 import { SoundArt } from "@/components/media";
+import { TileComment } from "./TileComment";
 
 export interface TileProps {
   item: Item;
@@ -36,12 +39,13 @@ const mark = "absolute top-2 grid size-6 place-items-center rounded-xs bg-backgr
 function TileImpl(p: TileProps) {
   const { item: it, tileKey, box } = p;
   const { flag, failed } = useRating(it);
-  const board = useMoody(s=>s.route.name==="board"?s.board:null);
-  const count = useComments(s=>board===s.board?s.notes.filter(n=>n.ids.includes(it.id)).length:0);
+  const count = useComments((s) => s.counts[it.id] || 0); // comments on this asset, from anywhere
   const [loaded, setLoaded] = useState(() => seenPics.has(it.id));
   const [settled, setSettled] = useState(() => seenPics.has(it.id)); // blur layer gone
   const [broken, setBroken] = useState(false);
   const [cap, setCap] = useState(it.caption || "");
+  const [commenting, setCommenting] = useState(false);
+  const bubble = useRef<HTMLButtonElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const previewBar = useRef<HTMLSpanElement>(null);
 
@@ -56,13 +60,17 @@ function TileImpl(p: TileProps) {
 
   const onClick = (e: React.MouseEvent) => {
     if ((e.target as HTMLElement).closest("input,button,video[controls],audio")) return;
-    if (p.selecting) return toggleSel(tileKey, e.shiftKey);
+    // Shift, Ctrl or Cmd picks a tile from anywhere. Once anything is picked, a plain click picks too.
+    if (p.selecting || e.shiftKey || e.ctrlKey || e.metaKey) return toggleSel(tileKey, e.shiftKey);
     useMoody.setState({ focus: tileKey });
     videoRef.current?.pause();
     openDetail(it.id, tileKey);
   };
 
   const hasPreview = !!it.lqip && !settled;
+  // How far a selected picture steps back: a mat of about 8% of its short side, never under 10px or over 24px.
+  const short = Math.min(box.w, box.h - CAP_H);
+  const inset = 1 - (2 * Math.min(24, Math.max(10, short * 0.08))) / short;
   let media: React.ReactNode;
   if (it.kind === "video") {
     media = <>
@@ -112,12 +120,14 @@ function TileImpl(p: TileProps) {
     if (p.captionBoard && cap !== (it.caption || "")) setCaption(it.id, p.captionBoard, cap);
   };
 
-  return (
+  return (<>
     <div
       data-key={tileKey}
       data-id={it.id}
       draggable={p.draggable || undefined}
       onClick={onClick}
+      // Shift-click would also stretch the browser's text selection across the gallery.
+      onMouseDown={(e) => { if (e.shiftKey && !(e.target as HTMLElement).closest("input")) e.preventDefault(); }}
       onMouseEnter={() => videoRef.current?.play().catch(() => {})}
       onMouseLeave={() => videoRef.current?.pause()}
       onDragStart={p.draggable ? () => p.onDragStart?.(it.id) : undefined}
@@ -128,45 +138,51 @@ function TileImpl(p: TileProps) {
       className={cn("group/tile absolute top-0 left-0", p.selecting ? "cursor-pointer" : p.draggable ? "cursor-grab" : "cursor-zoom-in")}
     >
       <div
-        style={{ height: box.h - CAP_H, backgroundImage: hasPreview ? `url(${it.lqip})` : undefined }}
+        style={{ height: box.h - CAP_H }}
         className={cn(
-          "relative overflow-hidden bg-surface bg-cover bg-center bg-no-repeat outline-1 outline-offset-4 outline-transparent transition-[outline-color] group-hover/tile:outline-line-strong",
-          hasPreview && "blur-preview",
+          "relative outline-1 outline-offset-4 outline-transparent transition-[outline-color,background-color] group-hover/tile:outline-line-strong",
+          commenting && "outline-line-strong",
+          p.selected && "bg-surface-2 group-hover/tile:outline-transparent",
           p.focused && "outline-muted-foreground group-hover/tile:outline-muted-foreground",
-          p.selected && "outline-2 outline-ink group-hover/tile:outline-ink",
           p.dragOver && "outline-2 outline-dashed outline-ink",
         )}
       >
-        {media}
+        <div
+          style={{ backgroundImage: hasPreview ? `url(${it.lqip})` : undefined, transform: p.selected ? `scale(${inset})` : undefined }}
+          className={cn("absolute inset-0 overflow-hidden bg-surface bg-cover bg-center bg-no-repeat transition-transform duration-200 ease-moody", hasPreview && "blur-preview")}
+        >
+          {media}
+        </div>
         <button
           type="button"
           onClick={(e) => { e.stopPropagation(); toggleSel(tileKey, e.shiftKey); }}
-          title="Select (X)"
+          {...hint(p.selected ? "Unselect" : "Select", "select")}
           aria-label="Select"
           aria-pressed={p.selected}
           className={cn(mark, "left-2 after:absolute after:-inset-2", (p.selecting || p.focused) && "opacity-100", p.selected && "bg-ink text-background")}
         >
           {p.selected && <Check className="size-3.5 [stroke-width:2.25]" />}
         </button>
-        {board && it.kind === "image" && (
-          <button
-            type="button"
-            title="Add a comment"
-            aria-label="Add a comment"
-            aria-haspopup="dialog"
-            className={cn(mark, "right-10 after:absolute after:-inset-1", p.focused && "opacity-100")}
-            onClick={(e) => {
-              e.stopPropagation();
-              void openDetail(it.id, tileKey, undefined, true);
-            }}
-          >
-            <MessageSquare className="size-3.5" />
-          </button>
-        )}
+        <button
+          ref={bubble}
+          type="button"
+          data-comment-button
+          {...hint("Comment", "comment")}
+          aria-label="Add a comment"
+          aria-haspopup="dialog"
+          aria-expanded={commenting}
+          className={cn(mark, "right-10 after:absolute after:-inset-1", (p.focused || commenting) && "opacity-100", commenting && "bg-ink text-background")}
+          onClick={(e) => {
+            e.stopPropagation();
+            setCommenting(!commenting);
+          }}
+        >
+          <MessageSquare className="size-3.5" />
+        </button>
         <button
           type="button"
           onClick={(e) => { e.stopPropagation(); toggleLike(it.id); }}
-          title={failed ? "Couldn’t save. Click to try again" : flag === 1 ? "Unlike" : "Like (L)"}
+          {...(failed ? hint("Couldn’t save. Click to try again") : flag === 1 ? hint("Unlike", "unrate") : hint("Like", "like"))}
           aria-label="Like"
           aria-description={failed ? "Couldn’t save. Try again." : undefined}
           aria-pressed={flag === 1}
@@ -194,7 +210,11 @@ function TileImpl(p: TileProps) {
         {it.kind !== "image" && <span className="flex-none text-faint">{kindName(it.kind)}</span>}
       </div>
     </div>
-  );
+    {/* Beside the tile, not inside it: a click in the card is not a click on the tile. */}
+    {commenting && (
+      <TileComment id={it.id} title={it.caption || it.title || "this"} anchor={bubble} onClose={() => setCommenting(false)} />
+    )}
+  </>);
 }
 
 const same = (a: TileProps, b: TileProps) =>

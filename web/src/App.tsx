@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { Toaster } from "@/components/ui/sonner";
 import { AppSidebar } from "@/components/AppSidebar";
+import { loadCounts } from "@/components/Comments";
 import { Review } from "@/components/Review";
 import { TopBar } from "@/components/TopBar";
 import { Gallery, SelectionBar } from "@/components/gallery/Gallery";
@@ -11,6 +12,7 @@ import { BoardsPage } from "@/components/boards/BoardsPage";
 import { DetailView } from "@/components/DetailView";
 import { BoardPicker } from "@/components/BoardPicker";
 import { Dialogs } from "@/components/Dialogs";
+import { Hints } from "@/components/Hints";
 import { DesignPage } from "@/design/DesignPage";
 import { useKeyboard } from "@/hooks/use-keyboard";
 import { loadBoards, loadFacets, route as syncRoute, setMainEl, setSideOpen, useMoody } from "@/lib/store";
@@ -24,8 +26,15 @@ export function App() {
 
   useEffect(() => {
     Promise.all([loadFacets(), loadBoards()]).then(syncRoute);
+    // How many comments each asset has, for the tiles. Read again when the window comes back, in case one was
+    // written on another device.
+    void loadCounts();
+    window.addEventListener("focus", loadCounts);
     window.addEventListener("hashchange", syncRoute);
-    return () => window.removeEventListener("hashchange", syncRoute);
+    return () => {
+      window.removeEventListener("hashchange", syncRoute);
+      window.removeEventListener("focus", loadCounts);
+    };
   }, []);
 
   if (route === "design") return <DesignPage />;
@@ -48,9 +57,10 @@ export function App() {
       <DetailView />
       <BoardPicker />
       <Dialogs />
+      <Hints />
       <Toaster
         position="bottom-center"
-        offset={68}
+        offset={80}
         toastOptions={{ classNames: {
           toast: "!min-h-10 !rounded-xs !border-0 !bg-ink !px-4 !py-2 !font-sans !text-background !shadow-none",
           title: "!text-sm !font-normal",
