@@ -41,7 +41,7 @@ function initialSize(): Size {
 export const keyOf = (it: Pick<Item, "id" | "key">) => it.key || it.id;
 export const idOf = (key: string) => String(key).split(":").pop()!;
 
-export type RouteName = "journal" | "organize" | "boards" | "board" | "selection" | "design";
+export type RouteName = "journal" | "shorts" | "organize" | "boards" | "board" | "selection" | "design";
 export interface Route { name: RouteName; arg?: string }
 export interface Filters { /** one kind, or several with commas (see KIND_FILTERS) */ kind: string | null; project: string | null; tag: string | null; query: string }
 export type PickerMode = "save" | "move" | "nest";
@@ -385,7 +385,7 @@ export async function render() {
 // ---------- routing ----------
 // Hash routes, the same as the old page so links keep working: #organize, #boards, #board/<id>, #item/<id>,
 // #board/<id>/section/<id>, #design; a shared selection is the path /s/<id>.
-const ROUTES = new Set<RouteName>(["journal", "organize", "boards", "board", "design"]);
+const ROUTES = new Set<RouteName>(["journal", "shorts", "organize", "boards", "board", "design"]);
 const selPath = () => location.pathname.match(/^\/s\/([0-9a-f]+)/)?.[1];
 
 let routeSeq = 0;
@@ -409,7 +409,7 @@ export async function route() {
   closeDetail();
   const name: RouteName = head === "selection" ? "selection" : ROUTES.has(head as RouteName) ? (head as RouteName) : "organize"; // old links (explore, timeline, inbox, picks) land in Organize
   const cur = get().route;
-  const next: Route = { name, arg: name === "board" || name === "selection" ? arg : undefined };
+  const next: Route = { name, arg: name === "board" || name === "selection" || name === "shorts" ? arg : undefined };
   if (next.name !== cur.name || next.arg !== cur.arg) { hovered = null; set({ sel: new Set(), focus: null, historyItems:null }); }
   if (next.name !== "board") set({ boardData: null, board: null });
   const anchor = name === "board" && arg && parts[2] === "section" && parts[3];

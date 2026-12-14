@@ -12,6 +12,7 @@ import { FilterMenu } from "@/components/FilterMenu";
 import { SidebarTrigger, useSidebar } from "@/components/ui/sidebar";
 import { copyText, kindFilterName, plural } from "@/lib/format";
 import type { Size, Sort, View } from "@/lib/types";
+import { cn } from "@/lib/utils";
 import { hint, type ShortcutId } from "@/lib/shortcuts";
 import { boardPath, isBoardLike, reshuffle, setFilter, setSize, setSort, setView, toggleLiked, useMoody, type Filters } from "@/lib/store";
 import { FullIcon, SquareIcon, StaggeredIcon } from "@/components/icons";
@@ -170,11 +171,23 @@ function SearchBox() {
 export function TopBar() {
   const { open, isMobile } = useSidebar();
   const route = useMoody((s) => s.route.name);
+  const arg = useMoody((s) => s.route.arg);
   if (route === "journal") {
     if (open && !isMobile) return null;
     return (
       <header className="flex h-14 flex-none items-center border-b px-4 md:px-6">
         <SidebarTrigger {...hint("Show sidebar", "sidebar")} aria-label="Show sidebar" className="-ml-1.5 flex-none" />
+      </header>
+    );
+  }
+  if (route === "shorts") {
+    return (
+      <header className="flex h-14 flex-none items-center gap-5 border-b px-4 md:px-6">
+        {(!open || isMobile) && <SidebarTrigger {...hint("Show sidebar", "sidebar")} aria-label="Show sidebar" className="-ml-1.5 flex-none" />}
+        {([["", "Shorts"], ["analytics", "Analytics"]] as const).map(([page, label]) => (
+          <a key={label} href={"#shorts" + (page && "/" + page)} aria-current={(arg || "") === page ? "page" : undefined}
+            className={cn("text-sm transition-colors", (arg || "") === page ? "font-medium text-ink" : "text-muted-foreground hover:text-ink")}>{label}</a>
+        ))}
       </header>
     );
   }

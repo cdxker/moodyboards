@@ -11,7 +11,8 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import * as D from "./db.mjs";
 import { reindex } from "./indexer.mjs";
-import { handleMcp } from "./mcp.mjs";
+import { addItem, handleMcp } from "./mcp.mjs";
+import { shortsRoute } from "./shorts.mjs";
 import { renderPrint, exportBoard } from "./print.mjs";
 import { renderEmail } from "./mail.mjs";
 
@@ -32,6 +33,13 @@ const readBody = (req) => new Promise((ok, bad) => {
 
 // Media (/file, /thumb, /audio, /exports) is cached for an hour. The built app's /assets/* have content hashes in
 // their names, so they are cached for good; its HTML pages are revalidated on every load so a new build shows up right away.
+// A player drops its request when you scroll on, so the file is closed along with it.
+function stream(res, p, range) {
+  const file = createReadStream(p, range);
+  res.on("close", () => file.destroy());
+  file.on("error", () => res.destroy());
+  file.pipe(res);
+}
 function sendFile(req, res, p, cache = "max-age=3600") {
   if (!p || !existsSync(p)) { res.writeHead(404); return res.end(); }
   const size = statSync(p).size, type = MIME[extname(p).toLowerCase()] || "application/octet-stream";
@@ -39,10 +47,10 @@ function sendFile(req, res, p, cache = "max-age=3600") {
   if (m) {
     const start = m[1] ? Number(m[1]) : size - Number(m[2]), end = m[1] && m[2] ? Number(m[2]) : size - 1;
     res.writeHead(206, { "content-type": type, "content-range": `bytes ${start}-${end}/${size}`, "accept-ranges": "bytes", "content-length": end - start + 1 });
-    return createReadStream(p, { start, end }).pipe(res);
+    return stream(res, p, { start, end });
   }
   res.writeHead(200, { "content-type": type, "content-length": size, "accept-ranges": "bytes", "cache-control": cache });
-  createReadStream(p).pipe(res);
+  stream(res, p);
 }
 
 // Thumbnails are made on first request with ffmpeg and cached by item id.
@@ -108,6 +116,7 @@ async function api(req, res, url) {
   const body = ["POST", "PATCH", "PUT", "DELETE"].includes(req.method) ? await readBody(req) : {};
   const [a, b, c] = parts;
   if (a === "journal" && !b && req.method === "GET") return json(res, 200, journal());
+  if (a === "shorts") return json(res, 200, await shortsRoute(req, parts.slice(1), q, body, addItem));
   if (a === "items" && !b && req.method === "GET") return json(res, 200, D.searchItems(q));
   if (a === "items" && b === "seen" && req.method === "POST") { // mark a batch as seen (Inbox)
     const up = D.db.prepare("UPDATE items SET seen = 1 WHERE id = ?"); (body.ids || []).forEach((id) => up.run(id));

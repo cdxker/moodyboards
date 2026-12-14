@@ -1,6 +1,6 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { extname } from "node:path";
-import { copyFile, stat } from "node:fs/promises";
+import { constants, copyFile, stat } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import * as D from "./db.mjs";
 import { connect, connection, history, invalid, refresh, snapshotPath, threadUrl } from "./capture.mjs";
@@ -72,13 +72,13 @@ function checkMedia(item) {
   if (!/^\.(jpg|jpeg|webp|png|gif|mp4|webm|mov|m4v|wav|mp3|m4a|flac)$/i.test(extname(item.path)))
     throw invalid("Unsupported media format.");
 }
-async function freeze(item) {
+export async function freeze(item) {
   checkMedia(item);
   if (item.source === "review") return item;
   const id = D.hid(randomUUID());
   const path = snapshotPath(id, extname(item.path).slice(1));
   const before = await stat(item.path);
-  await copyFile(item.path, path);
+  await copyFile(item.path, path, constants.COPYFILE_FICLONE); // shares disk blocks where the filesystem can
   const after = await stat(item.path);
   if (before.size !== after.size || before.mtimeMs !== after.mtimeMs)
     throw invalid("File changed during copy. Try again after rendering.");
@@ -276,7 +276,7 @@ export async function watchBoard(board, { after = 0, waitSeconds = 0, thread } =
 }
 
 // Only the page itself, opened on this machine or the tailnet, may post.
-function local(req) {
+export function local(req) {
   const host = req.headers.host;
   const origin = req.headers.origin;
   if (
