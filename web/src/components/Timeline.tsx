@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { ago, playbackClock as clock } from "@/lib/format";
 import type { Note } from "./Comments";
+import { Playback } from "./Voice";
 import "./VideoPlayer.css";
 
 type Props = {
@@ -25,6 +26,11 @@ export function Timeline({ media, duration, time, buffer = 0, playing, marks, dr
   const [open, setOpen] = useState<string>(); // the mark being pointed at
   const [held, setHeld] = useState<string>(); // the mark that was clicked or tapped: it stays open until playback resumes
   const root = useRef<HTMLDivElement>(null);
+  const leaving = useRef(0);
+  const point = (id: string) => { window.clearTimeout(leaving.current); setOpen(id); };
+  /** A moment's grace, so the pointer can cross from a mark to the voice note on its card. */
+  const leave = () => { window.clearTimeout(leaving.current); leaving.current = window.setTimeout(() => setOpen(undefined), 160); };
+  useEffect(() => () => window.clearTimeout(leaving.current), []);
   useEffect(() => { if (playing) setHeld(undefined); }, [playing]);
   useEffect(() => {
     if (!held) return;
@@ -60,10 +66,11 @@ export function Timeline({ media, duration, time, buffer = 0, playing, marks, dr
         </div>
       )}
       {shown && (
-        <div className="video-card" style={{ left: `clamp(min(130px, 50%), ${pct(shown.at!)}%, 100% - min(130px, 50%))` }}>
+        <div key={shown.id} className="video-card" data-voice={shown.voice ? "" : undefined} onPointerEnter={() => point(shown.id)} onPointerLeave={leave} style={{ left: `clamp(min(130px, 50%), ${pct(shown.at!)}%, 100% - min(130px, 50%))` }}>
           <div className="video-card-meta">
             {clock(shown.at!)} · {ago(shown.time)} ago
           </div>
+          <Playback note={shown} onPlay={() => media.current?.pause()} className="mb-0.5" />
           <p>{shown.text || "Shared references"}</p>
         </div>
       )}
@@ -100,8 +107,8 @@ export function Timeline({ media, duration, time, buffer = 0, playing, marks, dr
           aria-label={`Comment at ${clock(n.at!)}: ${n.text}`}
           data-open={shown?.id === n.id || undefined}
           onMouseDown={(e) => e.preventDefault()} // keeps the focus off it, so Space still plays
-          onPointerEnter={(e) => { if (e.pointerType !== "touch") setOpen(n.id); }}
-          onPointerLeave={() => setOpen(undefined)}
+          onPointerEnter={(e) => { if (e.pointerType !== "touch") point(n.id); }}
+          onPointerLeave={leave}
           onFocus={() => setOpen(n.id)}
           onBlur={() => setOpen(undefined)}
           onClick={() => { goTo(n.at!); setHeld(n.id); }}

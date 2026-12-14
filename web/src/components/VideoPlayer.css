@@ -142,6 +142,8 @@
   line-height: 1.45;
   pointer-events: none;
 }
+/* A voice note can be played from its card. */
+.video-card[data-voice] { pointer-events: auto; }
 .video-card-meta { font-size: 11px; opacity: 0.65; margin-bottom: 2px; }
 .video-card p {
   display: -webkit-box;

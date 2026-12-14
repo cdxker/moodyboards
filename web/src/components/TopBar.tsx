@@ -1,7 +1,7 @@
 // The one strip above the work: search (with the active filters in it), then the gallery's controls as words:
 // Liked, Filter, Sort, and the layout. Nothing else sits between here and the pictures.
 import { useEffect, useRef, useState } from "react";
-import { ChevronDown, ChevronUp, Search, X } from "lucide-react";
+import { ChevronDown, Search, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
@@ -13,7 +13,6 @@ import { SidebarTrigger, useSidebar } from "@/components/ui/sidebar";
 import { copyText, kindFilterName, plural } from "@/lib/format";
 import type { Size, Sort, View } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { shortsKeys, toggleAuto, useShorts } from "@/lib/shorts";
 import { hint, type ShortcutId } from "@/lib/shortcuts";
 import { boardPath, isBoardLike, reshuffle, setFilter, setSize, setSort, setView, toggleLiked, useMoody, type Filters } from "@/lib/store";
 import { FullIcon, SquareIcon, StaggeredIcon } from "@/components/icons";
@@ -169,20 +168,6 @@ function SearchBox() {
   );
 }
 
-function ShortsControls() {
-  const { waiting, auto } = useShorts();
-  return (
-    <div className="ml-auto flex items-center gap-x-5">
-      <span className="text-xs text-faint tabular-nums">{plural(waiting, "clip")}</span>
-      <Button variant="word" size="word" aria-pressed={auto} {...hint(auto ? "Stay and loop" : "Move on when a clip ends", "shortAuto")} onClick={toggleAuto}>Auto</Button>
-      <div className="flex max-md:hidden">
-        <Button variant="ghost" size="icon-sm" {...hint("Previous", "shortPrev")} aria-label="Previous" onClick={() => shortsKeys.current?.prev()}><ChevronUp /></Button>
-        <Button variant="ghost" size="icon-sm" {...hint("Next", "shortNext")} aria-label="Next" onClick={() => shortsKeys.current?.next()}><ChevronDown /></Button>
-      </div>
-    </div>
-  );
-}
-
 export function TopBar() {
   const { open, isMobile } = useSidebar();
   const route = useMoody((s) => s.route.name);
@@ -203,7 +188,6 @@ export function TopBar() {
           <a key={label} href={"#shorts" + (page && "/" + page)} aria-current={(arg || "") === page ? "page" : undefined}
             className={cn("text-sm transition-colors", (arg || "") === page ? "font-medium text-ink" : "text-muted-foreground hover:text-ink")}>{label}</a>
         ))}
-        {!arg && <ShortsControls />}
       </header>
     );
   }

@@ -104,6 +104,7 @@ const ACTIONS: Record<ShortcutId, Action | null> = {
   shortLike: short("like"),
   shortSlop: short("slop"),
   shortComment: short("comment"),
+  shortVoice: short("voice"),
   shortPlay: short("play"),
   shortMute: short("mute"),
   shortAuto: short("auto"),

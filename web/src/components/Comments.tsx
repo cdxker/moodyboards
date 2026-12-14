@@ -11,12 +11,15 @@ import { api } from "@/lib/api";
 import { ago, playbackClock as clock } from "@/lib/format";
 import { hint } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
+import { Playback } from "./Voice";
 
 export type Note = {
   id: string; time: number; version?: number; ids: string[]; text: string; at?: number;
   tracked?: number; fetchedAt?: number; fetchedBy?: string;
   /** on an asset's comment: the kind of agent that read it, and whether any agent is listening for it */
   fetchedWith?: string | null; watched?: boolean;
+  /** a comment he spoke: the text is what was said, and the recording is at /voice/<id> */
+  voice?: { seconds: number };
 };
 export type AgentLinkData = { thread: string; title: string; provider: string; error: string | null; url?: string | null };
 export const useComments = create<{
@@ -26,7 +29,9 @@ export const useComments = create<{
   counts: Record<string, number>;
   /** the asset open large, and its comments */
   item: string; itemNotes: Note[];
-}>(() => ({ board: "", notes: [], counts: {}, item: "", itemNotes: [] }));
+  /** voice notes still being written down */
+  pending: Note[];
+}>(() => ({ board: "", notes: [], counts: {}, item: "", itemNotes: [], pending: [] }));
 const provider = (name: string) => (name === "codex" ? "Codex" : name === "Fable" ? "Fable" : "Claude");
 export const agentName = (link: AgentLinkData) => provider(link.provider);
 
@@ -70,7 +75,7 @@ export function Receipt({ note }: { note: Note }) {
     </span>
   );
 }
-const requestId = () =>
+export const requestId = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) => n.toString(16).padStart(2, "0")).join("");
 const exact = (t: number) => Math.round(t * 1000) / 1000;
 
@@ -341,6 +346,7 @@ export function Comments({ board, ids = [], version, player, autoFocus, about, l
             <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">
               {n.text || "Shared references"}
               <span className="ml-2 text-xs whitespace-nowrap text-muted-foreground">
+                <Playback note={n} onPlay={() => player?.()?.pause()} className="mr-2 text-ink" />
                 {ago(n.time)} ago
                 {n.tracked ? <> · <Receipt note={n} /></> : null}
                 {n.ids.length > 1 && " · On " + n.ids.length + " items"}

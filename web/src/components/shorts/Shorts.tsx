@@ -1,19 +1,24 @@
-// The Shorts feed: one clip at a time, scrolled like Reels until there are none left, and drawn with the gallery's own parts.
-// The controls are its paper marks on the picture, a comment is its card from the speech bubble (TileComment), the caption sits
-// underneath, and what has been said shows only as marks on the timeline (Timeline).
+// The Shorts feed: one clip at a time, scrolled like Reels until there are none left, and laid out like Reels on the web.
+// The actions are a column of plain icons beside the clip, level with its foot; on a phone there is no beside, so they are
+// a row under it. Previous and next stand at the edge of the page. Under the clip are its name and description.
+// A comment is the gallery's card from the speech bubble (TileComment), or said into the microphone (VoiceCard), and what
+// has been said shows only as marks on the timeline (Timeline).
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { Heart, MessageSquare, Play, Volume2, VolumeX } from "lucide-react";
+import { ChevronDown, ChevronUp, Ellipsis, Heart, MessageCircle, Mic, Play, Volume2, VolumeX } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { loadItemNotes, useComments, type Note } from "@/components/Comments";
 import { Timeline } from "@/components/Timeline";
 import { paper } from "@/components/gallery/Tile";
 import { TileComment } from "@/components/gallery/TileComment";
+import { sendVoice, VoiceCard, type Recording } from "@/components/Voice";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { SoundArt } from "@/components/media";
 import { cn } from "@/lib/utils";
 import { fileUrl } from "@/lib/api";
-import { playbackClock, plural } from "@/lib/format";
+import { playbackClock } from "@/lib/format";
 import { hint } from "@/lib/shortcuts";
 import { loadQueue, sendReaction, shortsKeys, toggleAuto, useShorts, Viewing, type Exit, type Short } from "@/lib/shorts";
 import { prefs } from "@/lib/store";
@@ -85,12 +90,18 @@ function Media({ short, active, muted, player, onShape, onBlocked, onPaused, onE
   return <video {...events} playsInline onLoadedMetadata={(e) => e.currentTarget.videoWidth && onShape(e.currentTarget.videoWidth / e.currentTarget.videoHeight)} className="size-full object-contain" />;
 }
 
-/** The clip's place, its comments, and under that its caption, as under any picture in the gallery. */
-function Foot({ short, player, marks, draftAt, show, others }: {
-  short: Short; player: React.RefObject<HTMLMediaElement | null>; marks: Note[]; draftAt?: number; show?: string; others: number;
+/** The clip's place and its comments, then its name and what it is. */
+function Foot({ short, player, marks, draftAt, show, open, onOpen, children }: {
+  short: Short; player: React.RefObject<HTMLMediaElement | null>; marks: Note[]; draftAt?: number; show?: string;
+  /** the whole description is showing */
+  open: boolean; onOpen: (open: boolean) => void;
+  /** the actions, where they go under the clip */
+  children?: React.ReactNode;
 }) {
   const [{ time, duration, playing }, setState] = useState({ time: 0, duration: 0, playing: true });
-  const [open, setOpen] = useState(false);
+  const words = useRef<HTMLParagraphElement>(null);
+  const [long, setLong] = useState(false);
+  useLayoutEffect(() => { const el = words.current; if (el && !open) setLong(el.scrollHeight > el.clientHeight + 1); }, [short.note, open]);
   useEffect(() => {
     let raf = 0;
     const draw = () => {
@@ -111,20 +122,24 @@ function Foot({ short, player, marks, draftAt, show, others }: {
       ) : <div className="h-3" />}
       {/* In line with the clip, but never closer than 12px to the edge of a phone. */}
       <div className="px-[max(0px,0.75rem-(100cqw-100%)/2)]">
-      <div className="flex items-baseline gap-2 text-xs text-muted-foreground">
-        <span className="min-w-0 truncate text-sm text-ink" data-title>{short.title}</span>
-        <span className="min-w-0 flex-1 truncate">{[short.agent, short.project, short.take > 1 && `Take ${short.take}`].filter(Boolean).join(" · ")}</span>
-        {others > 0 && <span className="flex flex-none items-center gap-1" aria-label={plural(others, "comment")}><MessageSquare className="size-3" />{others}</span>}
-        {duration > 0 && <span className="flex-none text-faint tabular-nums">{playbackClock(Math.floor(time))} / {playbackClock(Math.floor(duration))}</span>}
-      </div>
-      {short.note && <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className={cn("block w-full text-left text-xs text-muted-foreground hover:text-ink", !open && "truncate")}>{short.note}</button>}
+        {children}
+        <div className="flex items-baseline gap-3">
+          <h2 className="min-w-0 flex-1 truncate text-sm font-medium text-ink" data-title>{short.title}</h2>
+          {duration > 0 && <span className="flex-none text-xs text-faint tabular-nums">{playbackClock(Math.floor(time))} / {playbackClock(Math.floor(duration))}</span>}
+        </div>
+        {short.note && (
+          <p ref={words} data-description onClick={long || open ? () => onOpen(!open) : undefined}
+            className={cn("mt-0.5 text-sm leading-5 text-muted-foreground [overflow-wrap:anywhere]", open ? "max-h-40 overflow-y-auto" : "line-clamp-2", (long || open) && "cursor-pointer hover:text-ink")}>{short.note}</p>
+        )}
       </div>
     </div>
   );
 }
 
-/** A control on the clip: the gallery's paper mark, a size up because it is reached for on every clip. */
-const control = paper + " relative size-9 transition-colors max-md:size-10";
+/** A mark on the clip itself: the gallery's paper square. */
+const onClip = paper + " absolute size-8";
+/** An action beside the clip: a plain icon, big enough to hit without looking. */
+const action = "relative grid size-11 place-items-center text-ink transition-opacity hover:opacity-55 [&>svg]:size-6 [&>svg]:stroke-[1.75]";
 
 export function Shorts() {
   const [list, setList] = useState<Short[] | null>(null);
@@ -136,6 +151,12 @@ export function Shorts() {
   const [failed, setFailed] = useState(false);
   /** the clip whose comment card is open */
   const [commenting, setCommenting] = useState<number | null>(null);
+  /** the clip he is talking about */
+  const [talking, setTalking] = useState<number | null>(null);
+  /** the clip whose whole description is open */
+  const [reading, setReading] = useState<number | null>(null);
+  const phone = useIsMobile();
+  const mic = useRef<HTMLButtonElement | null>(null);
   const [posted, setPosted] = useState<string>();
   const [paused, setPaused] = useState(false);
   const bubble = useRef<HTMLButtonElement | null>(null);
@@ -181,7 +202,8 @@ export function Shorts() {
 
   // ---------- one viewing per stay on a clip ----------
   const id = short?.id;
-  const writing = id != null && commenting === id;
+  const speaking = id != null && talking === id;
+  const writing = speaking || (id != null && commenting === id);
   const from = useRef(0);
   useEffect(() => {
     const s = current.current;
@@ -260,7 +282,7 @@ export function Shorts() {
   const keys = useRef({ slopped: () => {}, auto: () => {} });
   keys.current = { slopped: () => step(1, "slop"), auto: () => step(1, "auto") };
   useEffect(() => {
-    shortsKeys.current = { next: () => step(1), prev: () => step(-1), like: () => react(1), slop: () => react(-1), play: playPause, mute: toggleSound, auto: toggleAuto, comment };
+    shortsKeys.current = { next: () => step(1), prev: () => step(-1), like: () => react(1), slop: () => react(-1), play: playPause, mute: toggleSound, auto: toggleAuto, comment, voice };
   });
   useEffect(() => () => { shortsKeys.current = null; }, []);
 
@@ -269,16 +291,35 @@ export function Shorts() {
   const itemId = short?.item;
   const counts = useComments((s) => s.counts);
   const notes = useComments((s) => (s.item === itemId ? s.itemNotes : NO_NOTES));
-  const marks = useMemo(() => notes.filter((n) => n.at != null), [notes]);
+  const pending = useComments((s) => s.pending);
+  const marks = useMemo(() => [...pending.filter((p) => p.ids[0] === itemId && !notes.some((n) => n.id === p.id)), ...notes].filter((n) => n.at != null), [notes, pending, itemId]);
   useEffect(() => { if (itemId) void loadItemNotes(itemId); }, [itemId]);
-  const comment = () => setCommenting(writing ? null : id ?? null);
+  const comment = () => { if (!speaking) setCommenting(writing ? null : id ?? null); };
+  // The open card takes the keys, so V and the microphone both reach it: pressed again, they send.
+  const voice = () => {
+    if (speaking) return document.querySelector<HTMLButtonElement>("[data-voice-send]")?.click();
+    setCommenting(null);
+    setTalking(id ?? null);
+  };
   // The clock stops while the card is open. A card left open on a clip he scrolled past does not come back.
   useEffect(() => { if (viewing.current) viewing.current.writing = writing; }, [writing]);
-  useEffect(() => { setCommenting(null); setPosted(undefined); setPaused(false); }, [id]);
+  useEffect(() => { setCommenting(null); setTalking(null); setReading(null); setPosted(undefined); setPaused(false); }, [id]);
   // The comment just written shows on the timeline for a moment, so he sees where it went.
   const onPosted = () => {
-    setPosted(useComments.getState().itemNotes[0]?.id);
-    window.setTimeout(() => setPosted(undefined), 2200);
+    const id = useComments.getState().itemNotes[0]?.id;
+    setPosted(id);
+    window.setTimeout(() => setPosted((p) => (p === id ? undefined : p)), 2200);
+  };
+  // A voice note says it is being written down, and then what was heard, long enough to read it.
+  const onSaid = async (item: string, r: Recording) => {
+    const sent = sendVoice(item, r), id = useComments.getState().pending.at(-1)!.id;
+    const here = () => current.current?.item === item;
+    if (here()) setPosted(id);
+    const done = await sent;
+    if (!here()) return;
+    if (!done) return setPosted(undefined);
+    if (r.at == null) toast("Voice note sent");
+    window.setTimeout(() => setPosted((p) => (p === id ? undefined : p)), 5000);
   };
 
   const tapped = useRef(0);
@@ -293,55 +334,93 @@ export function Shorts() {
     if (short.reaction !== 1) react(1);
   };
 
+  // The clip runs on without its sound while he talks, so the recording is only him.
   const silent = !sound || blocked;
+  const actions = (s: Short, active: boolean) => (
+    // Keeping the focus off these leaves Space to play and pause.
+    <div data-actions onMouseDown={(e) => e.preventDefault()}
+      className="flex md:absolute md:bottom-0 md:left-full md:ml-3 md:flex-col md:items-center md:gap-1.5 max-md:-mx-2.5 max-md:-mt-1.5 max-md:mb-0.5 max-md:items-center">
+      <button type="button" aria-label="Like" aria-pressed={s.reaction === 1} onClick={() => react(1)} {...hint(s.reaction === 1 ? "Unlike" : "Like", "shortLike", phone ? "top" : "right")} className={cn(action, "like-button")}><Heart /></button>
+      <button type="button" ref={active ? bubble : undefined} aria-label="Add a comment" aria-haspopup="dialog" aria-expanded={active && writing && !speaking} onClick={comment} {...hint("Comment", "shortComment", phone ? "top" : "right")}
+        className={cn(action, active && writing && !speaking && "[&>svg]:fill-current")}>
+        <MessageCircle className="-scale-x-100" />
+        {counts[s.item] > 0 && <span data-count className="text-xs leading-none tabular-nums md:absolute md:top-full md:-mt-1.5 max-md:absolute max-md:left-full max-md:-ml-1.5">{counts[s.item]}</span>}
+      </button>
+      <button type="button" ref={active ? mic : undefined} aria-label="Say it instead" aria-haspopup="dialog" aria-expanded={active && speaking} onClick={voice} {...hint(active && speaking ? "Send" : "Voice note", "shortVoice", phone ? "top" : "right")}
+        className={cn(action, counts[s.item] > 0 && "md:mt-2 max-md:ml-2", active && speaking && "[&>svg]:fill-current")}><Mic /></button>
+      <button type="button" aria-label="SLOP" aria-pressed={s.reaction === -1} onClick={() => react(-1)} {...hint("SLOP, next", "shortSlop", phone ? "top" : "right")} className={cn(action, "text-xs font-bold tracking-wide max-md:w-13")}>
+        <span className={cn("rounded-xs px-1 py-0.5", s.reaction === -1 && "bg-ink text-background")}>SLOP</span>
+      </button>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild><button type="button" aria-label="More" className={cn(action, "outline-none max-md:ml-auto")}><Ellipsis /></button></DropdownMenuTrigger>
+        <DropdownMenuContent align="end" side="top" onCloseAutoFocus={(e) => e.preventDefault()}>
+          <DropdownMenuCheckboxItem checked={auto} onCheckedChange={toggleAuto}>Move on when a clip ends</DropdownMenuCheckboxItem>
+          <DropdownMenuItem inset onSelect={() => { location.hash = "item/" + s.item; }}>Open in the library</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
+  );
+  const edge = "grid size-11 place-items-center rounded-xs border border-line-strong bg-background text-ink transition-opacity hover:opacity-55 disabled:invisible [&>svg]:size-5";
   return (
-    <div ref={scroller} onScroll={onScroll} className="min-h-0 flex-1 snap-y snap-mandatory overflow-y-auto overscroll-contain [scrollbar-width:none]">
-      {list?.map((s, i) => {
-        const active = i === at, ratio = Math.min(2.4, Math.max(0.4, shapes[s.id] ?? shape(s)));
-        return (
-          <section key={s.id} aria-label={s.title} className="grid h-full snap-start snap-always place-items-center overflow-hidden [container-type:size]">
-            {Math.abs(i - at) <= 1 && (
-              <div data-active={active || undefined} style={{ "--ratio": ratio } as React.CSSProperties}
-                className="w-[min(100cqw,(100cqh-4.25rem)*var(--ratio))] md:w-[min(100cqw-3rem,(100cqh-6.5rem)*var(--ratio))]">
-                <div data-comment-stage onClick={active && playable(s) ? onTap : undefined}
-                  className={cn("relative aspect-(--ratio) touch-manipulation bg-surface outline-1 outline-offset-4 outline-transparent transition-[outline-color]", active && writing && "md:outline-line-strong")}>
-                  <Media short={s} active={active} muted={silent} player={player}
-                    onShape={(r) => setShapes((m) => (m[s.id] === r ? m : { ...m, [s.id]: r }))} onEnded={onEnded}
-                    onBlocked={() => setBlocked(true)} onPaused={setPaused} onFailed={() => { if (viewing.current) viewing.current.failed = true; }} />
-                  {active && paused && <span aria-hidden className={cn(control, "pointer-events-none absolute top-2 left-2")}><Play className="size-3.5 fill-current" /></span>}
-                  {active && burst > 0 && <span key={burst} aria-hidden onAnimationEnd={() => setBurst(0)} className={cn(paper, "like-burst pointer-events-none absolute top-1/2 left-1/2 size-14")}><Heart className="size-6 fill-current" /></span>}
-                  {/* Keeping the focus off these leaves Space to play and pause. */}
-                  <div onMouseDown={(e) => e.preventDefault()} onClick={(e) => e.stopPropagation()} className="absolute right-2 bottom-2 flex flex-col gap-2">
-                    <button type="button" aria-label="Like" aria-pressed={s.reaction === 1} onClick={() => react(1)} {...hint(s.reaction === 1 ? "Unlike" : "Like", "shortLike", "top")} className={cn(control, "like-button")}><Heart className="size-4" /></button>
-                    <button type="button" aria-label="SLOP" aria-pressed={s.reaction === -1} onClick={() => react(-1)} {...hint("SLOP, next", "shortSlop", "top")} className={cn(control, "text-xs font-medium", s.reaction === -1 && "bg-ink text-background")}>SLOP</button>
-                    <button type="button" ref={active ? bubble : undefined} aria-label="Add a comment" aria-haspopup="dialog" aria-expanded={active && writing} onClick={comment} {...hint("Comment", "shortComment", "top")}
-                      className={cn(control, active && writing && "bg-ink text-background")}><MessageSquare className="size-4" /></button>
-                    {playable(s) && <button type="button" aria-label={silent ? "Turn sound on" : "Turn sound off"} onClick={toggleSound} {...hint(silent ? "Sound on" : "Sound off", "shortMute", "top")} className={control}>{silent ? <VolumeX className="size-4" /> : <Volume2 className="size-4" />}</button>}
+    <div className="relative flex min-h-0 flex-1">
+      <div ref={scroller} onScroll={onScroll} className="min-h-0 flex-1 snap-y snap-mandatory overflow-y-auto overscroll-contain [scrollbar-width:none]">
+        {list?.map((s, i) => {
+          const active = i === at, ratio = Math.min(2.4, Math.max(0.4, shapes[s.id] ?? shape(s)));
+          return (
+            <section key={s.id} aria-label={s.title} className="grid h-full snap-start snap-always place-items-center overflow-hidden [container-type:size] [--foot:9rem] md:[--foot:6rem]">
+              {Math.abs(i - at) <= 1 && (
+                // The clip stays in the middle of the page, with room on both sides for what stands beside it.
+                <div data-active={active || undefined} style={{ "--ratio": ratio, ...(active && reading === s.id ? { "--foot": phone ? "16rem" : "13rem" } : {}) } as React.CSSProperties}
+                  className="w-[min(100cqw,(100cqh-var(--foot))*var(--ratio))] md:w-[min(100cqw-18rem,(100cqh-var(--foot)-2rem)*var(--ratio))]">
+                  <div className="relative">
+                    <div data-comment-stage onClick={active && playable(s) ? onTap : undefined}
+                      className={cn("relative aspect-(--ratio) touch-manipulation bg-surface outline-1 outline-offset-4 outline-transparent transition-[outline-color]", active && writing && "md:outline-line-strong")}>
+                      <Media short={s} active={active} muted={silent || speaking} player={player}
+                        onShape={(r) => setShapes((m) => (m[s.id] === r ? m : { ...m, [s.id]: r }))} onEnded={onEnded}
+                        onBlocked={() => setBlocked(true)} onPaused={setPaused} onFailed={() => { if (viewing.current) viewing.current.failed = true; }} />
+                      {active && paused && <span aria-hidden className={cn(onClip, "pointer-events-none top-2 left-2")}><Play className="size-3.5 fill-current" /></span>}
+                      {active && burst > 0 && <span key={burst} aria-hidden onAnimationEnd={() => setBurst(0)} className={cn(paper, "like-burst pointer-events-none absolute top-1/2 left-1/2 size-14")}><Heart className="size-6 fill-current" /></span>}
+                      {playable(s) && (
+                        <button type="button" aria-label={silent ? "Turn sound on" : "Turn sound off"} onMouseDown={(e) => e.preventDefault()} onClick={(e) => { e.stopPropagation(); toggleSound(); }}
+                          {...hint(silent ? "Sound on" : "Sound off", "shortMute", "top")} className={cn(onClip, "right-2 bottom-2")}>{silent || (active && speaking) ? <VolumeX className="size-4" /> : <Volume2 className="size-4" />}</button>
+                      )}
+                    </div>
+                    {!phone && actions(s, active)}
+                  </div>
+                  {/* Drawn only for the clip on screen. Its neighbours keep the room, so nothing moves as they arrive. */}
+                  <div data-comment-stage className="h-(--foot)">
+                    {active && <Foot short={s} player={player} marks={marks} draftAt={draftAt} show={posted} open={reading === s.id} onOpen={(o) => setReading(o ? s.id : null)}>{phone && actions(s, active)}</Foot>}
                   </div>
                 </div>
-                {/* Drawn only for the clip on screen. Its neighbours keep the room, so nothing moves as they arrive. */}
-                <div data-comment-stage className="h-17 md:h-18">
-                  {active && <Foot short={s} player={player} marks={marks} draftAt={draftAt} show={posted} others={playable(s) ? 0 : counts[s.item] || 0} />}
-                </div>
-              </div>
-            )}
+              )}
+            </section>
+          );
+        })}
+        {(list || failed) && (
+          // Keyed by length: the browser keeps its place on this page, so when new work goes in front of it the page has to
+          // be a new one, or the feed would jump past what just arrived.
+          <section key={list?.length} className="grid h-full snap-start snap-always place-items-center text-sm text-muted-foreground" data-end>
+            <div className="text-center">
+              <p>{failed && !list ? "Couldn’t load your shorts." : "No more content"}</p>
+              {failed && !list && <Button variant="word" size="word" className="mt-3" onClick={() => void load()}>Try again</Button>}
+              {fresh.length > 0 && <Button className="mt-5" onClick={showFresh}>{fresh.length} new</Button>}
+            </div>
           </section>
-        );
-      })}
-      {(list || failed) && (
-        // Keyed by length: the browser keeps its place on this page, so when new work goes in front of it the page has to
-        // be a new one, or the feed would jump past what just arrived.
-        <section key={list?.length} className="grid h-full snap-start snap-always place-items-center text-sm text-muted-foreground" data-end>
-          <div className="text-center">
-            <p>{failed && !list ? "Couldn’t load your shorts." : "No more content"}</p>
-            {failed && !list && <Button variant="word" size="word" className="mt-3" onClick={() => void load()}>Try again</Button>}
-            {fresh.length > 0 && <Button className="mt-5" onClick={showFresh}>{fresh.length} new</Button>}
-          </div>
-        </section>
+        )}
+      </div>
+      {!!list?.length && (
+        <div onMouseDown={(e) => e.preventDefault()} className="absolute top-1/2 right-5 flex -translate-y-1/2 flex-col gap-3 max-md:hidden">
+          <button type="button" aria-label="Previous" disabled={at === 0} onClick={() => step(-1)} {...hint("Previous", "shortPrev", "left")} className={edge}><ChevronUp /></button>
+          <button type="button" aria-label="Next" disabled={at >= list.length} onClick={() => step(1)} {...hint("Next", "shortNext", "left")} className={edge}><ChevronDown /></button>
+        </div>
       )}
-      {short && writing && (
+      {short && writing && !speaking && (
         <TileComment key={short.id} id={short.item} title={short.title} anchor={bubble} player={playable(short) ? () => player.current : undefined}
           onAt={setDraftAt} onPosted={onPosted} onClose={() => setCommenting(null)} />
+      )}
+      {short && speaking && (
+        <VoiceCard key={short.id} title={short.title} anchor={mic} player={playable(short) ? () => player.current : undefined} onPlayPause={playPause}
+          onAt={setDraftAt} onDone={(r) => void onSaid(short.item, r)} onClose={() => setTalking(null)} />
       )}
     </div>
   );

@@ -16,7 +16,7 @@ const WAIT = 450, WARM = 300;
 /** Space between a control and its hint, and between the hint and the edge of the window. */
 const GAP = 6, EDGE = 8;
 
-type Side = "bottom" | "top" | "right";
+type Side = "bottom" | "top" | "right" | "left";
 interface Tip { el: HTMLElement; label: string; keys?: string; side: Side }
 
 const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(max, n));
@@ -149,12 +149,12 @@ export function Hints() {
     if (side === "right" && r.right + GAP + w > innerWidth - EDGE) side = "bottom";
     if (side === "bottom" && r.bottom + GAP + h > innerHeight - EDGE) side = "top";
     else if (side === "top" && r.top - GAP - h < EDGE) side = "bottom";
-    const x = clamp(side === "right" ? r.right + GAP : r.left + r.width / 2 - w / 2, EDGE, innerWidth - EDGE - w);
-    const y = clamp(side === "right" ? r.top + r.height / 2 - h / 2 : side === "top" ? r.top - GAP - h : r.bottom + GAP, EDGE, innerHeight - EDGE - h);
+    const x = clamp(side === "right" ? r.right + GAP : side === "left" ? r.left - GAP - w : r.left + r.width / 2 - w / 2, EDGE, innerWidth - EDGE - w);
+    const y = clamp(side === "right" || side === "left" ? r.top + r.height / 2 - h / 2 : side === "top" ? r.top - GAP - h : r.bottom + GAP, EDGE, innerHeight - EDGE - h);
     n.style.left = Math.round(x) + "px";
     n.style.top = Math.round(y) + "px";
     // It grows from the point on its edge nearest the control.
-    n.style.transformOrigin = side === "right" ? "0 50%" : `${clamp(r.left + r.width / 2 - x, 0, w)}px ${side === "top" ? "100%" : "0"}`;
+    n.style.transformOrigin = side === "right" ? "0 50%" : side === "left" ? "100% 50%" : `${clamp(r.left + r.width / 2 - x, 0, w)}px ${side === "top" ? "100%" : "0"}`;
   }, [tip, host]);
 
   return createPortal(

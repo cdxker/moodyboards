@@ -13,6 +13,7 @@ export interface Short {
   title: string;
   agent: string;
   project: string | null;
+  /** the description under the clip */
   note: string;
   take: number;
   reaction: number;
@@ -58,7 +59,7 @@ export const loadQueue = async () => {
 export const loadWaiting = () => void loadQueue().catch(() => {});
 
 /** The open feed's actions, for the keyboard. */
-export const shortsKeys: { current: Record<"next" | "prev" | "like" | "slop" | "play" | "mute" | "auto" | "comment", () => void> | null } = { current: null };
+export const shortsKeys: { current: Record<"next" | "prev" | "like" | "slop" | "play" | "mute" | "auto" | "comment" | "voice", () => void> | null } = { current: null };
 
 export async function sendReaction(id: number, reaction: number, at: number | null) {
   useShorts.setState(await api<{ waiting: number }>(`/shorts/${id}/reaction`, { method: "POST", body: { reaction, at } }));
@@ -86,7 +87,7 @@ export class Viewing {
   private loopedAt = 0;
   loops = 0;
   pauses = 0;
-  /** He is writing a comment: the clip runs on underneath, and that is not interest in it. */
+  /** He is writing or saying a comment: the clip runs on underneath, and that is not interest in it. */
   writing = false;
   failed = false;
 

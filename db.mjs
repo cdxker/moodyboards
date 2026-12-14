@@ -8,8 +8,10 @@ import { createHash } from "node:crypto";
 export const DATA_DIR = process.env.MOODY_DATA || join(homedir(), ".local/share/moodyboards");
 export const THUMB_DIR = join(DATA_DIR, "thumbs");
 export const EXPORT_DIR = join(DATA_DIR, "exports");
+export const VOICE_DIR = join(DATA_DIR, "voice");
 mkdirSync(THUMB_DIR, { recursive: true });
 mkdirSync(EXPORT_DIR, { recursive: true });
+mkdirSync(VOICE_DIR, { recursive: true });
 
 export const db = new DatabaseSync(join(DATA_DIR, "moody.db"));
 db.exec(`

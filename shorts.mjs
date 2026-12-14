@@ -9,7 +9,7 @@
 import { setTimeout as delay } from "node:timers/promises";
 import * as D from "./db.mjs";
 import { invalid } from "./capture.mjs";
-import { freeze, local, markFetched } from "./review.mjs";
+import { freeze, local, markFetched, spoken } from "./review.mjs";
 
 const { db } = D;
 db.exec(`
@@ -17,7 +17,7 @@ db.exec(`
    id INTEGER PRIMARY KEY AUTOINCREMENT,
    item TEXT NOT NULL,                 -- the piece in the library
    media TEXT NOT NULL,                -- the frozen copy that plays (a poem plays its library item)
-   title TEXT NOT NULL, agent TEXT NOT NULL, project TEXT, thread TEXT, note TEXT NOT NULL DEFAULT '',
+   title TEXT NOT NULL, agent TEXT NOT NULL, project TEXT, thread TEXT, note TEXT NOT NULL DEFAULT '', -- note: the description he reads under it
    revises INTEGER REFERENCES shorts(id), take INTEGER NOT NULL,
    submitted_at INTEGER NOT NULL,
    status TEXT NOT NULL DEFAULT 'waiting',   -- waiting | reviewed | replaced (a newer take arrived first)
@@ -54,11 +54,11 @@ export const waitingCount = () => db.prepare("SELECT count(*) n FROM shorts WHER
 const bump = (id) => db.prepare("UPDATE shorts SET feedback_seq=(SELECT coalesce(max(feedback_seq),0)+1 FROM shorts) WHERE id=?").run(id);
 
 /** Put a library item in the queue. A new take of something still waiting takes its place. */
-export async function submitShort(itemId, { title, agent, project, thread, note = "", revises } = {}) {
+export async function submitShort(itemId, { title, agent, project, thread, description, note = description, revises } = {}) {
   const item = D.getItem(itemId);
   if (!item) throw invalid("No such item.");
   if (typeof agent !== "string" || !agent.trim()) throw invalid("Say which agent is submitting.");
-  if (typeof note !== "string" || note.length > 500) throw invalid("Keep the note under 500 characters.");
+  if (typeof note !== "string" || !note.trim() || note.length > 500) throw invalid("Describe it in a sentence or two, under 500 characters. He reads it under the clip.");
   if (item.kind === "poem" ? !item.body : !["video", "image", "audio"].includes(item.kind))
     throw invalid("Submit a local video, image or audio file, or a poem.");
   let prev = revises != null ? get(revises) : db.prepare("SELECT * FROM shorts WHERE item=? ORDER BY id DESC LIMIT 1").get(item.id);
@@ -109,9 +109,10 @@ export function recordView(id, v) {
 }
 
 /** What he wrote about this take: comments on the piece from when it was submitted until the next take of it was. */
-const takeComments = (s) => db.prepare(`SELECT c.seq,c.time,json_extract(c.payload,'$.text') AS text,json_extract(c.payload,'$.at') AS at
+const takeComments = (s) => db.prepare(`SELECT c.seq,c.id,c.time,c.payload
   FROM comment_items ci JOIN comments c ON c.seq=ci.seq WHERE ci.item=?1 AND c.time>=?2
-  AND c.time<coalesce((SELECT min(submitted_at) FROM shorts WHERE item=?1 AND id>?3),9e15) ORDER BY c.seq`).all(s.item, s.submitted_at, s.id);
+  AND c.time<coalesce((SELECT min(submitted_at) FROM shorts WHERE item=?1 AND id>?3),9e15) ORDER BY c.seq`).all(s.item, s.submitted_at, s.id)
+  .map(({ payload, ...c }) => { const { text, at, voice } = JSON.parse(payload); return { ...c, text, at: at ?? null, voice }; });
 /** A comment was posted: the agent that submitted the piece has something new to read, even before he is done with it. */
 export function commented(items) {
   for (const item of items) {
@@ -158,12 +159,12 @@ function forAgent(r) {
   const again = r.seconds.flatMap((ms, i) => (r.loops + 1 < most / 1000 && ms === most ? [i] : []));
   return {
     short: r.id, title: r.title, take: r.take, revises: r.revises ?? undefined, agent: r.agent, project: r.project ?? undefined, thread: r.thread ?? undefined,
-    note: r.note || undefined, item: r.item, status: r.status, verdict: r.verdict,
+    description: r.note || undefined, item: r.item, status: r.status, verdict: r.verdict,
     reaction: r.reaction === 1 ? "like" : r.reaction === -1 ? "slop" : null, reacted_at_second: round(r.reaction_at),
     left_at_second: round(r.exitAt), duration_seconds: round(r.duration), watched_seconds: round(r.watch),
     share_seen: r.seen == null ? undefined : Math.round(r.seen * 100) / 100, plays_to_end: r.loops, viewings: r.views.length,
     pauses: r.views.reduce((t, v) => t + v.pauses, 0), sound_on: r.views.some((v) => v.sound_ms > 0),
-    comments: r.comments.length ? r.comments.map((c) => ({ text: c.text, at_second: round(c.at) })) : undefined,
+    comments: r.comments.length ? r.comments.map((c) => ({ text: c.text, at_second: round(c.at), ...spoken(c.id, c.voice) })) : undefined,
     most_rewatched_seconds: again.length ? again : undefined,
   };
 }
@@ -196,7 +197,7 @@ export async function shortsRoute(req, [id, action], q, body, file) {
     if (id === "analytics") return analytics();
     if (id === "feedback") return shortsFeedback({ ...q, short: q.short && Number(q.short), after: Number(q.after ?? 0), waitSeconds: Number(q.waitSeconds ?? 0) });
   }
-  if (req.method === "POST" && !id) return submitShort(body.id || file({ ...body, note: undefined }).id, body);
+  if (req.method === "POST" && !id) return submitShort(body.id || file({ ...body, description: undefined, note: undefined }).id, body);
   if (action === "reaction" || action === "view") {
     local(req);
     if (action === "view") recordView(id, body); else react(id, body.reaction, body.at);

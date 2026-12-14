@@ -63,6 +63,7 @@ const LIST = {
   shortLike: { keys: "L", label: "Like", group: "Shorts" },
   shortSlop: { keys: "D", label: "SLOP, and on to the next", group: "Shorts" },
   shortComment: { keys: "C", label: "Comment at this moment", group: "Shorts" },
+  shortVoice: { keys: "V", label: "Say it instead, V again to send", group: "Shorts" },
   shortPlay: { keys: "Space", label: "Play or pause", group: "Shorts" },
   shortMute: { keys: "M", label: "Sound on or off", group: "Shorts" },
   shortAuto: { keys: "A", label: "Move on by itself when a clip ends", group: "Shorts" },
@@ -82,7 +83,7 @@ export const steps = (keys: string) => keys.split(" ").map((step) => step.split(
 
 /** What a control says when the pointer rests on it: its name, and the keys of its shortcut when it has one.
  *  Spread it on the control in place of a title. The hint sits under the control unless `side` says otherwise. */
-export function hint(label: string, id?: ShortcutId, side?: "top" | "right") {
+export function hint(label: string, id?: ShortcutId, side?: "top" | "right" | "left") {
   const keys = id && SHORTCUTS[id].keys;
   return {
     "data-hint": label,

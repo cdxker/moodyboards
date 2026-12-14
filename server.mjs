@@ -3,7 +3,7 @@
 // reMarkable (/print) and an MCP endpoint for agents (/mcp). Node standard library only.
 // The page is the React app in web/, built to web/dist (cd web && npm run build).
 import { startCapture } from "./capture.mjs";
-import { journal, commentsRoute, reviewRoute, watchBoard } from "./review.mjs";
+import { journal, commentsRoute, reviewRoute, voicePath, watchBoard } from "./review.mjs";
 import http from "node:http";
 import { createReadStream, existsSync, statSync, readFileSync } from "node:fs";
 import { join, extname, resolve, basename } from "node:path";
@@ -13,6 +13,7 @@ import * as D from "./db.mjs";
 import { reindex } from "./indexer.mjs";
 import { addItem, handleMcp } from "./mcp.mjs";
 import { commented, shortsRoute } from "./shorts.mjs";
+import { voiceRoute } from "./voice.mjs";
 import { renderPrint, exportBoard } from "./print.mjs";
 import { renderEmail } from "./mail.mjs";
 
@@ -113,6 +114,11 @@ function sendApp(req, res) {
 async function api(req, res, url) {
   const parts = url.pathname.split("/").filter(Boolean).slice(1); // after "api"
   const q = Object.fromEntries(url.searchParams);
+  if (req.method === "POST" && parts.join("/") === "comments/voice") { // sound, not JSON
+    const { item, answer } = await voiceRoute(req);
+    commented([item]);
+    return json(res, 200, answer);
+  }
   const body = ["POST", "PATCH", "PUT", "DELETE"].includes(req.method) ? await readBody(req) : {};
   const [a, b, c] = parts;
   if (a === "journal" && !b && req.method === "GET") return json(res, 200, journal());
@@ -175,6 +181,7 @@ const server = http.createServer(async (req, res) => {
       const it = D.getItem(id);
       return sendFile(req, res, head === "audio" ? it?.audio : it?.path);
     }
+    if (head === "voice") return sendFile(req, res, /^[0-9a-f]{32}$/.test(id) ? voicePath(id) : null);
     if (head === "thumb") {
       const it = D.getItem(id);
       if (!it) { res.writeHead(404); return res.end(); }

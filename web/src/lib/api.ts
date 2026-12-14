@@ -14,8 +14,8 @@ export async function api<T = unknown>(path: string, opts: { method?: Method; bo
   const r = await fetch("/api" + path, {
     method: opts.method || "GET",
     keepalive: opts.keepalive,
-    headers: { "content-type": "application/json", ...(/\/(review|comments|reaction|view)$/.test(path) ? { "x-moody-review": "1" } : {}) },
-    body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
+    headers: { ...(opts.body instanceof FormData ? {} : { "content-type": "application/json" }), ...(/\/(review|comments|comments\/voice|reaction|view)$/.test(path) ? { "x-moody-review": "1" } : {}) },
+    body: opts.body === undefined ? undefined : opts.body instanceof FormData ? opts.body : JSON.stringify(opts.body),
   });
   if (!r.ok) {
     const err = (await r.json().catch(() => ({}))) as { error?: string };
