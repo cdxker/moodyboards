@@ -3,7 +3,7 @@
 // reMarkable (/print) and an MCP endpoint for agents (/mcp). Node standard library only.
 // The page is the React app in web/, built to web/dist (cd web && npm run build).
 import { startCapture } from "./capture.mjs";
-import { reviewRoute, watchBoard } from "./review.mjs";
+import { commentsRoute, reviewRoute, watchBoard } from "./review.mjs";
 import http from "node:http";
 import { createReadStream, existsSync, statSync, readFileSync } from "node:fs";
 import { join, extname, resolve, basename } from "node:path";
@@ -112,6 +112,9 @@ async function api(req, res, url) {
     const up = D.db.prepare("UPDATE items SET seen = 1 WHERE id = ?"); (body.ids || []).forEach((id) => up.run(id));
     return json(res, 200, { ok: true });
   }
+  // Comments belong to the asset: /api/items/<id>/comments lists one asset's, /api/comments counts them all and takes new ones.
+  if (a === "items" && b && c === "comments" && req.method === "GET") return json(res, 200, commentsRoute(req, b, body));
+  if (a === "comments" && !b && ["GET", "POST"].includes(req.method)) return json(res, 200, commentsRoute(req, null, body));
   if (a === "items" && b && req.method === "GET") { const it = D.getItem(b); return it ? json(res, 200, it) : json(res, 404, { error: "not found" }); }
   if (a === "items" && b && req.method === "PATCH") return json(res, 200, D.updateItem(b, body));
   if (a === "facets") return json(res, 200, D.facets());

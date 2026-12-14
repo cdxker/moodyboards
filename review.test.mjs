@@ -8,7 +8,8 @@ const dir = mkdtempSync(join(tmpdir(), "moody-review-"));
 process.env.MOODY_DATA = dir;
 const D = await import("./db.mjs");
 const { history, scan, connect, connection, media } = await import("./capture.mjs");
-const { publish, comment, review, reviewRoute, watchBoard } = await import("./review.mjs");
+const { publish, comment, commentCounts, commentsRoute, itemNotes, review, reviewRoute, watchBoard } =
+  await import("./review.mjs");
 after(() => {
   D.db.close();
   rmSync(dir, { force: true, recursive: true });
@@ -134,7 +135,7 @@ test("Comments work on Nightbrew without a thread. Reject cross-origin, missing 
   assert.ok(d.lastPoll);
   await assert.rejects(watchBoard(b.id, { after: -1 }), /cursor/);
 });
-test("A history item can be commented on and saved elsewhere with the same id and independent board feeds", async () => {
+test("A history item can be commented on and saved elsewhere with the same id, and both boards hear about it", async () => {
   const b = setup(),
     other = D.createBoard(randomUUID());
   const file = join(dir, "more");
@@ -146,6 +147,10 @@ test("A history item can be commented on and saved elsewhere with the same id an
   comment(other.id, { id: "e".repeat(32), ids: [id], text: "An example of clipping" });
   assert.equal((await watchBoard(b.id)).comments[0].text, "Too bright");
   assert.equal((await watchBoard(other.id)).comments[0].items[0].id, id);
+  // The comment is on the asset: each board that holds it hears both, and the asset lists both.
+  assert.deepEqual((await watchBoard(b.id)).comments.map((c) => c.text), ["Too bright", "An example of clipping"]);
+  assert.deepEqual((await watchBoard(other.id)).comments.map((c) => c.text), ["Too bright", "An example of clipping"]);
+  assert.deepEqual(itemNotes(id).map((n) => n.text), ["An example of clipping", "Too bright"]);
   assert.equal(review(other.id).notes.length, 1);
   await assert.rejects(watchBoard(b.id, { thread: randomUUID() }), /already capturing/);
 });
@@ -190,4 +195,68 @@ test("Only returned comments get receipts, and anonymous reads do not identify a
   post("three");
   assert.equal(note("three").fetchedAt, null);
   assert.ok(review(b.id).lastPoll);
+});
+
+test("A comment written in the library lands on the asset and reaches every board that holds it", async () => {
+  const project = setup(),
+    section = D.createBoard(randomUUID(), "", project.id),
+    elsewhere = setup();
+  const pic = D.upsertItem({ id: "lib-pic", kind: "image", source: "manual", title: "Street", path: "/street.jpg" });
+  const loose = D.upsertItem({ id: "lib-loose", kind: "image", source: "manual", title: "Loose", path: "/loose.jpg" });
+  const clip = D.upsertItem({ id: "lib-clip", kind: "video", source: "manual", title: "Walk", path: "/walk.mp4" });
+  D.addToBoard(section.id, [pic]);
+  const uid = () => randomUUID().replaceAll("-", "");
+  const body = { id: uid(), ids: [pic], text: "The red is doing all the work" };
+  const seq = comment(null, body);
+  assert.equal(comment(null, body), seq); // a retry is the same comment
+  assert.throws(() => comment(section.id, body), /already/);
+  assert.throws(() => comment(null, { id: uid(), ids: [], text: "About nothing" }), /Choose an item/);
+  assert.throws(() => comment(null, { id: uid(), ids: ["no-such-item"], text: "Gone" }), /no longer in the library/);
+  assert.throws(() => comment(null, { id: uid(), ids: [pic], version: 1, text: "A draft" }), /Unknown draft/);
+  assert.throws(() => comment(null, { id: uid(), ids: [pic], at: 3, text: "A picture has no time" }), /playback/);
+  comment(null, { id: uid(), ids: [clip], at: 4.5, text: "Cut here" });
+  comment(null, { id: uid(), ids: [loose], text: "On no board" });
+  comment(null, { id: uid(), ids: [pic, loose], text: "These two" });
+
+  assert.deepEqual(itemNotes(pic).map((n) => n.text), ["These two", "The red is doing all the work"]);
+  assert.equal(itemNotes(clip)[0].at, 4.5);
+  assert.ok(itemNotes(pic)[1].tracked);
+  assert.deepEqual(
+    [pic, loose, clip].map((id) => commentCounts()[id]),
+    [2, 2, 1],
+  );
+  // The section holds the picture, so it and the project above it hear its comments. Another board does not.
+  const heard = async (board) => (await watchBoard(board, { after: seq - 1 })).comments.map((c) => c.text);
+  assert.deepEqual(await heard(section.id), ["The red is doing all the work", "These two"]);
+  assert.deepEqual(await heard(project.id), ["The red is doing all the work", "These two"]);
+  assert.deepEqual(await heard(elsewhere.id), []);
+  assert.equal((await watchBoard(section.id, { after: seq - 1 })).comments[1].items.length, 2);
+  // Reading marks what was read. A comment on an asset no board holds waits until a board takes the asset in.
+  const onLoose = () => itemNotes(loose).find((n) => n.text === "On no board");
+  assert.ok(itemNotes(pic)[1].fetchedAt);
+  assert.equal(onLoose().fetchedAt, null);
+  D.addToBoard(elsewhere.id, [loose]);
+  assert.deepEqual(await heard(elsewhere.id), ["On no board", "These two"]);
+  assert.ok(onLoose().fetchedAt);
+  // A draft's comment stays with its own board even when it shows an asset another board holds.
+  const path = join(dir, "lib-draft.mp4");
+  writeFileSync(path, "draft");
+  D.upsertItem({ id: "lib-draft", kind: "video", source: "manual", title: "Cut", path });
+  const draft = await publish(project.id, "lib-draft");
+  D.addToBoard(section.id, [loose]); // both the project and the other board now hold it
+  comment(project.id, { id: uid(), ids: [loose], version: draft.version, text: "Like this one" });
+  assert.ok(!(await heard(elsewhere.id)).includes("Like this one"));
+  assert.ok((await heard(project.id)).includes("Like this one"));
+});
+test("The page posts an asset's comment from this machine only, and gets the counts and the asset's comments back", () => {
+  D.upsertItem({ id: "route-pic", kind: "image", source: "manual", title: "Poster", path: "/poster.jpg" });
+  const headers = { host: "moody.localhost", origin: "http://moody.localhost", "x-moody-review": "1" };
+  const body = { id: "f".repeat(32), ids: ["route-pic"], text: "More grain" };
+  for (const change of [{ origin: "http://evil.local" }, { "x-moody-review": "" }])
+    assert.throws(() => commentsRoute({ method: "POST", headers: { ...headers, ...change } }, null, body), /locally/);
+  assert.equal(commentsRoute({ method: "GET", headers }, null, {}).counts["route-pic"], undefined);
+  const posted = commentsRoute({ method: "POST", headers }, null, body);
+  assert.equal(posted.counts["route-pic"], 1);
+  assert.equal(posted.notes[0].text, "More grain");
+  assert.deepEqual(commentsRoute({ method: "GET", headers }, "route-pic", {}).notes, posted.notes);
 });
