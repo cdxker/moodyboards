@@ -12,7 +12,7 @@ import { promisify } from "node:util";
 import * as D from "./db.mjs";
 import { reindex } from "./indexer.mjs";
 import { addItem, handleMcp } from "./mcp.mjs";
-import { shortsRoute } from "./shorts.mjs";
+import { commented, shortsRoute } from "./shorts.mjs";
 import { renderPrint, exportBoard } from "./print.mjs";
 import { renderEmail } from "./mail.mjs";
 
@@ -124,7 +124,11 @@ async function api(req, res, url) {
   }
   // Comments belong to the asset: /api/items/<id>/comments lists one asset's, /api/comments counts them all and takes new ones.
   if (a === "items" && b && c === "comments" && req.method === "GET") return json(res, 200, commentsRoute(req, b, body));
-  if (a === "comments" && !b && ["GET", "POST"].includes(req.method)) return json(res, 200, commentsRoute(req, null, body));
+  if (a === "comments" && !b && ["GET", "POST"].includes(req.method)) {
+    const out = commentsRoute(req, null, body);
+    if (req.method === "POST") commented(body.ids);
+    return json(res, 200, out);
+  }
   if (a === "items" && b && req.method === "GET") { const it = D.getItem(b); return it ? json(res, 200, it) : json(res, 404, { error: "not found" }); }
   if (a === "items" && b && req.method === "PATCH") return json(res, 200, D.updateItem(b, body));
   if (a === "facets") return json(res, 200, D.facets());

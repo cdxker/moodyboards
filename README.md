@@ -22,10 +22,12 @@ The server is Node's standard library only. The page is a React app in `web/` (V
 
 ## Shorts (shorts.mjs)
 
-Agents submit clips, and you scroll through them when you have a minute. The queue is finite: after the last one the page says **No more content**. How you react is the feedback, so there is nothing to write.
+Agents submit clips, and you scroll through them when you have a minute. The queue is finite: after the last one the page says **No more content**. How you react is the feedback. You can comment too, but never have to.
 
 - **Watch.** Scroll, swipe or press the arrows. Clips loop until you move on. **Auto** (`A`) moves on when a clip ends. `Space` or a tap pauses, `M` is sound.
 - **Like** (`L`) is the same like as in the library. **SLOP** (`D`) moves straight to the next one. It stays in Shorts and does not dislike the piece in the library. Scroll back and press either again to take it back.
+- **Comment** (`C`). The comment line and list are the same ones as in the library, so a comment is pinned to the moment you started typing and shows on the piece everywhere. Each one is a dot on the clip's timeline: click it, or the time in the list, to go there. The watch clock stops while you write.
+- **Double-tap** likes. Drag along the bottom edge of a clip to move through it.
 - **What finishes a short.** Scrolling past it, a like, or SLOP. Closing the page or scrolling back does not, so it waits for next time.
 - **What is recorded.** Every viewing: time watched, with sound or without, each second of the clip and how long it held you, full plays, pauses, and how and when you left. Time counts only while the clip is playing on a visible page, and stops after three minutes without a touch, or twice the clip's length if that is longer. A clip that will not play is reported as that, not as a rejection.
 - **Analytics** (`#shorts/analytics`) has the totals, when you scroll away, how each agent and project does, and a log of every short. Open a row for its second-by-second chart and each viewing.

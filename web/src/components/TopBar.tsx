@@ -182,11 +182,12 @@ export function TopBar() {
   }
   if (route === "shorts") {
     return (
-      <header className="flex h-14 flex-none items-center gap-5 border-b px-4 md:px-6">
-        {(!open || isMobile) && <SidebarTrigger {...hint("Show sidebar", "sidebar")} aria-label="Show sidebar" className="-ml-1.5 flex-none" />}
+      // On a phone the feed runs under this strip, so its words are white and only they take the touch.
+      <header className={cn("flex h-14 flex-none items-center gap-5 px-4 md:border-b md:px-6", arg ? "border-b" : "max-md:pointer-events-none max-md:absolute max-md:inset-x-0 max-md:top-0 max-md:z-10 max-md:bg-linear-to-b max-md:from-black/60 max-md:to-transparent max-md:text-white max-md:*:pointer-events-auto")}>
+        {(!open || isMobile) && <SidebarTrigger {...hint("Show sidebar", "sidebar")} aria-label="Show sidebar" className={cn("-ml-1.5 flex-none", !arg && "max-md:text-white")} />}
         {([["", "Shorts"], ["analytics", "Analytics"]] as const).map(([page, label]) => (
           <a key={label} href={"#shorts" + (page && "/" + page)} aria-current={(arg || "") === page ? "page" : undefined}
-            className={cn("text-sm transition-colors", (arg || "") === page ? "font-medium text-ink" : "text-muted-foreground hover:text-ink")}>{label}</a>
+            className={cn("text-sm transition-colors", (arg || "") === page ? "font-medium text-ink" : "text-muted-foreground hover:text-ink", !arg && "max-md:text-white max-md:drop-shadow", !arg && page && "max-md:opacity-70")}>{label}</a>
         ))}
       </header>
     );

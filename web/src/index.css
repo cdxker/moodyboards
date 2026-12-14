@@ -231,3 +231,12 @@
   font: bold 10px/13px sans-serif;
   width: 13px;
 }
+
+/* A double tap on a short likes it, and says so over the clip. */
+.like-burst { translate: -50% -50%; animation: like-burst 800ms var(--ease-moody) both; }
+@keyframes like-burst {
+  0% { opacity: 0; scale: 0.4; }
+  25% { opacity: 1; scale: 1.1; }
+  40%, 65% { opacity: 1; scale: 1; }
+  100% { opacity: 0; scale: 1.15; }
+}

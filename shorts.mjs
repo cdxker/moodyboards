@@ -1,12 +1,15 @@
 // Shorts: a finite queue of clips agents submit and Denzell scrolls through. How he reacts is the feedback: how long
 // he watches, the second he scrolls away, Like and SLOP. Agents read it back and make the next take from that alone.
 //
+// Comments are the library's own (review.mjs): one written here is on the piece, pinned to its moment, and shows
+// wherever the piece does. Shorts only passes them along with the rest of the feedback.
+//
 // A short waits until he scrolls past it, likes it or calls it slop. Closing the tab halfway says nothing about the
 // clip, so it keeps waiting. Each submission plays its own frozen copy, so feedback always matches what he saw.
 import { setTimeout as delay } from "node:timers/promises";
 import * as D from "./db.mjs";
 import { invalid } from "./capture.mjs";
-import { freeze, local } from "./review.mjs";
+import { freeze, local, markFetched } from "./review.mjs";
 
 const { db } = D;
 db.exec(`
@@ -70,9 +73,9 @@ export async function submitShort(itemId, { title, agent, project, thread, note 
 }
 
 /** What is left to watch, oldest first. */
-export const queue = () => db.prepare(`SELECT s.id,s.media,s.title,s.agent,s.project,s.note,s.take,s.reaction,i.kind,
-  CASE WHEN i.kind='poem' THEN i.body END AS body
-  FROM shorts s JOIN items i ON i.id=s.media WHERE s.status='waiting' ORDER BY s.id`).all();
+export const queue = () => db.prepare(`SELECT s.id,s.item,s.media,s.title,s.agent,s.project,s.note,s.take,s.reaction,i.kind,
+  CASE WHEN i.kind='poem' THEN i.body END AS body, lib.w, lib.h
+  FROM shorts s JOIN items i ON i.id=s.media LEFT JOIN items lib ON lib.id=s.item WHERE s.status='waiting' ORDER BY s.id`).all();
 
 export function react(id, reaction, at) {
   const s = get(id);
@@ -105,6 +108,18 @@ export function recordView(id, v) {
   if (row(s.id).status === "reviewed") bump(s.id);
 }
 
+/** What he wrote about this take: comments on the piece from when it was submitted until the next take of it was. */
+const takeComments = (s) => db.prepare(`SELECT c.seq,c.time,json_extract(c.payload,'$.text') AS text,json_extract(c.payload,'$.at') AS at
+  FROM comment_items ci JOIN comments c ON c.seq=ci.seq WHERE ci.item=?1 AND c.time>=?2
+  AND c.time<coalesce((SELECT min(submitted_at) FROM shorts WHERE item=?1 AND id>?3),9e15) ORDER BY c.seq`).all(s.item, s.submitted_at, s.id);
+/** A comment was posted: the agent that submitted the piece has something new to read, even before he is done with it. */
+export function commented(items) {
+  for (const item of items) {
+    const s = db.prepare("SELECT id FROM shorts WHERE item=? ORDER BY id DESC LIMIT 1").get(item);
+    if (s) bump(s.id);
+  }
+}
+
 /** One short with everything measured about it, and a line that says it in words. */
 function report(s) {
   const views = db.prepare("SELECT * FROM short_views WHERE short=? ORDER BY started_at").all(s.id)
@@ -132,7 +147,7 @@ function report(s) {
     const say = [s.reaction === 1 ? "Liked" : s.reaction === -1 ? "SLOP" : "", how].filter(Boolean).join(", ");
     verdict = say[0].toUpperCase() + say.slice(1) + (s.status === "waiting" ? ", then closed the page. Still waiting" : "");
   }
-  return { ...s, kind, duration, watch, seen, loops, exitAt, seconds, verdict, views: views.map(({ seconds: _, ...v }) => v) };
+  return { ...s, kind, duration, watch, seen, loops, exitAt, seconds, verdict, comments: takeComments(s), views: views.map(({ seconds: _, ...v }) => v) };
 }
 export const analytics = () => db.prepare("SELECT * FROM shorts ORDER BY id DESC LIMIT 1000").all().map(report);
 
@@ -148,6 +163,7 @@ function forAgent(r) {
     left_at_second: round(r.exitAt), duration_seconds: round(r.duration), watched_seconds: round(r.watch),
     share_seen: r.seen == null ? undefined : Math.round(r.seen * 100) / 100, plays_to_end: r.loops, viewings: r.views.length,
     pauses: r.views.reduce((t, v) => t + v.pauses, 0), sound_on: r.views.some((v) => v.sound_ms > 0),
+    comments: r.comments.length ? r.comments.map((c) => ({ text: c.text, at_second: round(c.at) })) : undefined,
     most_rewatched_seconds: again.length ? again : undefined,
   };
 }
@@ -161,12 +177,14 @@ export async function shortsFeedback({ short, agent, project, thread, after = 0,
   const until = Date.now() + waitSeconds * 1000;
   let rows;
   while (true) {
-    rows = db.prepare(`SELECT * FROM shorts WHERE status='reviewed' AND feedback_seq>?${mine} ORDER BY feedback_seq LIMIT 50`).all(after, ...p);
+    rows = db.prepare(`SELECT * FROM shorts WHERE feedback_seq>?${mine} ORDER BY feedback_seq LIMIT 50`).all(after, ...p);
     if (rows.length || Date.now() >= until) break;
     await delay(400);
   }
+  const reports = rows.map(report);
+  markFetched(reports.flatMap((r) => r.comments.map((c) => c.seq)));
   return {
-    feedback: rows.map((s) => forAgent(report(s))), after: rows.at(-1)?.feedback_seq ?? after,
+    feedback: reports.map(forAgent), after: rows.at(-1)?.feedback_seq ?? after,
     still_waiting: db.prepare(`SELECT id AS short,title FROM shorts WHERE status='waiting'${mine} ORDER BY id LIMIT 100`).all(...p),
   };
 }

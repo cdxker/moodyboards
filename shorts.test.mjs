@@ -8,6 +8,7 @@ const dir = mkdtempSync(join(tmpdir(), "moody-shorts-"));
 process.env.MOODY_DATA = dir;
 const D = await import("./db.mjs");
 const { addItem } = await import("./mcp.mjs");
+const { comment, itemNotes } = await import("./review.mjs");
 const S = await import("./shorts.mjs");
 after(() => { D.db.close(); rmSync(dir, { force: true, recursive: true }); });
 
@@ -74,4 +75,17 @@ test("bad submissions, viewings and reactions from outside the page are refused"
   await assert.rejects(submit(clip(), { revises: 9999 }), /No such short/);
   assert.throws(() => S.recordView(short, view({ exit: "bored" })), /not a viewing/);
   await assert.rejects(S.shortsRoute({ method: "POST", headers: { host: "moody.localhost" } }, [String(short), "reaction"], {}, { reaction: 1 }), /locally/);
+});
+test("a comment reaches the agent with its second, before the short is finished, and stays with its take", async () => {
+  const p = clip(), { short } = await submit(p), item = S.analytics().find((x) => x.id === short).item;
+  const { after } = await S.shortsFeedback({});
+  comment(null, { id: randomUUID().replaceAll("-", ""), ids: [item], text: "Hold this shot longer", at: 4.2 });
+  S.commented([item]);
+  const { feedback } = await S.shortsFeedback({ after });
+  assert.deepEqual(feedback.map((f) => [f.short, f.status, f.comments]), [[short, "waiting", [{ text: "Hold this shot longer", at_second: 4.2 }]]]);
+  assert.ok(itemNotes(item)[0].fetchedAt, "the page can say an agent has read it");
+  await new Promise((r) => setTimeout(r, 5));
+  const next = await submit(p);
+  assert.equal(S.analytics().find((x) => x.id === next.short).comments.length, 0);
+  assert.equal(S.analytics().find((x) => x.id === short).comments.length, 1);
 });

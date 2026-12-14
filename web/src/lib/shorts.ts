@@ -5,6 +5,8 @@ import type { Kind } from "./types";
 
 export interface Short {
   id: number;
+  /** the piece in the library, which holds the comments */
+  item: string;
   media: string;
   kind: Kind;
   title: string;
@@ -14,10 +16,12 @@ export interface Short {
   take: number;
   reaction: number;
   body: string | null;
+  w?: number | null;
+  h?: number | null;
 }
 
 export interface ShortReport extends Short {
-  item: string;
+  comments: { text: string; at: number | null }[];
   thread: string | null;
   revises: number | null;
   submitted_at: number;
@@ -48,7 +52,7 @@ export const loadQueue = async () => {
 export const loadWaiting = () => void loadQueue().catch(() => {});
 
 /** The open feed's actions, for the keyboard. */
-export const shortsKeys: { current: Record<"next" | "prev" | "like" | "slop" | "play" | "mute" | "auto", () => void> | null } = { current: null };
+export const shortsKeys: { current: Record<"next" | "prev" | "like" | "slop" | "play" | "mute" | "auto" | "comment" | "close", () => void> | null } = { current: null };
 
 export async function sendReaction(id: number, reaction: number, at: number | null) {
   useShorts.setState(await api<{ waiting: number }>(`/shorts/${id}/reaction`, { method: "POST", body: { reaction, at } }));
@@ -73,8 +77,11 @@ export class Viewing {
   private timer: number;
   private sentAt = 0;
   private done = false;
+  private loopedAt = 0;
   loops = 0;
   pauses = 0;
+  /** He is writing a comment: the clip runs on underneath, and that is not interest in it. */
+  writing = false;
   failed = false;
 
   /** The player is the one on screen when the viewing starts: by the time it ends, the next clip's has taken its place. */
@@ -85,10 +92,16 @@ export class Viewing {
   }
   get position() { return this.player?.currentTime ?? this.watchMs / 1000; }
 
+  /** The clip reached its end. Skipping there along the timeline is not a full play. */
+  ended() {
+    if (this.watchMs - this.loopedAt > (this.player?.duration || 0) * 800) this.loops++;
+    this.loopedAt = this.watchMs;
+  }
+
   private tick() {
     const now = performance.now(), ms = Math.min(now - this.last, 1000), el = this.player;
     this.last = now;
-    if (document.hidden) return;
+    if (document.hidden || this.writing) return;
     if (Date.now() - touched > Math.max(IDLE, (el?.duration || 0) * 2000)) { el?.pause(); return; }
     if (el && (el.paused || el.ended || el.readyState < 3)) return;
     this.watchMs += ms;

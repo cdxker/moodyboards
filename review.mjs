@@ -211,6 +211,14 @@ function asset(id) {
   return { id, title: it.title, kind: it.kind, path: it.path || it.audio, url: it.url };
 }
 
+/** Remember that a reader has these comments, so the page can say so. */
+export function markFetched(seqs, thread = null, at = Date.now()) {
+  const receipt = db.prepare(`INSERT INTO comment_receipts(seq,fetched_at,thread) VALUES (?,?,?)
+    ON CONFLICT(seq) DO UPDATE SET fetched_at=excluded.fetched_at,thread=excluded.thread
+    WHERE fetched_at IS NULL OR (thread IS NULL AND excluded.thread IS NOT NULL)`);
+  for (const seq of seqs) receipt.run(seq, at, thread);
+}
+
 // Independent readers keep their own cursors. Reading never consumes another agent's comments.
 export async function watchBoard(board, { after = 0, waitSeconds = 0, thread } = {}) {
   if (
@@ -268,10 +276,7 @@ export async function watchBoard(board, { after = 0, waitSeconds = 0, thread } =
   // Only mark rows in this response. A high cursor or empty check proves nothing
   // about earlier comments. Unidentified readers must not be attributed to a thread.
   const checked = Date.now();
-  const receipt = db.prepare(`INSERT INTO comment_receipts(seq,fetched_at,thread) VALUES (?,?,?)
-    ON CONFLICT(seq) DO UPDATE SET fetched_at=excluded.fetched_at,thread=excluded.thread
-    WHERE fetched_at IS NULL OR (thread IS NULL AND excluded.thread IS NOT NULL)`);
-  for (const { seq } of comments) receipt.run(seq, checked, thread ?? null);
+  markFetched(comments.map((c) => c.seq), thread, checked);
   return { board, comments, after: comments.at(-1)?.seq ?? after };
 }
 
