@@ -6,7 +6,7 @@ The server is Node's standard library only. The page is a React app in `web/` (V
 
 ## Using it
 
-The sidebar has two places, **Organize** (the whole library) and **Moodboards** (every board as a card), plus the board tree. `[` hides and shows the sidebar, `T` switches light and dark, and `G` then `O` or `G` then `M` goes to Organize or Moodboards. Organize and every board use the same gallery, top strip (search, Liked, Filter, Sort, layout) and selection bar. A board has no header of its own: it opens straight into the work.
+**Journal** is the homepage. It shows the latest published draft or final for each board and groups saves by project and day, up to 100 entries. Mark as seen applies to that draft in this browser. **Organize** opens the library and **Moodboards** shows every board as a card. Use `G` then `J`, `O` or `M` to switch tabs. The sidebar remembers the five boards you visited most recently in this browser. Expand **All boards** for the full tree. `[` toggles the sidebar and `T` switches light and dark. Organize and every board use the same gallery, top strip (search, Liked, Filter, Sort, layout) and selection bar. A board has no header of its own: it opens straight into the work.
 
 - **Like or dislike.** That's the only rating. The heart on a tile likes it, `L` likes, `D` dislikes and `U` clears. **Liked** in the toolbar, or `Shift+L`, shows only liked work. Agents never like or dislike anything.
 - **Layout and size.** The buttons at the top right, or `1`, `2` and `3`, switch between **Staggered** (Pinterest columns), **Square** (an even grid of square crops) and **Full** (even rows, every picture whole at one height per row). The chevron menu also sets the size: Tiny, Small, Medium or Large. Your choice is remembered.

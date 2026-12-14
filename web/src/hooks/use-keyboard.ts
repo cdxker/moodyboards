@@ -31,6 +31,7 @@ const rate = (flag: number): Action => ({ ids }) => (ids.length ? void patch(ids
 
 const ACTIONS: Record<ShortcutId, Action | null> = {
   search: ({ s }) => (s.detail ? false : document.getElementById("search")?.focus()),
+  journal: ({ s }) => (s.detail ? false : go("journal")),
   organize: ({ s }) => (s.detail ? false : go("organize")),
   boards: ({ s }) => (s.detail ? false : go("boards")),
   sidebar: null,

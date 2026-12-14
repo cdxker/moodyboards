@@ -19,6 +19,7 @@ export interface Shortcut {
 
 const LIST = {
   search: { keys: "/", label: "Search", group: "Go to" },
+  journal: { keys: "G J", label: "Go to Journal", group: "Go to" },
   organize: { keys: "G O", label: "Go to Organize", group: "Go to" },
   boards: { keys: "G M", label: "Go to Moodboards", group: "Go to" },
   sidebar: { keys: "[", label: "Show or hide the sidebar", group: "Go to" },

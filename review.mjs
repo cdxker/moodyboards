@@ -306,3 +306,24 @@ export async function reviewRoute(req, board, body) {
   else throw invalid("Unknown review action.");
   return review(board.id);
 }
+
+// The board player opens the latest version. Only offer that version for review.
+// Roll saves in nested sections up to one entry per project and local calendar day.
+export function journal() {
+  return db.prepare(`
+    WITH RECURSIVE tree(root,id) AS (
+      SELECT id,id FROM boards WHERE parent_id IS NULL
+      UNION ALL SELECT tree.root,b.id FROM boards b JOIN tree ON b.parent_id=tree.id
+    ), events AS (
+      SELECT board,item,time,stage,changes,version,1 AS total FROM results
+      WHERE version IN (SELECT max(version) FROM results GROUP BY board)
+      UNION ALL
+      SELECT tree.root,bi.item_id,max(bi.added_at), 'Saved','',NULL,count(DISTINCT bi.item_id)
+      FROM tree JOIN board_items bi ON bi.board_id=tree.id
+      JOIN items i ON i.id=bi.item_id AND i.flag>=0 AND i.missing=0
+      GROUP BY tree.root,date(bi.added_at/1000,'unixepoch','localtime')
+    )
+    SELECT e.*,b.name,i.kind,i.title FROM events e JOIN boards b ON b.id=e.board JOIN items i ON i.id=e.item
+    ORDER BY e.time DESC, e.board LIMIT 100
+  `).all();
+}

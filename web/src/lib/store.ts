@@ -41,7 +41,7 @@ function initialSize(): Size {
 export const keyOf = (it: Pick<Item, "id" | "key">) => it.key || it.id;
 export const idOf = (key: string) => String(key).split(":").pop()!;
 
-export type RouteName = "organize" | "boards" | "board" | "selection" | "design";
+export type RouteName = "journal" | "organize" | "boards" | "board" | "selection" | "design";
 export interface Route { name: RouteName; arg?: string }
 export interface Filters { /** one kind, or several with commas (see KIND_FILTERS) */ kind: string | null; project: string | null; tag: string | null; query: string }
 export type PickerMode = "save" | "move" | "nest";
@@ -97,7 +97,7 @@ const initialTheme = (): "light" | "dark" =>
   document.documentElement.dataset.theme === "dark" ? "dark" : "light";
 
 export const useMoody = create<MoodyState>(() => ({
-  route: { name: "organize" },
+  route: { name: location.hash || location.pathname.startsWith("/s/") ? "organize" : "journal" },
   f: { kind: null, project: null, tag: null, query: "" },
   items: [],
   total: 0,
@@ -359,6 +359,9 @@ export async function renderBoard(id: string) {
   const bd = await api<BoardWithItems>(`/boards/${encodeURIComponent(id)}?deep=1`);
   for (const it of bd.items) { it.board_ids = it.in_boards || [it.section!]; it.key = it.section + ":" + it.id; }
   const folded = new Set(prefs.get<string[]>("folded:" + bd.id, []));
+  if (get().route.name !== "board" || get().route.arg !== id) return;
+  const recent = prefs.get<string[]>("recentBoards", []);
+  prefs.set("recentBoards", [bd.id, ...recent.filter((key) => key !== bd.id)].slice(0, 5));
   set({ folded, boardData: bd, board: bd.id });
   await loadBoards(); // fresh tree: an agent may have added or moved sections since the last paint
   applyBoardView();
@@ -384,7 +387,7 @@ export async function render() {
 // ---------- routing ----------
 // Hash routes, the same as the old page so links keep working: #organize, #boards, #board/<id>, #item/<id>,
 // #board/<id>/section/<id>, #design; a shared selection is the path /s/<id>.
-const ROUTES = new Set<RouteName>(["organize", "boards", "board", "design"]);
+const ROUTES = new Set<RouteName>(["journal", "organize", "boards", "board", "design"]);
 const selPath = () => location.pathname.match(/^\/s\/([0-9a-f]+)/)?.[1];
 
 let routeSeq = 0;
@@ -394,6 +397,7 @@ export async function route() {
   let [head, arg] = parts;
   const sp = selPath();
   if (!head && sp) { head = "selection"; arg = sp; }
+  if (!head) head = "journal";
   if (head === "item" && arg) {
     if (!get().items.length) { set({ route: sp ? { name: "selection", arg: sp } : { name: "organize" } }); await render(); }
     if (seq !== routeSeq) return;

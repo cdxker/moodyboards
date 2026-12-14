@@ -3,7 +3,7 @@
 // reMarkable (/print) and an MCP endpoint for agents (/mcp). Node standard library only.
 // The page is the React app in web/, built to web/dist (cd web && npm run build).
 import { startCapture } from "./capture.mjs";
-import { commentsRoute, reviewRoute, watchBoard } from "./review.mjs";
+import { journal, commentsRoute, reviewRoute, watchBoard } from "./review.mjs";
 import http from "node:http";
 import { createReadStream, existsSync, statSync, readFileSync } from "node:fs";
 import { join, extname, resolve, basename } from "node:path";
@@ -107,6 +107,7 @@ async function api(req, res, url) {
   const q = Object.fromEntries(url.searchParams);
   const body = ["POST", "PATCH", "PUT", "DELETE"].includes(req.method) ? await readBody(req) : {};
   const [a, b, c] = parts;
+  if (a === "journal" && !b && req.method === "GET") return json(res, 200, journal());
   if (a === "items" && !b && req.method === "GET") return json(res, 200, D.searchItems(q));
   if (a === "items" && b === "seen" && req.method === "POST") { // mark a batch as seen (Inbox)
     const up = D.db.prepare("UPDATE items SET seen = 1 WHERE id = ?"); (body.ids || []).forEach((id) => up.run(id));

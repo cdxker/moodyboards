@@ -6,6 +6,7 @@ import { Toaster } from "@/components/ui/sonner";
 import { AppSidebar } from "@/components/AppSidebar";
 import { loadCounts } from "@/components/Comments";
 import { Review } from "@/components/Review";
+import { Journal } from "@/components/Journal";
 import { TopBar } from "@/components/TopBar";
 import { Gallery, SelectionBar } from "@/components/gallery/Gallery";
 import { BoardsPage } from "@/components/boards/BoardsPage";
@@ -50,9 +51,9 @@ export function App() {
           className="min-h-0 flex-1 overflow-y-auto px-4 pt-4 [scrollbar-gutter:stable] md:px-6 md:pt-6"
         >
           {route === "board" && board && <Review key={board} board={board} />}
-          {route === "boards" ? <BoardsPage /> : <Gallery scrollRoot={main} />}
+          {route === "journal" ? <Journal /> : route === "boards" ? <BoardsPage /> : <Gallery scrollRoot={main} />}
         </div>
-        {route !== "boards" && <SelectionBar />}
+        {route !== "journal" && route !== "boards" && <SelectionBar />}
       </SidebarInset>
       <DetailView />
       <BoardPicker />

@@ -8,7 +8,7 @@ const dir = mkdtempSync(join(tmpdir(), "moody-review-"));
 process.env.MOODY_DATA = dir;
 const D = await import("./db.mjs");
 const { history, scan, connect, connection, media } = await import("./capture.mjs");
-const { publish, comment, commentCounts, commentsRoute, itemNotes, review, reviewRoute, watchBoard } =
+const { journal, publish, comment, commentCounts, commentsRoute, itemNotes, review, reviewRoute, watchBoard } =
   await import("./review.mjs");
 after(() => {
   D.db.close();
@@ -259,4 +259,21 @@ test("The page posts an asset's comment from this machine only, and gets the cou
   assert.equal(posted.counts["route-pic"], 1);
   assert.equal(posted.notes[0].text, "More grain");
   assert.deepEqual(commentsRoute({ method: "GET", headers }, "route-pic", {}).notes, posted.notes);
+});
+test("journal groups nested saves by day and shows only the playable latest result", async () => {
+  const root = setup();
+  const child = D.createBoard("Studies", "", root.id);
+  const path = join(dir, "journal.jpg");
+  writeFileSync(path, "journal");
+  const ids = ["sun", "rain", "fog"].map(id => D.upsertItem({ id, kind: "image", source: "manual", title: id, path }));
+  D.addToBoard(root.id, [ids[0]]);
+  D.addToBoard(child.id, ids);
+  D.db.prepare("UPDATE board_items SET added_at=added_at-172800000 WHERE item_id=?").run(ids[2]);
+  await publish(root.id, ids[0]);
+  const latest = await publish(root.id, ids[1], "Final", "Rain");
+  const rows = journal().filter(row => row.board === root.id);
+  assert.deepEqual(rows.filter(r => r.stage === "Saved").map(r => r.total), [2, 1]);
+  assert.deepEqual(rows.filter(r => r.version).map(r => [r.version, r.item, r.stage, r.changes]),
+    [[latest.version, latest.item, "Final", "Rain"]]);
+  assert.ok(!journal().some(r => r.board === child.id));
 });
