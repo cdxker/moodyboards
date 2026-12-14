@@ -360,8 +360,6 @@ export async function renderBoard(id: string) {
   for (const it of bd.items) { it.board_ids = it.in_boards || [it.section!]; it.key = it.section + ":" + it.id; }
   const folded = new Set(prefs.get<string[]>("folded:" + bd.id, []));
   if (get().route.name !== "board" || get().route.arg !== id) return;
-  const recent = prefs.get<string[]>("recentBoards", []);
-  prefs.set("recentBoards", [bd.id, ...recent.filter((key) => key !== bd.id)].slice(0, 5));
   set({ folded, boardData: bd, board: bd.id });
   await loadBoards(); // fresh tree: an agent may have added or moved sections since the last paint
   applyBoardView();

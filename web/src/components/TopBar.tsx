@@ -12,7 +12,7 @@ import { FilterMenu } from "@/components/FilterMenu";
 import { SidebarTrigger, useSidebar } from "@/components/ui/sidebar";
 import { copyText, kindFilterName, plural } from "@/lib/format";
 import type { Size, Sort, View } from "@/lib/types";
-import { hint, SHORTCUTS, type ShortcutId } from "@/lib/shortcuts";
+import { hint, type ShortcutId } from "@/lib/shortcuts";
 import { boardPath, isBoardLike, reshuffle, setFilter, setSize, setSort, setView, toggleLiked, useMoody, type Filters } from "@/lib/store";
 import { FullIcon, SquareIcon, StaggeredIcon } from "@/components/icons";
 import { toast } from "sonner";
@@ -169,25 +169,23 @@ function SearchBox() {
 
 export function TopBar() {
   const { open, isMobile } = useSidebar();
-  const route = useMoody(s => s.route.name);
-  const active = route === "board" ? "boards" : route === "selection" ? "organize" : route;
+  const route = useMoody((s) => s.route.name);
+  if (route === "journal") {
+    if (open && !isMobile) return null;
+    return (
+      <header className="flex h-14 flex-none items-center border-b px-4 md:px-6">
+        <SidebarTrigger {...hint("Show sidebar", "sidebar")} aria-label="Show sidebar" className="-ml-1.5 flex-none" />
+      </header>
+    );
+  }
+  const gallery = route !== "boards";
   return (
-    <header className="flex-none border-b">
-      <nav aria-label="Places" className="flex h-14 items-center gap-4 px-4 text-sm md:gap-6 md:px-6">
-        {(!open || isMobile) && (
-          <SidebarTrigger {...hint("Show sidebar", "sidebar")} aria-label="Show sidebar" className="-ml-1.5 flex-none" />
-        )}
-        {([["journal", "Journal"], ["organize", "Organize"], ["boards", "Moodboards"]] as const).map(([id, label]) => (
-          <a key={id} href={`#${id}`} aria-current={active === id ? "page" : undefined} {...hint(SHORTCUTS[id].label, id)}
-            className="flex h-full items-center border-b-2 border-transparent text-muted-foreground hover:text-ink aria-[current=page]:border-ink aria-[current=page]:text-ink">
-            {label}
-          </a>
-        ))}
-      </nav>
-      {route !== "journal" && <div className="flex flex-wrap items-center gap-x-4 px-4 md:px-6 lg:flex-nowrap lg:gap-x-6">
-        <SearchBox />
-        {route !== "boards" && <GalleryControls />}
-      </div>}
+    <header className="flex flex-none flex-wrap items-center gap-x-4 border-b px-4 md:px-6 lg:flex-nowrap lg:gap-x-6">
+      {(!open || isMobile) && (
+        <SidebarTrigger {...hint("Show sidebar", "sidebar")} aria-label="Show sidebar" className="-ml-1.5 flex-none" />
+      )}
+      <SearchBox />
+      {gallery && <GalleryControls />}
     </header>
   );
 }
