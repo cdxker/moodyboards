@@ -4,15 +4,15 @@ import { useEffect, useState } from "react";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { Toaster } from "@/components/ui/sonner";
 import { AppSidebar } from "@/components/AppSidebar";
+import { loadCounts } from "@/components/Comments";
 import { Review } from "@/components/Review";
 import { TopBar } from "@/components/TopBar";
-import { FiltersPanel } from "@/components/FiltersPanel";
-import { Gallery } from "@/components/gallery/Gallery";
-import { BoardHeader } from "@/components/boards/BoardHeader";
+import { Gallery, SelectionBar } from "@/components/gallery/Gallery";
 import { BoardsPage } from "@/components/boards/BoardsPage";
 import { DetailView } from "@/components/DetailView";
 import { BoardPicker } from "@/components/BoardPicker";
 import { Dialogs } from "@/components/Dialogs";
+import { Hints } from "@/components/Hints";
 import { DesignPage } from "@/design/DesignPage";
 import { useKeyboard } from "@/hooks/use-keyboard";
 import { loadBoards, loadFacets, route as syncRoute, setMainEl, setSideOpen, useMoody } from "@/lib/store";
@@ -26,8 +26,15 @@ export function App() {
 
   useEffect(() => {
     Promise.all([loadFacets(), loadBoards()]).then(syncRoute);
+    // How many comments each asset has, for the tiles. Read again when the window comes back, in case one was
+    // written on another device.
+    void loadCounts();
+    window.addEventListener("focus", loadCounts);
     window.addEventListener("hashchange", syncRoute);
-    return () => window.removeEventListener("hashchange", syncRoute);
+    return () => {
+      window.removeEventListener("hashchange", syncRoute);
+      window.removeEventListener("focus", loadCounts);
+    };
   }, []);
 
   if (route === "design") return <DesignPage />;
@@ -37,27 +44,29 @@ export function App() {
       <AppSidebar />
       <SidebarInset className="flex h-svh min-w-0 flex-col overflow-hidden">
         <TopBar />
-        <FiltersPanel />
         <div
           id="main"
           ref={(el) => { setMain(el); setMainEl(el); }}
-          className="min-h-0 flex-1 overflow-y-auto px-4 md:pr-6 md:pl-2"
+          className="min-h-0 flex-1 overflow-y-auto px-4 pt-4 [scrollbar-gutter:stable] md:px-6 md:pt-6"
         >
-          {route === "boards" ? <BoardsPage /> : (
-            <>
-              {route === "board" && board && <Review key={board} board={board} />}
-              {route === "board" && <BoardHeader />}
-              <Gallery scrollRoot={main} />
-            </>
-          )}
+          {route === "board" && board && <Review key={board} board={board} />}
+          {route === "boards" ? <BoardsPage /> : <Gallery scrollRoot={main} />}
         </div>
+        {route !== "boards" && <SelectionBar />}
       </SidebarInset>
       <DetailView />
       <BoardPicker />
       <Dialogs />
+      <Hints />
       <Toaster
         position="bottom-center"
-        toastOptions={{ classNames: { toast: "!w-auto !min-h-10 !rounded-full !border-0 !bg-foreground !px-5 !py-2 !text-background !shadow-lift left-1/2 -translate-x-1/2", title: "!text-md !font-medium" } }}
+        offset={80}
+        toastOptions={{ classNames: {
+          toast: "!min-h-10 !rounded-xs !border-0 !bg-ink !px-4 !py-2 !font-sans !text-background !shadow-none",
+          title: "!text-sm !font-normal",
+          actionButton: "!rounded-none !bg-transparent !p-0 !text-sm !text-background !underline !underline-offset-4",
+          closeButton: "!border-line-strong !bg-background !text-ink",
+        } }}
       />
     </SidebarProvider>
   );

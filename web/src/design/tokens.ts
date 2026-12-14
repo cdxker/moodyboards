@@ -1,0 +1,114 @@
+// The MoodyBoards design system: an archive, not an app. Black, white and neutral grays, 1px rules, square corners
+// and wide gutters. The interface has no colour of its own: the artwork supplies all of it.
+// Light (white paper, black ink) is the default; dark (true black, white ink) is the second mode, on T.
+//
+// The app uses this system: src/index.css holds the same values under the app's names. Change both.
+// The design page injects these as --ds-* variables on <html>, lists them in the token tables, and "Copy CSS"
+// hands back the block for use anywhere else.
+
+export type Mode = "light" | "dark";
+
+/** Colours that change with the mode. */
+export interface Palette {
+  ground: string;      // the page: paper
+  ground2: string;     // a recessed well: code
+  wash1: string;       // the quietest fill: hover rows, empty blocks, poems
+  wash2: string;       // pressed, chosen rows
+  line: string;        // hairline rules
+  lineStrong: string;  // hovered frames, field edges
+  ink: string;         // titles, the chosen thing
+  text: string;        // body
+  text2: string;       // metadata
+  text3: string;       // counts, hints
+  shadowMenu: string;
+}
+
+/** Type, shape and motion: the same in both modes. */
+export const FORM = {
+  ui: "Space Grotesk",
+  serif: "Newsreader",
+  mono: "JetBrains Mono",
+  fontUi: '"Space Grotesk Variable", "Helvetica Neue", Arial, sans-serif',
+  fontPoem: '"Newsreader Variable", Georgia, serif',
+  fontMono: '"JetBrains Mono Variable", ui-monospace, monospace',
+  displayWeight: 500,
+  heroWeight: 400,
+  displayTracking: "-0.03em",
+  /** px */
+  scale: { display: 44, title: 20, heading: 15, body: 14, small: 13, meta: 12, poem: 15 },
+  radius: 0,          // frames, blocks, tiles, the app frame
+  radiusControl: 2,   // fields, boxed buttons, menus
+  galleryGap: 20,
+  coverGap: 2,
+  sidebarW: 232,
+  rule: 1,
+  ease: "cubic-bezier(0.23, 1, 0.32, 1)",
+  dur: 140,
+} as const;
+
+export const PALETTE: Record<Mode, Palette> = {
+  light: {
+    ground: "#ffffff", ground2: "#fafafa",
+    wash1: "#f5f5f5", wash2: "#ebebeb",
+    line: "#e5e5e5", lineStrong: "#c8c8c8",
+    ink: "#000000", text: "#111111", text2: "#6b6b6b", text3: "#a3a3a3",
+    shadowMenu: "0 6px 24px rgba(0,0,0,0.08)",
+  },
+  dark: {
+    ground: "#000000", ground2: "#0a0a0a",
+    wash1: "#0f0f0f", wash2: "#181818",
+    line: "#222222", lineStrong: "#3a3a3a",
+    ink: "#ffffff", text: "#f0f0f0", text2: "#8f8f8f", text3: "#5a5a5a",
+    shadowMenu: "0 8px 28px rgba(0,0,0,0.6)",
+  },
+};
+
+/** The CSS variables for one mode. */
+export function vars(mode: Mode): Record<string, string> {
+  const p = PALETTE[mode];
+  const f = FORM;
+  const px = (n: number) => `${n}px`;
+  return {
+    "--ds-ground": p.ground,
+    "--ds-ground-2": p.ground2,
+    "--ds-wash-1": p.wash1,
+    "--ds-wash-2": p.wash2,
+    "--ds-line": p.line,
+    "--ds-line-strong": p.lineStrong,
+    "--ds-ink": p.ink,
+    "--ds-text": p.text,
+    "--ds-text-2": p.text2,
+    "--ds-text-3": p.text3,
+    "--ds-shadow-menu": p.shadowMenu,
+    "--ds-font-ui": f.fontUi,
+    "--ds-font-poem": f.fontPoem,
+    "--ds-font-mono": f.fontMono,
+    "--ds-display-weight": String(f.displayWeight),
+    "--ds-hero-weight": String(f.heroWeight),
+    "--ds-display-tracking": f.displayTracking,
+    "--ds-size-display": px(f.scale.display),
+    "--ds-size-title": px(f.scale.title),
+    "--ds-size-heading": px(f.scale.heading),
+    "--ds-size-body": px(f.scale.body),
+    "--ds-size-small": px(f.scale.small),
+    "--ds-size-meta": px(f.scale.meta),
+    "--ds-size-poem": px(f.scale.poem),
+    "--ds-radius": px(f.radius),
+    "--ds-radius-control": px(f.radiusControl),
+    "--ds-gallery-gap": px(f.galleryGap),
+    "--ds-cover-gap": px(f.coverGap),
+    "--ds-sidebar-w": px(f.sidebarW),
+    "--ds-ease": f.ease,
+    "--ds-dur": `${f.dur}ms`,
+  };
+}
+
+const block = (sel: string, mode: Mode) =>
+  `${sel} {\n${Object.entries(vars(mode)).map(([k, x]) => `  ${k}: ${x};`).join("\n")}\n  color-scheme: ${mode};\n}`;
+
+/** Both modes, keyed on <html data-theme>. */
+export const stylesheet = () => [block('html[data-theme="light"]', "light"), block('html[data-theme="dark"]', "dark")].join("\n");
+
+/** The same, to paste anywhere: light is the default. */
+export const exportCss = () =>
+  [`/* MoodyBoards design system. Fonts: ${FORM.ui}, ${FORM.serif}, ${FORM.mono}. */`, block(':root,\n[data-theme="light"]', "light"), block('[data-theme="dark"]', "dark")].join("\n");

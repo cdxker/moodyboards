@@ -1,23 +1,32 @@
-// The sidebar: Organize, Moodboards, and the board tree. Sections indent under their project and fold with the
-// caret. Drag a board onto another to nest it, or onto "Boards" to move it to the top level.
+// The sidebar: Organize, Moodboards, and the board tree, as plain words on paper. Sections indent under their
+// project along a 1px guide and fold with the caret. Drag a board onto another to nest it, or onto "Boards" to move
+// it to the top level; ⋯ or a right click on a board has everything else.
 import { useRef, useState } from "react";
-import { ChevronDown, Keyboard, LayoutGrid, Moon, RefreshCw, Sun, Layers } from "lucide-react";
-import {
-  Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupLabel, SidebarHeader, SidebarMenu, SidebarMenuBadge,
-  SidebarMenuButton, SidebarMenuItem, SidebarTrigger,
-} from "@/components/ui/sidebar";
+import { ChevronDown, Keyboard, Moon, Plus, RefreshCw, Sun } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Sidebar, SidebarContent, SidebarFooter, SidebarHeader, SidebarTrigger, useSidebar } from "@/components/ui/sidebar";
+import { BoardMenu } from "@/components/boards/BoardMenu";
 import { cn } from "@/lib/utils";
-import { boardPath, nestBoard, reindex, subtreeIds, toggleOpen, toggleTheme, useMoody } from "@/lib/store";
+import { hint, SHORTCUTS } from "@/lib/shortcuts";
+import { boardPath, createBoard, nestBoard, reindex, subtreeIds, toggleOpen, toggleTheme, useMoody } from "@/lib/store";
 
-const navActive = "data-[active=true]:bg-brand-soft data-[active=true]:text-brand-text data-[active=true]:font-medium";
+const PAD = 20;      // the sidebar's left edge
+const INDENT = 14;   // one level of the tree
+
+/** Where you are: ink, with a small dot in the margin. */
+function Here() {
+  return <span aria-hidden className="absolute top-1/2 left-2 size-[5px] -translate-y-1/2 rounded-full bg-ink" />;
+}
 
 function BoardTree() {
   const boards = useMoody((s) => s.boards);
   const open = useMoody((s) => s.open);
   const current = useMoody((s) => (s.route.name === "board" ? s.board : null));
   const target = useMoody((s) => s.target);
+  const { setOpenMobile } = useSidebar();
   const drag = useRef<string | null>(null);
   const [over, setOver] = useState<string | null>(null); // a board id, or "top"
+  const [menu, setMenu] = useState<string | null>(null);
 
   const byId = new Map(boards.map((b) => [b.id, b]));
   const shown = boards.filter((b) => {
@@ -26,103 +35,108 @@ function BoardTree() {
   });
   const canDrop = (id: string) => !!drag.current && !subtreeIds(drag.current).includes(id);
   const end = () => { drag.current = null; setOver(null); };
+  const dropping = "outline-1 -outline-offset-1 outline-dashed outline-ink";
 
   return (
-    <SidebarGroup className="px-3 py-0">
-      <SidebarGroupLabel
+    <nav aria-label="Boards" className="pb-4">
+      <div
         title="Drop a board here to move it to the top level"
         onDragOver={(e) => { if (drag.current) { e.preventDefault(); setOver("top"); } }}
         onDragLeave={() => setOver(null)}
         onDrop={(e) => { e.preventDefault(); const id = drag.current; end(); if (id) nestBoard(id, null); }}
-        className={cn("mt-3 h-auto px-3 pt-2 pb-2 text-xs font-medium text-muted-foreground", over === "top" && "outline-2 -outline-offset-2 outline-dashed outline-brand")}
+        className={cn("mt-5 flex h-8 items-center justify-between pr-3 pl-5 text-xs text-faint", over === "top" && dropping)}
       >
         Boards
-      </SidebarGroupLabel>
-      <SidebarMenu className="gap-0">
-        {shown.length === 0 && <p className="px-3 text-[12.5px] text-muted-foreground">None yet</p>}
-        {shown.map((b) => (
-          <SidebarMenuItem key={b.id}>
-            <SidebarMenuButton
-              asChild
-              size="sm"
-              isActive={current === b.id}
-              className={cn(navActive, "h-8 gap-2 pr-8 text-sm", over === b.id && "outline-2 -outline-offset-2 outline-dashed outline-brand")}
-              style={{ paddingLeft: 12 + b.depth * 14 }}
+        <Button variant="ghost" size="icon-xs" {...hint("New board")} aria-label="New board" onClick={() => { setOpenMobile(false); createBoard(); }}><Plus className="size-3.5" /></Button>
+      </div>
+      {shown.length === 0 && <p className="m-0 px-5 text-sm text-muted-foreground">None yet</p>}
+      <ul className="m-0 list-none p-0">
+        {shown.map((b) => {
+          const here = current === b.id;
+          return (
+            <li
+              key={b.id}
+              onContextMenu={(e) => { e.preventDefault(); setMenu(b.id); }}
+              onDragOver={(e) => { if (canDrop(b.id)) { e.preventDefault(); setOver(b.id); } }}
+              onDragLeave={() => setOver((o) => (o === b.id ? null : o))}
+              onDrop={(e) => { e.preventDefault(); const id = drag.current; end(); if (id && id !== b.id) nestBoard(id, b.id); }}
+              className={cn("group/row relative flex h-7 items-center", over === b.id && dropping)}
+              style={{ paddingLeft: PAD + b.depth * INDENT }}
             >
+              {here && <Here />}
+              {/* one guide per level above, under each ancestor's caret */}
+              {Array.from({ length: b.depth }, (_, i) => (
+                <span key={i} aria-hidden className="absolute inset-y-0 w-px bg-border" style={{ left: PAD + i * INDENT + 5 }} />
+              ))}
+              {b.children.length ? (
+                <button
+                  type="button"
+                  aria-label={`${open.has(b.id) ? "Collapse" : "Expand"} ${b.name}`}
+                  aria-expanded={open.has(b.id)}
+                  onClick={() => toggleOpen(b.id)}
+                  className="relative grid size-3 flex-none place-items-center text-faint after:absolute after:-inset-2 hover:text-ink"
+                >
+                  <ChevronDown className={cn("size-[11px] transition-transform [stroke-width:2]", !open.has(b.id) && "-rotate-90")} />
+                </button>
+              ) : <span className="w-3 flex-none" />}
               <a
                 href={`#board/${b.id}`}
                 draggable
+                title={boardPath(b.id) + (b.description ? "\n" + b.description : "")}
+                aria-current={here ? "page" : undefined}
+                onClick={() => setOpenMobile(false)}
                 onDragStart={(e) => { drag.current = b.id; e.dataTransfer.effectAllowed = "move"; }}
-                onDragOver={(e) => { if (canDrop(b.id)) { e.preventDefault(); setOver(b.id); } }}
-                onDragLeave={() => setOver((o) => (o === b.id ? null : o))}
-                onDrop={(e) => { e.preventDefault(); const id = drag.current; end(); if (id && id !== b.id) nestBoard(id, b.id); }}
                 onDragEnd={end}
-                className={cn(drag.current === b.id && "opacity-40")}
+                className={cn("relative z-1 flex h-full min-w-0 flex-1 items-center pl-1.5 text-sm transition-colors", here ? "font-medium text-ink" : "text-muted-foreground hover:text-ink", drag.current === b.id && "opacity-40")}
               >
-                {b.children.length ? (
-                  <button
-                    type="button"
-                    aria-label={open.has(b.id) ? "Collapse" : "Expand"}
-                    onClick={(e) => { e.preventDefault(); e.stopPropagation(); toggleOpen(b.id); }}
-                    className="-mx-1 grid size-4 flex-none place-items-center rounded-xs text-muted-foreground hover:bg-surface-2 hover:text-foreground"
-                  >
-                    <ChevronDown className={cn("size-3.5 transition-transform [stroke-width:2]", !open.has(b.id) && "-rotate-90")} />
-                  </button>
-                ) : (
-                  <span
-                    title={target === b.id ? "Last board you saved to (B saves here)" : undefined}
-                    className={cn("size-1.5 flex-none rounded-full", target === b.id ? "bg-brand" : "bg-surface-2")}
-                  />
-                )}
-                <span className="min-w-0 flex-1 truncate" title={boardPath(b.id)}>{b.name}</span>
+                <span className="truncate">{b.name}</span>
               </a>
-            </SidebarMenuButton>
-            <SidebarMenuBadge className="text-xs font-normal text-muted-foreground">{b.total}</SidebarMenuBadge>
-          </SidebarMenuItem>
-        ))}
-      </SidebarMenu>
-    </SidebarGroup>
+              {target === b.id && <span title="Last board you saved to (B saves here)" className="flex-none pl-1.5 font-mono text-[10px] text-faint">B</span>}
+              <span className={cn(
+                "flex-none pr-4 pl-2 text-xs text-faint tabular-nums group-focus-within/row:invisible group-hover/row:invisible [@media(hover:none)]:visible! [@media(hover:none)]:pr-10",
+                menu === b.id && "invisible",
+              )}>{b.total.toLocaleString()}</span>
+              <BoardMenu
+                board={b}
+                open={menu === b.id}
+                onOpenChange={(o) => setMenu(o ? b.id : null)}
+                className="absolute right-2 z-1 grid size-6 place-items-center rounded-xs text-muted-foreground opacity-0 group-hover/row:opacity-100 hover:text-ink focus-visible:opacity-100 data-[state=open]:text-ink data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100"
+              />
+            </li>
+          );
+        })}
+      </ul>
+    </nav>
   );
 }
 
 export function AppSidebar() {
   const route = useMoody((s) => s.route.name);
   const theme = useMoody((s) => s.theme);
+  const { setOpenMobile } = useSidebar();
   return (
-    <Sidebar collapsible="offcanvas" className="border-r-0">
-      <SidebarHeader className="flex-row items-center gap-1 px-3 pt-6 pb-5">
-        <SidebarTrigger title="Hide sidebar ([)" aria-label="Hide sidebar" className="size-10 [&_svg]:size-5" />
-        <a href="#organize" className="text-xl font-medium tracking-tight whitespace-nowrap">MoodyBoards</a>
+    <Sidebar collapsible="offcanvas">
+      <SidebarHeader className="h-14 flex-row items-center justify-between gap-1 p-0 pr-2.5 pl-5">
+        <a href="#organize" onClick={() => setOpenMobile(false)} className="text-[15px] font-semibold tracking-tight whitespace-nowrap text-ink">MoodyBoards</a>
+        <SidebarTrigger {...hint("Hide sidebar", "sidebar")} aria-label="Hide sidebar" />
       </SidebarHeader>
-      <SidebarContent className="gap-0">
-        <SidebarGroup className="px-3 py-0">
-          <SidebarMenu>
-            <SidebarMenuItem>
-              <SidebarMenuButton asChild isActive={route === "organize"} className={cn(navActive, "h-10 gap-3 text-md [&_svg]:size-5")}>
-                <a href="#organize"><LayoutGrid />Organize</a>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-            <SidebarMenuItem>
-              <SidebarMenuButton asChild isActive={route === "boards" || route === "board"} className={cn(navActive, "h-10 gap-3 text-md [&_svg]:size-5")}>
-                <a href="#boards"><Layers />Moodboards</a>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-          </SidebarMenu>
-        </SidebarGroup>
+      <SidebarContent className="gap-0 pt-3 [scrollbar-width:none]">
+        <nav aria-label="Places">
+          {([["organize", "Organize"], ["boards", "Moodboards"]] as const).map(([id, label]) => (
+            <a key={id} href={`#${id}`} aria-current={route === id ? "page" : undefined} {...hint(SHORTCUTS[id].label, id, "right")} onClick={() => setOpenMobile(false)}
+              className={cn("relative flex h-7 items-center pl-5 text-sm transition-colors", route === id ? "font-medium text-ink" : "text-muted-foreground hover:text-ink")}>
+              {route === id && <Here />}{label}
+            </a>
+          ))}
+        </nav>
         <BoardTree />
       </SidebarContent>
-      <SidebarFooter className="px-3 pb-3">
-        <SidebarMenu>
-          {[
-            { label: "Rescan", Icon: RefreshCw, onClick: reindex },
-            { label: theme === "dark" ? "Light Mode" : "Dark Mode", Icon: theme === "dark" ? Sun : Moon, onClick: toggleTheme },
-            { label: "Shortcuts", Icon: Keyboard, onClick: () => useMoody.setState({ keysOpen: true }) },
-          ].map(({ label, Icon, onClick }) => (
-            <SidebarMenuItem key={label}>
-              <SidebarMenuButton onClick={onClick} className="h-10 gap-3 text-md [&_svg]:size-5"><Icon />{label}</SidebarMenuButton>
-            </SidebarMenuItem>
-          ))}
-        </SidebarMenu>
+      <SidebarFooter className="flex-row items-center gap-1 border-t px-5 py-2">
+        <Button variant="word" size="word" {...hint(theme === "dark" ? "Switch to light" : "Switch to dark", "theme")} onClick={toggleTheme} className="mr-auto gap-2">
+          {theme === "dark" ? <Sun className="size-3.5" /> : <Moon className="size-3.5" />}{theme === "dark" ? "Light" : "Dark"}
+        </Button>
+        <Button variant="ghost" size="icon-sm" {...hint("Rescan for new work")} aria-label="Rescan" onClick={reindex}><RefreshCw className="size-3.5" /></Button>
+        <Button variant="ghost" size="icon-sm" {...hint("Keyboard shortcuts", "help")} aria-label="Shortcuts" onClick={() => { setOpenMobile(false); useMoody.setState({ keysOpen: true }); }}><Keyboard className="size-4" /></Button>
       </SidebarFooter>
     </Sidebar>
   );

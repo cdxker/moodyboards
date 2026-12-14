@@ -1,266 +1,393 @@
-// The MoodyBoards design system, live: tokens from src/index.css and the components the app is built from,
-// shown in light and dark side by side. Served at /design.html (and #design in the app); design-site.sh
-// publishes it to https://moodyboards-design.pages.dev with a few baked thumbnails.
-import { useEffect, useState } from "react";
-import {
-  Check, ChevronDown, Download, ExternalLink, Heart, Keyboard, Layers, LayoutGrid, Link2, MessageSquare, Moon, Music, Plus,
-  RefreshCw, Search, Shuffle, SlidersHorizontal, Sun, ThumbsDown, X, PanelLeft,
-} from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { cn } from "@/lib/utils";
-import { FullIcon, SquareIcon, StaggeredIcon } from "@/components/icons";
-import { SoundArt } from "@/components/media";
+// The MoodyBoards design system: an archive's manners, drawn live with real boards and pictures.
+// Black, white and neutral grays only. Light by default, dark (true black) on T. Every value comes from tokens.ts,
+// and the app itself uses the same ones (src/index.css). Served at /design.html (and #design in the app).
+import { useEffect, useMemo, useState } from "react";
+import { Check, Copy, Moon, MoreHorizontal, Plus, Search, Send, Sun } from "lucide-react";
+import { FORM, PALETTE, exportCss, stylesheet, type Mode, type Palette } from "./tokens";
+import { useLibrary, hasPicture, type Library } from "./data";
+import { AppPreview, Block, SelBar } from "./AppPreview";
+import { Landing } from "./Landing";
+import { thumbUrl } from "@/lib/api";
+import { ago } from "@/lib/format";
+import { toggleTheme, useMoody } from "@/lib/store";
+import type { Item } from "@/lib/types";
+import "./workbench.css";
 
-type Sample = { id: string; title: string | null };
+const CSS = stylesheet();
 
-async function getJSON<T>(...urls: string[]): Promise<T | null> {
-  for (const u of urls) {
-    try {
-      const r = await fetch(u);
-      if (r.ok && (r.headers.get("content-type") || "").includes("json")) return (await r.json()) as T;
-    } catch { /* try the next one */ }
-  }
-  return null;
+const RULES: [string, string][] = [
+  ["The work is the only thing with presence.", "A board opens straight into its pictures. No top bar; the sidebar does the navigating."],
+  ["One-pixel rules, square corners.", "Frames are drawn, not filled. Corners are 0, controls 2px at most."],
+  ["Controls are words.", "Text that darkens on hover and underlines when chosen. A box only for the one primary action."],
+  ["Wide gutters.", "20px between blocks, captions underneath, so every picture sits on its own paper."],
+  ["No colour of its own.", "Black, white and neutral grays, with no coloured labels. The artwork supplies all the colour."],
+  [`${FORM.ui} to read and press, ${FORM.serif} for poems.`, `${FORM.mono} for values. Counts are tabular and gray; titles are ink.`],
+];
+
+/** The app's own light or dark, on <html>. Inside the app its shortcuts already answer T; on its own page this does. */
+function useMode(standalone: boolean) {
+  const mode: Mode = useMoody((s) => s.theme);
+  const setMode = (m: Mode) => { if (m !== mode) toggleTheme(); };
+  useEffect(() => {
+    if (!standalone) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || (e.target instanceof Element && e.target.closest("input,textarea,[contenteditable],[role=menu]"))) return;
+      if (e.key === "t" || e.key === "T") toggleTheme();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [standalone]);
+  return { mode, setMode };
 }
 
-const RULES = [
-  "Every control on a picture is the same 32px round chip with an 18px icon, 10px in from the edge. Select sits top left, the heart top right.",
-  "Icons are Lucide, in three sizes (16, 20, 24) with one 1.75 stroke. The three layout icons are drawn on the same grid.",
-  "Controls share three heights: h-8 small, h-10 regular, h-12 for the search bar. Buttons, selects, fields and icon buttons line up.",
-  "One brand colour, for selection, the primary action, where you are, and a liked heart. Nothing else is coloured.",
-  "Type is DM Sans in six sizes and three weights. Poems keep Newsreader on paper.",
-  "Components are shadcn/ui, restyled only through the tokens in src/index.css. Never a one-off colour, size or radius in a component.",
-];
+type Tab = "system" | "landing";
 
-const SWATCHES: [string, string, string][] = [
-  ["--bg", "Ground", "background, card, popover"],
-  ["--surface-1", "Surface 1", "secondary, muted, accent"],
-  ["--surface-2", "Surface 2", "surface-2"],
-  ["--line", "Line", "border, input"],
-  ["--text", "Text", "foreground"],
-  ["--text-2", "Text 2", "muted-foreground"],
-  ["--text-3", "Text 3", "faint"],
-  ["--brand", "Brand", "primary, ring"],
-  ["--brand-soft", "Brand soft", "brand-soft"],
-  ["--brand-text", "Brand text", "brand-text"],
-  ["--danger", "Danger", "destructive"],
-  ["--paper", "Paper", "paper"],
-];
-const TYPE: [string, string, string, string][] = [
-  ["text-2xl font-medium", "28 Page", "Out of This Skin", "text-2xl"],
-  ["text-xl font-medium", "20 Section", "Save to board", "text-xl"],
-  ["text-lg", "16 Input", "What are you looking for?", "text-lg"],
-  ["text-md", "14 Body", "3,614 items in your library", "text-md"],
-  ["text-sm", "13 Small", "out-of-this-skin, 2 days ago", "text-sm"],
-  ["text-xs font-medium", "12 Label", "Clip", "text-xs"],
-];
-const ICONS = { Heart, ThumbsDown, Check, ChevronDown, Plus, X, ExternalLink, Download, MessageSquare, Layers, LayoutGrid, Music, SlidersHorizontal, Shuffle, Search, PanelLeft, RefreshCw, Sun, Moon, Keyboard, Link2, Staggered: StaggeredIcon, Square: SquareIcon, Full: FullIcon };
+/** System or Landing. On its own page the tab lives in the URL (#landing), so it can be linked and Back works;
+ *  inside the app the hash belongs to the app's router, so it is plain state. */
+function useTab(standalone: boolean) {
+  const read = (): Tab => (standalone && location.hash === "#landing" ? "landing" : "system");
+  const [tab, setTab] = useState<Tab>(read);
+  useEffect(() => {
+    if (!standalone) return;
+    const sync = () => setTab(read());
+    window.addEventListener("popstate", sync);
+    return () => window.removeEventListener("popstate", sync);
+  }, [standalone]);
+  const go = (t: Tab) => {
+    if (t === tab) return;
+    if (standalone) history.pushState(null, "", t === "landing" ? "#landing" : location.pathname + location.search);
+    setTab(t);
+    window.scrollTo(0, 0);
+  };
+  return { tab, go };
+}
 
-function Section({ title, note, children }: { title: string; note?: string; children: React.ReactNode }) {
+/* ---------- pieces ---------- */
+
+function Section({ id, n, title, note, children }: { id: string; n: string; title: string; note?: string; children: React.ReactNode }) {
   return (
-    <section className="border-t py-6 first:border-t-0">
-      <h3 className="mb-1 text-xl font-medium tracking-tight">{title}</h3>
-      {note && <p className="mb-4 max-w-[64ch] text-muted-foreground">{note}</p>}
+    <section id={id} className="ds-section">
+      <div className="ds-section-head">
+        <div className="ds-index">{n}</div>
+        <div className="min-w-0">
+          <h2 className="ds-title m-0">{title}</h2>
+          {note && <p>{note}</p>}
+        </div>
+      </div>
       {children}
     </section>
   );
 }
-const Row = ({ label, children }: { label?: string; children: React.ReactNode }) => (
-  <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2">
-    {label && <small className="w-full text-xs text-faint">{label}</small>}
-    {children}
-  </div>
-);
 
-const chip = "grid size-8 place-items-center rounded-full bg-media-chip text-on-media backdrop-blur-sm";
+function pictures(items: Item[], n: number) {
+  const seen = new Set<string>();
+  return items.filter((it) => hasPicture(it) && !seen.has(it.id) && seen.add(it.id)).slice(0, n);
+}
 
-function DemoTile({ s, selected, liked, kind }: { s?: Sample; selected?: boolean; liked?: boolean; kind?: string }) {
+/** A board cover's preview: up to four of its pictures, plainly tiled. No pictures: a poem on paper, or nothing. */
+export function Collage({ items }: { items: Item[] }) {
+  const pics = pictures(items, 4);
+  if (!pics.length) {
+    const poem = items.find((i) => i.kind === "poem");
+    return (
+      <div className="ds-collage" data-n="1">
+        {poem ? <div className="ds-poem !max-h-none !p-4 !text-[12px]">{(poem.body || poem.title || "").slice(0, 260)}</div>
+          : <div className="ds-collage-empty">Empty</div>}
+      </div>
+    );
+  }
   return (
-    <div className={cn("relative aspect-[4/5] overflow-hidden rounded-md bg-surface", selected && "outline-3 -outline-offset-3 outline-brand")}>
-      {s ? <img src={`/thumb/${s.id}`} alt="" className="block size-full object-cover" /> : <SoundArt />}
-      <span className={cn(chip, "absolute top-2.5 left-2.5", selected && "bg-brand")}>
-        {selected ? <Check className="size-[18px] [stroke-width:2.25]" /> : <span className="size-[18px] rounded-full border-2 border-on-media" />}
-      </span>
-      <span className={cn(chip, "absolute top-2.5 right-2.5", liked && "bg-on-media text-brand")}><Heart className={cn("size-[18px]", liked && "fill-current")} /></span>
-      <div className="absolute inset-x-0 bottom-0 flex items-baseline gap-2 bg-linear-to-t from-black/60 to-transparent px-3 pt-8 pb-3 text-sm font-medium text-on-media">
-        <span className="min-w-0 flex-1 truncate">{s?.title || "Untitled"}</span>
-        {kind && <em className="text-xs not-italic opacity-75">{kind}</em>}
+    <div className="ds-collage" data-n={pics.length}>
+      {pics.map((it) => <div key={it.id}><img src={thumbUrl(it.id)} alt="" loading="lazy" decoding="async" /></div>)}
+    </div>
+  );
+}
+
+function Covers({ lib }: { lib: Library }) {
+  return (
+    <div className="ds-covers">
+      {lib.covers.map(({ board: b, items }) => (
+        <div key={b.id} className="ds-cover" role="link" tabIndex={0}>
+          <Collage items={items} />
+          <div className="ds-cover-body">
+            <div className="ds-cover-name">{b.name}</div>
+            <div className="ds-meta">
+              {b.total.toLocaleString()} blocks{b.children.length ? ` · ${b.children.length} sections` : ""}{b.updated_at ? ` · ${ago(b.updated_at)}` : ""}
+            </div>
+          </div>
+        </div>
+      ))}
+      <button type="button" className="ds-cover">
+        <div className="ds-collage" data-n="1"><div className="ds-collage-empty !bg-transparent"><Plus className="size-5" /></div></div>
+        <div className="ds-cover-body"><div className="ds-cover-name">New board</div><div className="ds-meta">Gather work around one feeling</div></div>
+      </button>
+      {!lib.ready && <p className="ds-muted">Loading boards…</p>}
+    </div>
+  );
+}
+
+/* ---------- tokens ---------- */
+
+const GROUPS: [string, [keyof Palette, string, string][]][] = [
+  ["Paper and ink", [
+    ["ground", "Paper", "--ds-ground"],
+    ["ground2", "Well", "--ds-ground-2"],
+    ["ink", "Ink", "--ds-ink · titles, chosen"],
+    ["text", "Text", "--ds-text · body"],
+  ]],
+  ["Grays", [
+    ["wash1", "Wash 1", "--ds-wash-1 · hover"],
+    ["wash2", "Wash 2", "--ds-wash-2 · pressed"],
+    ["line", "Rule", "--ds-line · 1px"],
+    ["lineStrong", "Rule strong", "--ds-line-strong"],
+    ["text2", "Text 2", "--ds-text-2 · metadata"],
+    ["text3", "Text 3", "--ds-text-3 · counts"],
+  ]],
+];
+
+/** The three voices, each in its own face. */
+function Specimen() {
+  const f = FORM;
+  const voices: [string, string, string, string, string][] = [
+    ["Sans", "Headings, body, controls", f.ui, f.fontUi, "A desk-kit drummer, the Siren, and a lot of rain."],
+    ["Serif", "Poems", f.serif, f.fontPoem, "I keep the window open so the rain can find me"],
+    ["Mono", "Values, indexes, code", f.mono, f.fontMono, "1,170 blocks / 20px / #111111"],
+  ];
+  return (
+    <div className="ds-panel col-span-12">
+      <div className="ds-panel-head"><div className="ds-heading">Fonts</div></div>
+      <div className="ds-specimen">
+        {voices.map(([role, use, name, stack, line]) => (
+          <div key={role}>
+            <div className="ds-small ds-ink">{name}</div>
+            <div className="ds-meta">{role}. {use}</div>
+            <div style={{ fontFamily: stack }}>
+              <div className="ds-specimen-aa" aria-hidden="true">Aa</div>
+              <p className="ds-specimen-set">ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz 0123456789 &amp;?!</p>
+              <p className="ds-specimen-line">{line}</p>
+            </div>
+          </div>
+        ))}
       </div>
     </div>
   );
 }
 
-function Column({ theme, pics }: { theme: "light" | "dark"; pics: Sample[] }) {
-  const pic = (i: number) => pics[i % Math.max(1, pics.length)];
-  const [view, setView] = useState("masonry");
+function Tokens({ mode }: { mode: Mode }) {
+  const p = PALETTE[mode];
+  const f = FORM;
+  const [copied, setCopied] = useState(false);
+  const css = useMemo(() => exportCss(), []);
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(css); setCopied(true); setTimeout(() => setCopied(false), 1400); } catch { /* no clipboard */ }
+  };
+  const TYPE: [string, string, string, string][] = [
+    ["ds-display", "Display", `${f.scale.display} / ${f.displayWeight}`, "Out of This Skin"],
+    ["ds-title", "Title", `${f.scale.title} / 500`, "Mood B: Wet Lens"],
+    ["ds-heading", "Heading", `${f.scale.heading} / 500`, "Characters"],
+    ["", "Body", `${f.scale.body} / 400`, "Y2K rain rock, a desk-kit drummer and the Siren."],
+    ["ds-meta", "Meta", `${f.scale.meta} / 400 · tabular`, "1,170 blocks · 4 sections · 15h"],
+  ];
   return (
-    <div data-theme={theme} className="min-w-0 bg-background px-6 pt-6 pb-8 text-foreground">
-      <div className="mb-2 flex items-center gap-2 text-sm font-medium text-muted-foreground">
-        {theme === "light" ? <Sun className="size-5" /> : <Moon className="size-5" />}{theme === "light" ? "Light" : "Dark"}
-      </div>
-
-      <Section title="Colour" note="Neutrals do the work. The brand colour marks only what you chose or where you are. Each swatch lists the shadcn names that point at it.">
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(170px,1fr))] gap-2">
-          {SWATCHES.map(([v, n, sh]) => (
-            <div key={v} className="grid grid-cols-[36px_minmax(0,1fr)] items-center gap-2">
-              <i className="size-9 rounded-sm shadow-[inset_0_0_0_1px_var(--line)]" style={{ background: `var(${v})` }} />
-              <p className="m-0 min-w-0"><b className="block text-sm font-medium">{n}</b><span className="block truncate text-xs text-muted-foreground">{sh}</span></p>
-            </div>
-          ))}
-        </div>
-      </Section>
-
-      <Section title="Type">
-        <div className="grid gap-1">
-          {TYPE.map(([cls, label, text, util]) => (
-            <div key={label} className="grid grid-cols-[76px_minmax(0,1fr)] items-baseline gap-3">
-              <small className="text-xs text-muted-foreground">{label}<br /><code className="text-faint">{util}</code></small>
-              <p className={cn("m-0 truncate", cls)}>{text}</p>
-            </div>
-          ))}
-          <div className="grid grid-cols-[76px_minmax(0,1fr)] items-baseline gap-3">
-            <small className="text-xs text-muted-foreground">Poem</small>
-            <p className="m-0 rounded-sm bg-paper px-4 py-3 font-serif text-lg leading-[1.55] text-ink">I keep the window open so the rain can find me</p>
-          </div>
-        </div>
-      </Section>
-
-      <Section title="Space, shape and depth" note="Tailwind's 4px grid. Radii from kbd to pill: rounded-xs 6, sm 10, md 14, lg 20, full. Two shadows: shadow-rest for bars, shadow-lift for popovers.">
-        <div className="mb-5 flex flex-wrap items-end gap-4">
-          {[1, 2, 3, 4, 5, 6, 8].map((n) => (
-            <figure key={n} className="m-0 grid justify-items-center gap-1 text-xs text-muted-foreground"><div className="rounded-[2px] bg-brand" style={{ width: n * 4, height: n * 4 }} />{n * 4}</figure>
-          ))}
-        </div>
-        <div className="mb-5 flex flex-wrap items-end gap-4">
-          {[["rounded-xs", "6"], ["rounded-sm", "10"], ["rounded-md", "14"], ["rounded-lg", "20"], ["rounded-full", "pill"]].map(([c, l]) => (
-            <figure key={c} className="m-0 grid justify-items-center gap-1 text-xs text-muted-foreground"><div className={cn("size-14 bg-surface-2", c)} />{l}</figure>
-          ))}
-        </div>
-        <div className="flex flex-wrap gap-4">
-          <figure className="m-0 grid justify-items-center gap-1 text-xs text-muted-foreground"><div className="h-14 w-24 rounded-md border bg-background shadow-rest" />Resting</figure>
-          <figure className="m-0 grid justify-items-center gap-1 text-xs text-muted-foreground"><div className="h-14 w-24 rounded-md bg-background shadow-lift" />Lifted</figure>
-        </div>
-      </Section>
-
-      <Section title="Icons" note="Lucide, one stroke. Size comes from the control around the icon.">
-        <div className="mb-4 flex items-end gap-6">
-          {[["size-4", "16 small"], ["size-5", "20 regular"], ["size-6", "24 large"]].map(([c, l]) => (
-            <figure key={c} className="m-0 grid justify-items-center gap-1 text-xs text-muted-foreground"><Heart className={c} />{l}</figure>
-          ))}
-        </div>
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(92px,1fr))] gap-2">
-          {Object.entries(ICONS).map(([name, I]) => (
-            <figure key={name} className="m-0 grid justify-items-center gap-2 rounded-sm bg-surface px-1 py-3 text-xs"><I className="size-5" /><figcaption className="text-muted-foreground">{name}</figcaption></figure>
-          ))}
-        </div>
-      </Section>
-
-      <Section title="Buttons" note="<Button>: pill shaped, bold label. Regular is 40px, small is 32px. Pressed (aria-pressed) reads as solid ink.">
-        <Row label="variant: secondary (default), default, ghost, destructive, outline, link">
-          <Button>Filter</Button><Button variant="default">Create board</Button><Button variant="ghost">Select all</Button>
-          <Button variant="destructive">Delete</Button><Button variant="outline">Outline</Button><Button variant="link">Link</Button>
-        </Row>
-        <Row label="with an icon, pressed, small">
-          <Button><Heart />Liked</Button><Button aria-pressed><Heart />Liked</Button>
-          <Button size="sm"><Layers />Save to board</Button><Button size="sm" aria-pressed>Done</Button><Button disabled>Disabled</Button>
-        </Row>
-        <Row label="size: icon-sm, icon, icon-lg">
-          <Button variant="ghost" size="icon-sm"><ExternalLink /></Button><Button variant="ghost" size="icon"><PanelLeft /></Button>
-          <Button size="icon" className="bg-surface"><Heart /></Button><Button variant="ghost" size="icon-lg" className="rounded-md border bg-background shadow-rest"><PanelLeft /></Button>
-        </Row>
-      </Section>
-
-      <Section title="Controls on a picture" note="One 32px chip on media: select top left, like top right, the title on a scrim along the bottom.">
-        <div className="grid grid-cols-3 gap-3">
-          <figure className="m-0 grid gap-2"><DemoTile s={pic(0)} /><figcaption className="text-xs text-muted-foreground">Resting (on hover)</figcaption></figure>
-          <figure className="m-0 grid gap-2"><DemoTile s={pic(1)} selected /><figcaption className="text-xs text-muted-foreground">Selected</figcaption></figure>
-          <figure className="m-0 grid gap-2"><DemoTile s={pic(2)} liked kind="Video" /><figcaption className="text-xs text-muted-foreground">Liked</figcaption></figure>
-        </div>
-      </Section>
-
-      <Section title="Chips and labels" note="<Badge>: variant soft for filters and your own tags, muted for styles and board names.">
-        <Row>
-          <Badge variant="soft" size="md" className="pr-1">Images<span className="grid size-5 place-items-center rounded-full"><X className="size-3" /></span></Badge>
-          <Badge variant="soft">#character-study</Badge><Badge variant="muted">y2k rock</Badge><Badge variant="muted" size="md">Storyboard</Badge>
-          <Badge>Primary</Badge>
-        </Row>
-        <Row label="kbd"><kbd>L</kbd><kbd>D</kbd><kbd>U</kbd><kbd>Esc</kbd></Row>
-      </Section>
-
-      <Section title="Fields" note="<Input> and <Textarea>, on the surface colour; the search bar is 48px.">
-        <div className="grid gap-3">
-          <div className="flex h-12 items-center gap-2 rounded-md border bg-background pr-2 pl-4 shadow-rest">
-            <Search className="size-5 text-muted-foreground" /><span className="flex-1 text-lg text-faint">What are you looking for?</span><Badge variant="soft" size="md">Videos</Badge>
-          </div>
-          <Input placeholder="Add a tag and press Enter" className="h-8 rounded-full border-transparent bg-surface text-sm" />
-          <Textarea placeholder="Note to future you: why this one matters" className="min-h-18 rounded-sm border-transparent bg-surface" />
-        </div>
-      </Section>
-
-      <Section title="Layout control" note="<ToggleGroup> for Staggered, Square and Full; the chevron opens a <DropdownMenu> with the same three and four sizes.">
-        <div className="inline-flex h-12 items-center gap-0.5 rounded-md border bg-background px-1 shadow-rest">
-          <ToggleGroup type="single" value={view} onValueChange={(v) => v && setView(v)} className="gap-0.5">
-            {[["masonry", StaggeredIcon], ["square", SquareIcon], ["full", FullIcon]].map(([v, I]) => {
-              const Icon = I as typeof StaggeredIcon;
-              return <ToggleGroupItem key={v as string} value={v as string} className="size-10 rounded-sm text-muted-foreground data-[state=on]:bg-transparent data-[state=on]:text-brand [&_svg]:size-5"><Icon /></ToggleGroupItem>;
-            })}
-          </ToggleGroup>
-          <Button variant="ghost" size="icon" className="w-7 rounded-sm"><ChevronDown className="size-4" /></Button>
-        </div>
-      </Section>
-
-      <Section title="Surfaces" note="Panels rest on the ground with a line and shadow-rest; popovers and dialogs lift with shadow-lift.">
-        <div className="grid gap-3">
-          <div className="flex items-center gap-2 rounded-md border bg-background py-2 pr-2 pl-4 shadow-rest">
-            <b className="mr-auto font-semibold">3 selected</b><Button size="sm"><Heart />Like</Button><Button size="sm" aria-pressed>Done</Button>
-          </div>
-          <div className="w-[300px] rounded-lg bg-popover p-2 pt-4 shadow-lift">
-            <div className="mb-3 text-center font-semibold">Save to board</div>
-            {[0, 1].map((i) => (
-              <div key={i} className="flex items-center gap-3 rounded-sm p-1 hover:bg-accent">
-                <span className="size-12 overflow-hidden rounded-sm bg-surface-2">{pic(i + 3) && <img src={`/thumb/${pic(i + 3).id}`} alt="" className="size-full object-cover" />}</span>
-                <span className="flex-1 font-medium">{i ? "Storyboard" : "Out of This Skin"}</span>
-                {i ? <span className="pr-2 text-sm text-muted-foreground">Saved</span> : <Button size="sm" variant="default">Save</Button>}
+    <div className="ds-grid">
+      {GROUPS.map(([g, rows]) => (
+        <div key={g} className="ds-panel col-span-12">
+          <div className="ds-panel-head"><div className="ds-heading">{g}</div><span className="ds-meta">{mode}</span></div>
+          <div className="ds-swatches">
+            {rows.map(([k, name, v]) => (
+              <div key={k} className="ds-swatch">
+                <i style={{ background: p[k] }} />
+                <div className="min-w-0"><b>{name}</b><code>{p[k]}</code><code>{v}</code></div>
               </div>
             ))}
           </div>
         </div>
-      </Section>
+      ))}
+
+      <Specimen />
+
+      <div className="ds-panel col-span-12 lg:col-span-7">
+        <div className="ds-panel-head"><div className="ds-heading">Type</div><span className="ds-meta">{f.ui}, {f.serif} for poems</span></div>
+        {TYPE.map(([cls, name, spec, sample]) => (
+          <div key={name} className="ds-type-row">
+            <div><div className="ds-small ds-ink">{name}</div><code className="ds-mono ds-faint text-[11px]">{spec}</code></div>
+            <p className={cls}>{sample}</p>
+          </div>
+        ))}
+        <div className="ds-type-row">
+          <div><div className="ds-small ds-ink">Poem</div><code className="ds-mono ds-faint text-[11px]">{f.scale.poem} / {f.serif}</code></div>
+          <p className="ds-poem !max-h-none !py-3">I keep the window open so the rain can find me</p>
+        </div>
+      </div>
+
+      <div className="ds-panel col-span-12 lg:col-span-5">
+        <div className="ds-panel-head"><div className="ds-heading">Shape, space, motion</div></div>
+        <dl className="ds-kv m-0">
+          <dt>Frames, blocks, tiles</dt><dd>{f.radius}px corners</dd>
+          <dt>Fields, buttons, menus</dt><dd>{f.radiusControl}px corners</dd>
+          <dt>Rules</dt><dd>{f.rule}px</dd>
+          <dt>Gallery gutter</dt><dd>{f.galleryGap}px</dd>
+          <dt>Caption gap</dt><dd>7px under the block</dd>
+          <dt>Cover tiles</dt><dd>{f.coverGap}px apart</dd>
+          <dt>Sidebar</dt><dd>{f.sidebarW}px</dd>
+          <dt>Hover / colour</dt><dd>{f.dur}ms</dd>
+          <dt>Press</dt><dd>opacity 0.7</dd>
+          <dt>Hint</dt><dd>450ms wait, 130ms in, 80ms out</dd>
+          <dt>Easing</dt><dd className="truncate">{f.ease}</dd>
+        </dl>
+      </div>
+
+      <div className="ds-panel col-span-12">
+        <div className="ds-panel-head">
+          <div className="ds-heading">CSS</div>
+          <span className="ds-meta">Light and dark, to use the system anywhere else. The app has the same values in src/index.css.</span>
+          <button type="button" className="ds-btn ml-auto" onClick={copy}>{copied ? <Check /> : <Copy />}{copied ? "Copied" : "Copy CSS"}</button>
+        </div>
+        <pre className="ds-code">{css}</pre>
+      </div>
     </div>
   );
 }
 
-export function DesignPage({ standalone = false }: { standalone?: boolean }) {
-  const [pics, setPics] = useState<Sample[]>([]);
-  useEffect(() => {
-    getJSON<{ items: Sample[] }>("/api/items?kind=image&limit=9&sort=new", "/api/items.json").then((r) => setPics(r?.items || []));
-  }, []);
+/* ---------- parts ---------- */
+
+function Parts({ pics }: { pics: Item[] }) {
+  const [on, setOn] = useState("Save to board");
+  const states: [string, boolean, boolean, boolean][] = [["Rest", false, false, false], ["Hover", false, false, true], ["Selected", true, false, true], ["Liked", false, true, false]];
   return (
-    <div className="min-h-svh overflow-y-auto bg-background text-foreground">
-      <header className="sticky top-0 z-20 flex flex-wrap items-center gap-4 border-b bg-background px-6 py-4">
-        <h1 className="m-0 text-xl font-medium tracking-tight">MoodyBoards design system</h1>
-        <a href={standalone ? import.meta.env.VITE_APP_URL || "/" : "#organize"} className="ml-auto text-sm text-muted-foreground hover:text-foreground">Open MoodyBoards</a>
-      </header>
-      <div className="grid gap-8 px-6 pt-8 pb-4 lg:grid-cols-2">
-        <div>
-          <h2 className="mb-3 text-2xl font-medium tracking-tight">One gallery, one set of parts</h2>
-          <p className="m-0 max-w-[60ch] text-lg text-muted-foreground">
-            Organize and every board are the same gallery. The app is React with shadcn/ui components; the tokens in
-            web/src/index.css are the only values they use, so what you see here is what ships.
-          </p>
+    <div className="ds-grid">
+      <div className="ds-panel col-span-12 lg:col-span-6">
+        <div className="ds-panel-head"><div className="ds-heading">Text controls</div></div>
+        <div className="mb-3 flex flex-wrap items-baseline gap-5">
+          {["Like", "Save to board", "Export"].map((n) => (
+            <button key={n} type="button" className="ds-link" aria-pressed={on === n} onClick={() => setOn(n)}>{n}</button>
+          ))}
         </div>
-        <ul className="m-0 grid list-none gap-2 p-0">
-          {RULES.map((r) => <li key={r} className="grid grid-cols-[28px_minmax(0,1fr)] gap-2"><Check className="mt-0.5 size-5 text-brand" /><span>{r}</span></li>)}
-        </ul>
+        <p className="ds-meta m-0">Gray at rest, ink on hover with a faint rule, ink with a 1px underline when chosen. The words in the selection bar and every quiet action work this way.</p>
+
+        <div className="ds-panel-head mt-8"><div className="ds-heading">Buttons</div></div>
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <button type="button" className="ds-btn ds-btn--primary">Create board</button>
+          <button type="button" className="ds-btn">Save to board</button>
+          <button type="button" className="ds-btn" aria-pressed="true">Chosen</button>
+          <button type="button" className="ds-btn ds-btn--icon" aria-label="More"><MoreHorizontal /></button>
+        </div>
+        <p className="ds-meta m-0">A 1px frame, 2px corners. Ink fill only for the one primary action on a screen.</p>
+
+        <div className="ds-panel-head mt-8"><div className="ds-heading">Field</div></div>
+        <label className="ds-field"><Search /><input placeholder="What are you looking for?" aria-label="Search" /><kbd>/</kbd></label>
+
+        <div className="ds-panel-head mt-8"><div className="ds-heading">Comment line</div></div>
+        <label className="ds-field mb-3"><input placeholder="Comment at 0:14" aria-label="Add a comment" /><kbd>C</kbd><Send /></label>
+        <p className="ds-meta m-0">One line, right under the work. On a video or a sound it names the moment it will be pinned to. Enter posts. What was said is listed below it, and each moment is a mark under the timeline.</p>
+
+        <div className="ds-panel-head mt-8"><div className="ds-heading">Comment card</div></div>
+        <div className="ds-card mb-3">
+          <textarea rows={3} placeholder="Add a comment…" aria-label="Add a comment" />
+          <div><button type="button" className="ds-btn">Cancel</button><button type="button" className="ds-btn ds-btn--primary">Post</button></div>
+        </div>
+        <p className="ds-meta m-0">Opens at once from the speech bubble on any tile, just above it, so a remark does not need the work opened large. The comment lands on the asset, wherever it is shown. Enter posts. Esc closes it and keeps the words. Cancel throws them away.</p>
+
+        <div className="ds-panel-head mt-8"><div className="ds-heading">Shortcut hint</div></div>
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <span className="ds-hint">Filter<kbd>F</kbd></span>
+          <span className="ds-hint">Show only liked<kbd>Shift</kbd><kbd>L</kbd></span>
+          <span className="ds-hint">Go to Organize<kbd>G</kbd><i>then</i><kbd>O</kbd></span>
+        </div>
+        <p className="ds-meta m-0">Rest on a control and its hint says what it is and which keys do the same. The first one waits, then fades in and grows out of its control. While one is showing, the next is there at once. A click or a key puts it away.</p>
       </div>
-      <div className="grid lg:grid-cols-2">
-        <Column theme="light" pics={pics} />
-        <Column theme="dark" pics={pics} />
+
+      <div className="ds-panel col-span-12 lg:col-span-6">
+        <div className="ds-panel-head"><div className="ds-heading">Blocks</div></div>
+        <div className="grid grid-cols-4 gap-[var(--ds-gallery-gap)]">
+          {states.map(([label, sel, liked, force], i) => (
+            <figure key={label} className="m-0">
+              {pics[i] ? <Block it={{ ...pics[i], w: 4, h: 5 }} selected={sel} liked={liked} force={force} /> : <div className="ds-block-media aspect-[4/5]" />}
+              <figcaption className="ds-meta mt-1 !text-[var(--ds-text-3)]">{label}</figcaption>
+            </figure>
+          ))}
+        </div>
+        <p className="ds-meta mt-4 mb-0">Select and like appear on hover. A liked heart fills red and stays visible. A selected picture steps back inside its frame, which shows around it as a gray mat.</p>
+
+        <div className="ds-panel-head mt-8"><div className="ds-heading">Selection bar</div></div>
+        <div className="relative h-[84px] border border-[var(--ds-line)]">
+          <SelBar count={3} />
+        </div>
+        <p className="ds-meta mt-4 mb-0">It floats over the bottom of the gallery while anything is selected. Actions an icon says plainly are icons, the rest stay words, and saving is the one ink button.</p>
       </div>
+    </div>
+  );
+}
+
+/* ---------- page ---------- */
+
+const TOC: [string, string][] = [["page", "Project page"], ["covers", "Moodboards"], ["tokens", "Tokens"], ["parts", "Parts"]];
+
+export function DesignPage({ standalone = false }: { standalone?: boolean }) {
+  const { mode, setMode } = useMode(standalone);
+  const { tab, go } = useTab(standalone);
+  const lib = useLibrary();
+  const appUrl = standalone ? import.meta.env.VITE_APP_URL || "/" : "#organize";
+  const pics = useMemo(() => pictures(lib.project?.items || [], 8), [lib.project]);
+
+  return (
+    <div className="ds-root">
+      <style>{CSS}</style>
+      <header className="ds-topbar">
+        <span className="ds-wordmark">MoodyBoards <span className="max-sm:hidden font-normal text-[var(--ds-text-3)]">/ Design system</span></span>
+        <nav className="flex gap-5" aria-label="Pages">
+          <button type="button" className="ds-link" aria-current={tab === "system"} onClick={() => go("system")}>System</button>
+          <button type="button" className="ds-link" aria-current={tab === "landing"} onClick={() => go("landing")}>Landing</button>
+        </nav>
+        {tab === "system" && <span className="ds-topbar-sep hidden min-[1001px]:block" />}
+        {tab === "system" && <nav className="ds-toc" aria-label="Sections">
+          {TOC.map(([id, l]) => <a key={id} href={`#${id}`} className="ds-link">{l}</a>)}
+        </nav>}
+        <div className="ds-topbar-end ml-auto flex items-center gap-5">
+          <a href={appUrl} className="ds-link max-md:!hidden">Open app</a>
+          <div className="ds-toggle" role="group" aria-label="Light or dark (T)">
+            <button type="button" aria-pressed={mode === "light"} onClick={() => setMode("light")}><Sun /><span className="max-sm:sr-only">Light</span></button>
+            <button type="button" aria-pressed={mode === "dark"} onClick={() => setMode("dark")}><Moon /><span className="max-sm:sr-only">Dark</span><kbd className="max-sm:!hidden">T</kbd></button>
+          </div>
+        </div>
+      </header>
+
+      {tab === "landing" ? <Landing lib={lib} appUrl={appUrl} /> : <main className="ds-wrap">
+        <section className="pt-20 pb-4">
+          <div className="ds-index mb-5">MoodyBoards design system · {mode === "light" ? "Light, the default" : "Dark"}</div>
+          <h1 className="ds-display ds-display--hero m-0 max-w-[18ch]">An archive for what moves you.</h1>
+          <p className="ds-muted mt-6 mb-14 max-w-[56ch] text-[17px] leading-relaxed">
+            Paper, ink and a few grays. Thin rules, square corners, wide gutters, and controls that are words. The work is the only thing on the page with presence.
+          </p>
+          <ol className="ds-rules m-0 list-none p-0">
+            {RULES.map(([b, t], i) => (
+              <li key={b}><span>0{i + 1}</span><span><b>{b}</b>{t}</span></li>
+            ))}
+          </ol>
+        </section>
+
+        <Section id="page" n="01" title="Project page" note="The sidebar, then straight into the artwork. Pick a section from the tree and the gallery follows. Nothing is saved.">
+          <AppPreview lib={lib} />
+        </Section>
+
+        <Section id="covers" n="02" title="Moodboards" note="Every top-level board in a 1px frame: up to four of its own pictures, its name, and one gray line.">
+          <Covers lib={lib} />
+        </Section>
+
+        <Section id="tokens" n="03" title="Tokens" note={`Every value the system uses, shown in ${mode}. Each preview on this page reads only these.`}>
+          <Tokens mode={mode} />
+        </Section>
+
+        <Section id="parts" n="04" title="Parts" note="The small pieces the pages are built from, in their states.">
+          <Parts pics={pics} />
+        </Section>
+
+        <footer className="ds-meta mt-20 flex flex-wrap gap-x-8 gap-y-1 border-t border-[var(--ds-line)] py-8">
+          <span>Tokens: web/src/design/tokens.ts</span>
+          <span>Styles: web/src/design/workbench.css</span>
+          <span>The app: web/src/index.css</span>
+        </footer>
+      </main>}
     </div>
   );
 }

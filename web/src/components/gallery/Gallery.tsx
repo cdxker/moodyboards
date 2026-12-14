@@ -1,65 +1,21 @@
 // The one gallery: Organize (the whole library), every board and shared selections all use it.
-// Same toolbar, same selection bar, same tiles.
+// Same tiles, same selection bar. It opens straight into the work: its controls are in the top strip (TopBar).
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ChevronRight, X, ExternalLink, Heart, Layers, Link2, Shuffle, SlidersHorizontal } from "lucide-react";
+import { ChevronRight, FolderPlus, Heart, Link, MessageSquare, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { cn } from "@/lib/utils";
-import { copyText, plural } from "@/lib/format";
 import { layout, type Entry } from "@/lib/layout";
-import type { Sort } from "@/lib/types";
+import { hint } from "@/lib/shortcuts";
 import { useIsMobile } from "@/hooks/use-mobile";
 import {
-  boardById, toggleSection, clearSel, copySelection, hasSections, isBoardLike, keyOf, loadMore, openPicker, patch, removeFromBoard,
-  reorder, reshuffle, selIds, selectAll, setSort, toggleLiked, useMoody, natural,
+  boardById, toggleSection, clearSel, copySelection, hasSections, keyOf, loadMore, openPicker, patch, removeFromBoard,
+  reorder, selIds, selectAll, useMoody, natural,
 } from "@/lib/store";
-import { toast } from "sonner";
 import { Comments } from "../Comments";
 import { Tile } from "./Tile";
 
-const SORTS: Record<"organize" | "board", [Sort, string][]> = {
-  organize: [["new", "Newest"], ["old", "Oldest"], ["added", "Recently added"], ["random", "Shuffle"]],
-  board: [["board", "Board order"], ["new", "Newest"], ["old", "Oldest"], ["random", "Shuffle"]],
-};
-
-function GalleryBar() {
-  const route = useMoody((s) => s.route);
-  const total = useMoody((s) => s.total);
-  const likedOnly = useMoody((s) => s.likedOnly);
-  const filtersOpen = useMoody((s) => s.filtersOpen);
-  const filtered = useMoody((s) => !!(s.f.query || s.f.kind || s.f.project || s.f.tag));
-  const boardLike = isBoardLike(route);
-  const sort = useMoody((s) => (boardLike ? s.bsort : s.sort));
-  return (
-    <div className="flex flex-wrap items-center gap-2 py-3">
-      <span className="mr-auto pl-1 text-muted-foreground">
-        {route.name === "selection" && "Shared selection · "}
-        {plural(total, "item")}
-      </span>
-      {route.name === "selection" && (
-        <Button onClick={() => copyText(location.origin + location.pathname).then(() => toast("Link copied"))}>
-          <ExternalLink />Copy link
-        </Button>
-      )}
-      <Button aria-pressed={likedOnly} onClick={toggleLiked}><Heart />Liked</Button>
-      <Button aria-pressed={filtersOpen || filtered} onClick={() => useMoody.setState({ filtersOpen: !filtersOpen })}>
-        <SlidersHorizontal />Filter
-      </Button>
-      <Select value={sort} onValueChange={(v) => setSort(v as Sort)}>
-        <SelectTrigger className="h-10 gap-1 rounded-full border-0 bg-secondary pr-3 pl-4 font-semibold shadow-none hover:bg-surface-2" aria-label="Sort">
-          <span className="font-medium text-muted-foreground">Sort</span>
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent align="end">
-          {SORTS[boardLike ? "board" : "organize"].map(([v, l]) => <SelectItem key={v} value={v}>{l}</SelectItem>)}
-        </SelectContent>
-      </Select>
-      {sort === "random" && <Button onClick={reshuffle}><Shuffle />Shuffle again</Button>}
-    </div>
-  );
-}
-
-function SelectionBar() {
+/** What to do with the selection: a bar floating over the bottom of the page, so picking never moves the gallery.
+    Actions an icon says plainly are icons; the rest stay words. */
+export function SelectionBar() {
   const n = useMoody((s) => selIds(s).length);
   const onBoard = useMoody((s) => s.route.name === "board");
   const history = useMoody(s=>s.historyItems !== null);
@@ -67,39 +23,41 @@ function SelectionBar() {
   const [commenting, setCommenting] = useState(false);
   useEffect(()=>setCommenting(false),[board,history,n===0]);
   if (!n) return null;
-
   const at = (e: React.MouseEvent) => (e.currentTarget as HTMLElement).getBoundingClientRect();
+  const word = { variant: "word", size: "word", className: "px-2" } as const;
+  const icon = { variant: "ghost", size: "icon" } as const;
   return (
-    <div className="sticky top-0 z-10 mb-3 flex flex-wrap items-center gap-2 rounded-md border bg-background py-2 pr-2 pl-4 shadow-rest">
-      <b className="mr-auto font-semibold">{n} selected</b>
-      <Button size="sm" onClick={() => patch(selIds(), { flag: 1 })}><Heart />Like</Button>
-      <Button size="sm" onClick={(e) => openPicker(at(e), selIds())}><Layers />Save to board</Button>
-      <Button size="sm" title="Copy one link to these items for an agent" onClick={() => copySelection(selIds())}><Link2 />Copy link</Button>
-      {onBoard && board && <>
-        <Button size="sm" aria-expanded={commenting} onClick={()=>setCommenting(!commenting)}>Comment</Button>
-        {commenting && <div className="absolute top-full left-4 w-[min(400px,90%)] border bg-background px-4 pt-3 shadow-lg">
-          <div className="flex items-center justify-between">Comment on {n} selected{n===1?" item":" items"}<Button size="icon-sm" variant="ghost" aria-label="Cancel comment" onClick={()=>setCommenting(false)}><X/></Button></div>
-          <Comments key={selIds().join(",")} board={board} ids={selIds()} onPosted={()=>{setCommenting(false);clearSel()}}/>
+    <div className="pointer-events-none absolute inset-x-0 bottom-4 z-10 flex justify-center px-3">
+      <div role="toolbar" aria-label="Selection" className="pointer-events-auto relative flex max-w-full flex-wrap items-center justify-center gap-1 rounded-xs border border-line-strong bg-surface-2 p-2 shadow-lg transition-[opacity,translate] duration-200 ease-moody starting:translate-y-2 starting:opacity-0">
+        <span className="px-2 text-sm font-medium text-ink tabular-nums">{n} selected</span>
+        <Button {...word} {...hint("Select everything here", "selectAll")} onClick={selectAll}>Select all</Button>
+        <Button {...icon} {...hint("Like", "like")} aria-label="Like" onClick={() => patch(selIds(), { flag: 1 })}><Heart /></Button>
+        <Button {...icon} {...hint("Copy one link to these for an agent", "copyLink")} aria-label="Copy link" onClick={() => copySelection(selIds())}><Link /></Button>
+        <Button {...icon} id="selection-comment" {...hint("Comment", "comment")} aria-label="Comment" aria-expanded={commenting} className="aria-expanded:text-ink" onClick={()=>setCommenting(!commenting)}><MessageSquare /></Button>
+        {commenting && <div className="absolute inset-x-0 bottom-full mb-2 shadow-lg">
+          <Comments key={selIds().join(",")} ids={selIds()} autoFocus about={n === 1 ? "1 item" : n + " items"}
+            onDismiss={()=>setCommenting(false)} onPosted={()=>{setCommenting(false);clearSel()}}/>
         </div>}
-      </>}
-      {onBoard && !history && (
-        <>
-          <Button size="sm" title="Take these off this board and put them on another, or into a section" onClick={(e) => openPicker(at(e), selIds(), "move")}><Layers />Move to…</Button>
-          <Button size="sm" variant="destructive" onClick={removeFromBoard}>Remove from board</Button>
-        </>
-      )}
-      <Button size="sm" variant="ghost" onClick={selectAll}>Select all</Button>
-      <Button size="sm" aria-pressed onClick={clearSel}>Done</Button>
+        {onBoard && !history && (
+          <>
+            <Button {...word} {...hint("Move to another board or section", "moveTo")} onClick={(e) => openPicker(at(e), selIds(), "move")}>Move to…</Button>
+            <Button {...icon} {...hint("Remove from board")} aria-label="Remove from board" onClick={removeFromBoard}><Trash2 /></Button>
+          </>
+        )}
+        <span aria-hidden className="mx-1 h-5 w-px bg-line-strong max-sm:hidden" />
+        <Button variant="default" {...hint("Choose a board", "pick")} onClick={(e) => openPicker(at(e), selIds())}><FolderPlus /><span>Save<span className="max-sm:hidden"> to board</span></span></Button>
+        <Button {...icon} {...hint("Done", "done")} aria-label="Done" onClick={clearSel}><X /></Button>
+      </div>
     </div>
   );
 }
 
 function emptyText(s: ReturnType<typeof useMoody.getState>) {
-  if (s.f.query || s.f.kind || s.f.project || s.f.tag || s.likedOnly) return "Nothing matches. Turn off Liked or clear a filter chip in the search bar.";
+  if (s.f.query || s.f.kind || s.f.project || s.f.tag || s.likedOnly) return "Nothing matches. Turn off Liked or clear a filter in the search strip.";
   if (s.historyItems) return "New images from this thread will appear here.";
   if (s.route.name === "board") return s.boardData?.children.length
-    ? "Nothing in these sections yet. In Organize, tap the circle on anything, then Save to board and pick a section."
-    : "Nothing saved here yet. In Organize, tap the circle on anything, then Save to board. Agents can fill it too.";
+    ? "Nothing in these sections yet. In Organize, tap the square on anything, then Save to board and pick a section."
+    : "Nothing saved here yet. In Organize, tap the square on anything, then Save to board. Agents can fill it too.";
   return "Nothing here yet.";
 }
 
@@ -215,7 +173,7 @@ function Canvas() {
 
   const selecting = sel.size > 0;
   return (
-    <div ref={ref} className="relative overflow-hidden rounded-md" style={{ height }}>
+    <div ref={ref} className="relative" style={{ height }}>
       {width > 0 && entries.map((e) => {
         const box = boxes.get(e.key);
         if (!box) return null;
@@ -257,7 +215,7 @@ function More({ root }: { root: HTMLElement | null }) {
     return () => io.disconnect();
   }, [root, route, hasMore]);
   return (
-    <div ref={ref} className="pt-5 pb-8 text-center">
+    <div ref={ref} className="pt-5 pb-24 text-center">
       {route === "organize" && hasMore && <Button onClick={loadMore}>Show more</Button>}
     </div>
   );
@@ -268,10 +226,8 @@ export function Gallery({ scrollRoot }: { scrollRoot: HTMLElement | null }) {
   const empty = useMoody((s) => emptyText(s));
   return (
     <section>
-      <GalleryBar />
-      <SelectionBar />
       <Canvas />
-      {count === 0 && <p className={cn("mx-1 mt-2 mb-5 text-muted-foreground")}>{empty}</p>}
+      {count === 0 && <p className="my-2 max-w-[60ch] text-muted-foreground">{empty}</p>}
       <More root={scrollRoot} />
     </section>
   );

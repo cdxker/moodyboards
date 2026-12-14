@@ -1,27 +1,30 @@
-// One item, large: the picture, video, poem, email or song on a blurred stage; details and saving on the
-// right; a filmstrip of its neighbours to step through. Arrows, J/K step; Esc or G go back.
+// One item, large: the picture, video, poem, email or song on plain paper, with its comments underneath;
+// details and saving on the right; a filmstrip of its neighbours to step through. Arrows, J/K step; Esc or G go back.
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { ChevronDown, Download, ExternalLink, Heart, MessageSquare, ThumbsDown, X } from "lucide-react";
+import { ArrowUpRight, ChevronDown, Download, ExternalLink, Heart, ThumbsDown, X } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
-import { Comments } from "./Comments";
+import { Comments, loadItemNotes, useComments, type Note } from "./Comments";
 import { Badge } from "@/components/ui/badge";
 import { VideoPlayer } from "./VideoPlayer";
 import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { api, fileUrl, thumbUrl } from "@/lib/api";
-import { ago, isBareAudio, isTexty, kindName } from "@/lib/format";
+import { ago, kindName } from "@/lib/format";
 import type { ItemDetail } from "@/lib/types";
+import { hint } from "@/lib/shortcuts";
 import {
-  addTag, boardName, closeDetail, goProject, keyOf, loadBoards, openDetail, openPicker, positionKey, quickSave, refreshDetail, removeTag, saveNote, setFlag, useMoody, useRating, visibleItems,
+  addTag, boardName, closeDetail, goProject, keyOf, loadBoards, openDetail, openPicker, positionKey, quickSave, refreshDetail, removeTag, setFlag, useMoody, useRating, visibleItems,
 } from "@/lib/store";
 import { ZoomImage } from "./ZoomImage";
 import { MiniThumb, SoundArt } from "@/components/media";
 
 type MediaRef = RefObject<HTMLAudioElement & HTMLVideoElement | null>;
+const NO_NOTES: Note[] = [];
 
-function Stage({ it, media, position, onComment }: { it: ItemDetail; media: MediaRef; position?: string; onComment?: (at: number) => void }) {
+function Stage({ it, media, position, marks, draftAt }: {
+  it: ItemDetail; media: MediaRef; position?: string; marks?: Note[]; draftAt?: number;
+}) {
   // A published draft shares its playhead with the player underneath the viewer.
   useLayoutEffect(() => {
     const el = media.current;
@@ -41,30 +44,30 @@ function Stage({ it, media, position, onComment }: { it: ItemDetail; media: Medi
       });
     } catch { /* cross-origin */ }
   };
-  const lifted = "relative max-h-[calc(100vh-64px)] max-w-full rounded-md shadow-lift max-md:max-h-[calc(55vh-64px)]";
+  // Sizes here are in cqh, the height of this frame, so the work fits whether or not comments sit under it.
+  const lifted = "relative max-h-[100cqh] max-w-full";
   let stage: React.ReactNode;
-  if (it.kind === "video") stage = <VideoPlayer key={it.id} id={it.id} media={media} detail autoPlay={!position} onComment={onComment} />;
+  if (it.kind === "video") stage = <VideoPlayer key={it.id} id={it.id} media={media} detail autoPlay={!position} marks={marks} draftAt={draftAt} />;
   else if (it.kind === "image") stage = <ZoomImage key={it.id} src={fileUrl(it.id)} alt={it.title || "Image"} />;
-  else if (it.kind === "poem") stage = <div className={cn(lifted, "w-[min(720px,100%)] overflow-y-auto bg-paper px-14 py-12 font-serif text-[18px] leading-[1.65] whitespace-pre-wrap text-ink")}>{it.body}</div>;
-  else if (it.kind === "email") stage = <iframe ref={frame} onLoad={onFrameLoad} src={`/email/${it.id}`} title={it.title || "Email"} className={cn(lifted, "h-[calc(100vh-64px)] w-[min(760px,100%)] border-0 bg-white")} />;
+  else if (it.kind === "poem") stage = <div className={cn(lifted, "w-[min(720px,100%)] overflow-y-auto border bg-background px-14 py-12 font-serif text-[18px] leading-[1.65] whitespace-pre-wrap text-foreground")}>{it.body}</div>;
+  else if (it.kind === "email") stage = <iframe ref={frame} onLoad={onFrameLoad} src={`/email/${it.id}`} title={it.title || "Email"} className={cn(lifted, "h-[100cqh] w-[min(760px,100%)] border bg-white")} />;
   else if (it.kind === "song") stage = (
     <div className="relative flex flex-col items-center gap-5">
-      <img src={thumbUrl(it.id)} alt="" className="w-[min(440px,60vh)] rounded-md shadow-lift" />
-      {it.audio ? <audio ref={media} src={`/audio/${it.id}`} controls preload="none" className="w-[min(440px,60vh)]" />
-        : it.url && <Button asChild><a href={it.url} target="_blank" rel="noopener">Listen on Suno</a></Button>}
+      <img src={thumbUrl(it.id)} alt="" className="w-[min(440px,60cqh)]" />
+      {it.audio ? <audio ref={media} src={`/audio/${it.id}`} controls preload="none" className="w-[min(440px,60cqh)]" />
+        : it.url && <Button asChild variant="default"><a href={it.url} target="_blank" rel="noopener">Listen on Suno</a></Button>}
     </div>
   );
   else stage = (
-    <div className={cn(lifted, "flex flex-col items-center gap-5 overflow-hidden p-15")}>
-      <div className="absolute inset-0"><SoundArt iconClassName="hidden" /></div>
-      <SoundArt className="relative size-20 bg-none" iconClassName="size-20 max-h-20 max-w-20 [stroke-width:1]" />
-      <audio ref={media} src={fileUrl(it.id)} controls preload={position ? "metadata" : "none"} className="relative max-w-full" />
+    <div className="flex min-w-0 flex-col items-center gap-5">
+      <div className="size-[min(320px,50cqh,60vw)]"><SoundArt /></div>
+      <audio ref={media} className="max-w-full" src={fileUrl(it.id)} controls preload={position ? "metadata" : "none"} />
     </div>
   );
-  const blur = !isTexty(it) && !isBareAudio(it);
+  // The frame leaves room for the comment line and the newest comments underneath, and the work sits at the foot
+  // of the frame so the line is right under it. The rest scrolls into view.
   return (
-    <div className="relative grid min-w-0 min-h-0 grid-cols-1 place-items-center overflow-hidden p-8">
-      {blur && <div className="absolute -inset-10 scale-110 bg-cover bg-center opacity-35 blur-[60px] saturate-[1.2]" style={{ backgroundImage: `url('${thumbUrl(it.id)}')` }} />}
+    <div className="relative grid min-h-0 min-w-0 grid-cols-1 place-items-center items-end overflow-hidden p-8 pb-3 [container-type:size] max-md:h-[55vh] max-md:flex-none md:h-[max(320px,calc(100svh-132px))] md:flex-none">
       {stage}
     </div>
   );
@@ -77,53 +80,49 @@ function SaveBar({ it }: { it: ItemDetail }) {
   const saved = !!tb && it.boards.some((b) => b.id === tb);
   return (
     <div className="flex min-w-0 items-center gap-1">
-      <Button variant="ghost" className="max-w-[150px] shrink gap-0.5 pr-2 pl-3" title="Choose a board" onClick={(e) => openPicker(e.currentTarget.getBoundingClientRect(), [it.id])}>
+      <Button variant="ghost" className="max-w-[150px] shrink gap-0.5 px-2" {...hint("Choose a board", "pick")} onClick={(e) => openPicker(e.currentTarget.getBoundingClientRect(), [it.id])}>
         <span className="truncate">{tb ? boardName(tb) : "Board"}</span><ChevronDown />
       </Button>
-      <Button variant={saved ? "secondary" : "default"} aria-pressed={saved} title={saved ? "Saved. Click to remove" : "Save (B)"} onClick={() => quickSave([it.id])}>
+      <Button variant={saved ? "secondary" : "default"} aria-pressed={saved} {...hint(saved ? `Remove from ${boardName(tb)}` : tb ? `Save to ${boardName(tb)}` : "Save to a board", "save")} onClick={() => quickSave([it.id])}>
         {saved ? "Saved" : "Save"}
       </Button>
     </div>
   );
 }
 
-function Panel({ it, media, version, title, focusAt }: { it: ItemDetail; media: MediaRef; version?: number; title: string; focusAt?: { at: number } }) {
-  const board = useMoody(s=>s.route.name === "board" ? s.board : null);
+function Panel({ it, title }: { it: ItemDetail; title: string }) {
   const { flag, failed, dislikeFailed } = useRating(it);
-  const focusComment = useMoody(s => s.detail?.focusComment);
-  const [note, setNote] = useState(it.note || "");
   const [tag, setTag] = useState("");
-  useEffect(() => setNote(it.note || ""), [it.id, it.note]);
   const style = it.kind === "song" && typeof it.meta?.style === "string" ? it.meta.style.split(/,\s*/).filter(Boolean).slice(0, 10) : [];
-  const icon = "size-8 text-muted-foreground hover:text-foreground";
+  const icon = "text-muted-foreground";
   return (
-    <aside className="flex flex-col gap-1 overflow-y-auto border-l p-5 max-md:border-l-0">
+    <aside className="flex flex-col gap-1 border-l p-5 max-md:border-l-0 md:overflow-y-auto">
       <div className="mb-4 flex items-center gap-2">
         <Button size="icon" aria-pressed={flag === 1} aria-label="Like"
-          title={failed ? "Couldn’t save. Click to try again" : flag === 1 ? "Unlike" : "Like (L)"}
+          {...(failed ? hint("Couldn’t save. Click to try again") : flag === 1 ? hint("Unlike", "unrate") : hint("Like", "like"))}
           aria-description={failed ? "Couldn’t save. Try again." : undefined}
-          onClick={() => setFlag(it.id, 1)} className="like-button relative bg-surface hover:bg-surface-2 aria-pressed:bg-surface">
+          onClick={() => setFlag(it.id, 1)} className="like-button relative">
           <Heart />
           {failed && <span className="like-error" aria-hidden>!</span>}
         </Button>
-        <Button size="icon" aria-pressed={flag === -1} title={dislikeFailed ? "Couldn’t save. Click to try again" : "Dislike (D)"} onClick={() => setFlag(it.id, -1)}
-          className="relative bg-surface hover:bg-surface-2 aria-pressed:bg-surface aria-pressed:text-brand"><ThumbsDown />{dislikeFailed && <span className="like-error" aria-hidden>!</span>}</Button>
+        <Button size="icon" aria-pressed={flag === -1} aria-label="Dislike" {...(dislikeFailed ? hint("Couldn’t save. Click to try again") : flag === -1 ? hint("Remove dislike", "unrate") : hint("Dislike", "dislike"))} onClick={() => setFlag(it.id, -1)}
+          className="relative aria-pressed:text-ink aria-pressed:[&_svg]:fill-current"><ThumbsDown />{dislikeFailed && <span className="like-error" aria-hidden>!</span>}</Button>
         <span className="flex-1" />
         <SaveBar it={it} />
       </div>
       <div className="flex items-center gap-2">
-        <b className="font-semibold">{kindName(it.kind)}</b>
+        <b className="font-medium text-ink">{kindName(it.kind)}</b>
         <span className="text-sm text-muted-foreground">{ago(it.created_at)}</span>
         <span className="ml-auto flex gap-0.5">
-          {it.url && <Button asChild variant="ghost" size="icon-sm" className={icon}><a href={it.url} target="_blank" rel="noopener" title={it.url.includes("suno") ? "Open on Suno" : it.url.includes("poetry") ? "Open in Poetry Studio" : "Open link"}><ExternalLink /></a></Button>}
-          {it.thread && <Button asChild variant="ghost" size="icon-sm" className={icon}><a href={it.thread} title="Thread that made it"><MessageSquare /></a></Button>}
-          {it.path && <Button asChild variant="ghost" size="icon-sm" className={icon}><a href={fileUrl(it.id)} download title="Download file"><Download /></a></Button>}
+          {it.url && <Button asChild variant="ghost" size="icon-sm" className={icon}><a href={it.url} target="_blank" rel="noopener" {...hint(it.url.includes("suno") ? "Open on Suno" : it.url.includes("poetry") ? "Open in Poetry Studio" : "Open link")}><ExternalLink /></a></Button>}
+          {it.path && <Button asChild variant="ghost" size="icon-sm" className={icon}><a href={fileUrl(it.id)} download {...hint("Download file")}><Download /></a></Button>}
         </span>
       </div>
-      <h2 className="mt-3 mb-1 text-xl font-medium tracking-tight [overflow-wrap:anywhere]">{title}</h2>
+      <h2 className="mt-3 mb-1 text-xl font-medium tracking-tight text-ink [overflow-wrap:anywhere]">{title}</h2>
       <div className="text-sm text-muted-foreground">
-        {it.project && <><a href="#" onClick={(e) => { e.preventDefault(); goProject(it.project!); }} className="hover:text-brand-text">{it.project}</a> · </>}
+        {it.project && <><a href="#" onClick={(e) => { e.preventDefault(); goProject(it.project!); }} className="hover:text-ink hover:underline">{it.project}</a> · </>}
         {new Date(it.created_at).toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })}
+        {it.thread && <> · <a href={it.thread} title="Thread that made it" className="whitespace-nowrap hover:text-ink hover:underline">Thread&nbsp;<ArrowUpRight aria-hidden className="inline size-[1em]" /></a></>}
       </div>
       {it.kind === "song" && it.body && <div className="mt-3 max-h-[34vh] overflow-y-auto pr-1 leading-[1.55] whitespace-pre-wrap">{it.body}</div>}
       {(style.length > 0 || it.tags.length > 0) && (
@@ -136,21 +135,8 @@ function Panel({ it, media, version, title, focusAt }: { it: ItemDetail; media: 
           ))}
         </div>
       )}
-      {board && (
-        <Comments key={version ?? it.id} board={board} version={version} autoFocus={focusComment} focusAt={focusAt}
-          ids={version == null ? [it.id] : undefined} player={() => media.current} />
-      )}
-      <label htmlFor="noteIn" className="mt-3 text-sm text-muted-foreground">Library note</label>
-      <Textarea
-        id="noteIn"
-        value={note}
-        onChange={(e) => setNote(e.target.value)}
-        onBlur={() => { if (note !== (it.note || "")) saveNote(it.id, note); }}
-        placeholder="Note to future you: why this one matters"
-        className="mt-3 min-h-18 rounded-sm border-transparent bg-surface focus-visible:bg-background"
-      />
       <div className="mt-auto flex flex-col gap-2 pt-5">
-        <h4 className="m-0 font-semibold">Saved to</h4>
+        <h4 className="m-0 text-sm font-medium text-ink">Saved to</h4>
         <div className="flex flex-wrap gap-1">
           {it.boards.length ? it.boards.map((b) => (
             <Badge key={b.id} variant="muted">
@@ -160,16 +146,16 @@ function Panel({ it, media, version, title, focusAt }: { it: ItemDetail; media: 
             </Badge>
           )) : <span className="text-muted-foreground">No board yet</span>}
         </div>
-        <h4 className="m-0 font-semibold">Tags</h4>
+        <h4 className="m-0 text-sm font-medium text-ink">Tags</h4>
         <Input
           id="tagIn"
           value={tag}
           onChange={(e) => setTag(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter" && tag.trim()) { addTag(it.id, tag.trim()); setTag(""); } }}
           placeholder="Add a tag and press Enter"
-          className="h-8 rounded-full border-transparent bg-surface text-sm focus-visible:bg-background"
+          className="h-8 text-sm"
         />
-        {it.path && <div className="mt-2 text-xs text-faint [overflow-wrap:anywhere]">{it.path}</div>}
+        {it.path && <div className="mt-2 font-mono text-[11px] text-faint [overflow-wrap:anywhere]">{it.path}</div>}
       </div>
     </aside>
   );
@@ -183,12 +169,12 @@ function Filmstrip() {
   const near = items.slice(Math.max(0, idx - 12), idx + 13);
   useEffect(() => { ref.current?.querySelector("[data-on=true]")?.scrollIntoView({ block: "center" }); }, [key]);
   return (
-    <div ref={ref} className="flex flex-col items-center gap-1 overflow-y-auto border-l px-2 py-3 [scrollbar-width:none] max-md:hidden">
+    <div ref={ref} className="flex flex-col items-center gap-2 overflow-y-auto border-l px-2 py-3 [scrollbar-width:none] max-md:hidden">
       {near.map((n) => {
         const on = keyOf(n) === key;
         return (
           <button key={keyOf(n)} type="button" data-on={on} onClick={() => openDetail(n.id, keyOf(n))}
-            className={cn("size-16 flex-none overflow-hidden rounded-sm bg-surface opacity-55 transition-opacity hover:opacity-100", on && "opacity-100 ring-2 ring-brand")}>
+            className={cn("size-16 flex-none overflow-hidden bg-surface opacity-55 transition-opacity hover:opacity-100", on && "opacity-100 outline-1 outline-offset-2 outline-ink")}>
             <MiniThumb item={n} chars={90} textClassName="p-1 text-[6px]" />
           </button>
         );
@@ -202,7 +188,14 @@ export function DetailView() {
   const it = useMoody((s) => s.detailItem);
   const media = useRef<HTMLAudioElement & HTMLVideoElement>(null);
   const board = useMoody((s) => s.route.name === "board" ? s.board : null);
-  const [comment, setComment] = useState<{ target: typeof detail; at: number }>();
+  const [pin, setPin] = useState<number>(); // where the comment being written sits on the video's timeline
+  // A draft's comments belong to its board. Anything else carries its own, wherever it is opened from.
+  const version = detail?.version, asset = detail && version == null ? detail.id : null;
+  const notes = useComments((s) =>
+    version != null ? (s.board === board ? s.notes : NO_NOTES) : s.item === asset ? s.itemNotes : NO_NOTES);
+  useEffect(() => {
+    if (asset) void loadItemNotes(asset);
+  }, [asset]);
   const name = useMoody((s) => s.boards.find((b) => b.id === s.board)?.name ?? s.boardData?.name);
   if (!detail) return null;
   const draft = detail.version != null;
@@ -210,14 +203,23 @@ export function DetailView() {
   const position = board && detail.version != null ? positionKey(board, detail.version) : undefined;
   return (
     <div role="dialog" aria-modal="true" aria-label={title}
-      className={cn("fixed inset-0 z-40 grid bg-background max-md:grid-cols-1 max-md:grid-rows-[55vh_auto] max-md:overflow-y-auto",
+      className={cn("fixed inset-0 z-40 grid bg-background max-md:grid-cols-1 max-md:grid-rows-[auto_auto] max-md:overflow-y-auto",
         draft ? "md:grid-cols-[minmax(0,1fr)_340px]" : "md:grid-cols-[minmax(0,1fr)_340px_80px]")}>
-      {it ? <Stage it={it} media={media} position={position}
-        onComment={board ? (at) => setComment({ target: detail, at }) : undefined} /> : <div />}
-      <Button size="icon" title="Close (Esc)" aria-label="Close" onClick={closeDetail}
-        className={cn("absolute top-4 right-4 z-10 bg-surface hover:bg-surface-2", draft ? "md:right-[356px]" : "md:right-[436px]")}><X /></Button>
-      {it ? <Panel it={it} media={media} version={detail.version} title={title}
-        focusAt={comment?.target === detail ? comment : undefined} /> : <aside className="border-l" />}
+      <div className="flex min-w-0 flex-col md:min-h-0 md:overflow-y-auto">
+        {it ? <Stage it={it} media={media} position={position}
+          marks={notes.filter((n) => n.version === version)} draftAt={pin} /> : <div />}
+        {it && (
+          // The comment line and the comments, under the work they are about. A video's line up with its timeline.
+          <div className={cn("px-8 pb-8", it.kind !== "video" && "mx-auto w-full max-w-3xl")}>
+            <Comments key={version ?? it.id} board={board ?? undefined} version={version} autoFocus={detail.focusComment}
+              linked={draft} onAt={setPin}
+              ids={draft ? undefined : [it.id]} player={() => media.current} />
+          </div>
+        )}
+      </div>
+      <Button size="icon" {...hint("Close", "close")} aria-label="Close" onClick={closeDetail}
+        className={cn("absolute top-4 right-4 z-10 bg-background", draft ? "md:right-[356px]" : "md:right-[436px]")}><X /></Button>
+      {it ? <Panel it={it} title={title} /> : <aside className="border-l" />}
       {!draft && <Filmstrip />}
     </div>
   );

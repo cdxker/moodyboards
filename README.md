@@ -6,19 +6,19 @@ The server is Node's standard library only. The page is a React app in `web/` (V
 
 ## Using it
 
-The sidebar has two places, **Organize** (the whole library) and **Moodboards** (every board as a card), plus the board tree. `[` hides and shows the sidebar. Organize and every board use the same gallery, toolbar and selection bar.
+The sidebar has two places, **Organize** (the whole library) and **Moodboards** (every board as a card), plus the board tree. `[` hides and shows the sidebar, `T` switches light and dark, and `G` then `O` or `G` then `M` goes to Organize or Moodboards. Organize and every board use the same gallery, top strip (search, Liked, Filter, Sort, layout) and selection bar. A board has no header of its own: it opens straight into the work.
 
-- **Like or dislike.** That's the only rating. The heart on a tile likes it, `L` likes, `D` dislikes and `U` clears. **Liked** in the toolbar shows only liked work. Agents never like or dislike anything.
-- **Layout and size.** The buttons at the top right switch between **Staggered** (Pinterest columns), **Square** (an even grid of square crops) and **Full** (even rows, every picture whole at one height per row). The chevron menu also sets the size: Tiny, Small, Medium or Large. Your choice is remembered.
+- **Like or dislike.** That's the only rating. The heart on a tile likes it, `L` likes, `D` dislikes and `U` clears. **Liked** in the toolbar, or `Shift+L`, shows only liked work. Agents never like or dislike anything.
+- **Layout and size.** The buttons at the top right, or `1`, `2` and `3`, switch between **Staggered** (Pinterest columns), **Square** (an even grid of square crops) and **Full** (even rows, every picture whole at one height per row). The chevron menu also sets the size: Tiny, Small, Medium or Large. Your choice is remembered.
 - **Loading.** Every tile's size is known before its picture arrives, from the measured width and height or a blurred 16px preview, so tiles never jump. Pictures fade in over the blur, and the next page loads before you reach the bottom.
-- **Filter and sort.** Search with `/`. **Filter** narrows by kind, project and tag. **Sort** has Newest, Oldest and Shuffle (Shuffle again reseeds the order). Boards add Board order, where you can drag tiles to rearrange them.
-- **Select.** Use the circle on a tile, shift-click or ctrl-click, `X` on the focused tile, or `Ctrl+A`. The selection bar can like, save to a board, move, remove from this board, or **Copy link**.
-- **Selection links.** **Copy link** makes `http://moody.localhost/s/<id>` without touching any board, for showing a few examples to an agent. A browser opens it as a gallery. curl gets a plain-text list with titles, paths and image URLs, and MCP agents read it with `get_selection`.
-- **Boards, projects and sections.** A board can hold sections, which are boards themselves, so a project like *Out of This Skin* can have Theme, Characters / Drummer, Characters / Siren, Room, Storyboard and Resources. A project page shows every section in order under its own header, and the breadcrumb and section chips move between them. Drag a board in the sidebar onto another to nest it, or use **Move** on the board header. Renamed boards keep their old names as aliases, so older scripts still find them.
-- **Save.** `B` saves to the last board you used. `S` opens the picker, which searches boards by name or path and can create a new board.
-- **Detail view.** `E`, `Enter` or `Space` opens a tile, arrows or `J`/`K` step through, `Esc` or `G` goes back. It holds the note, tags, boards and links for the item.
+- **Filter and sort.** Search with `/`. **Filter**, or `F`, opens a floating panel to narrow by kind, project and tag, and shows a count while any are on. `Shift+F` clears them. Each is a list with counts and a check on the one that is on, and a long list has a field to search it. In Organize the lists cover the library. On a board, in its History or on a shared selection they hold only what is there, and each count is what choosing that row would show with search, Liked and the other filters left as they are. **Audio** covers both Suno songs and final mixes. **Sort** has Newest, Oldest and Shuffle (Shuffle again reseeds the order). Boards add Board order, where you can drag tiles to rearrange them.
+- **Select.** Shift-click or ctrl-click any tile to start selecting, or use the square on a tile, `X`, or `Ctrl+A`. While anything is selected a plain click picks more, and shift-click picks everything between. A selected picture steps back inside a gray frame. The selection bar floats over the bottom of the page: icons like, copy a link, comment and remove from this board, **Move to…** and **Select all** stay words, and **Save to board** is the one filled button.
+- **Selection links.** The link icon in the selection bar makes `http://moody.localhost/s/<id>` without touching any board, for showing a few examples to an agent. A browser opens it as a gallery. curl gets a plain-text list with titles, paths and image URLs, and MCP agents read it with `get_selection`.
+- **Boards, projects and sections.** A board can hold sections, which are boards themselves, so a project like *Out of This Skin* can have Theme, Characters / Drummer, Characters / Siren, Room, Storyboard and Resources. A project page shows every section in order under its own header, and the sidebar tree moves between them. Drag a board in the sidebar onto another to nest it. The **⋯** on a board in the sidebar (or a right click) has Rename, description, Add section, Move to, Export PDF, Send to reMarkable and Delete. Renamed boards keep their old names as aliases, so older scripts still find them.
+- **Save.** `B` saves to the last board you used. `S` opens the picker, which searches boards by name or path and can create a new board. On a board, `M` moves the selection to another board or section.
+- **Detail view.** `E` opens the tile under the pointer, `Enter` or `Space` the one the arrows are on. Arrows or `J`/`K` step through, and `Esc` or `G` goes back. `Space` plays or pauses a video, `M` mutes it and `F` makes it fullscreen. The panel on the right holds the item's tags, boards and links. A one-line comment box and the item's comments sit under the picture or player. `C` puts the caret in it and `Enter` posts. In any grid, the speech bubble on a tile, or `C` over it, opens a small comment card on the tile, so a remark does not need the item opened large. A comment belongs to the item, so it shows in Organize and on every board that holds the item (see `REVIEW.md`).
 - **Image zoom.** Click or tap the picture to zoom in or return to fit. Scroll or pinch to zoom around a point, then drag to pan. The − and + buttons zoom from the center. Click the percentage to fit the whole picture again.
-- `?` lists every shortcut.
+- **Keys and hints.** A key acts on the selection, or the item open large, or else the tile under the pointer or the one the arrows are on: rest on a picture and press `L`. Rest on any control and a hint says what it is and which keys do the same. The first hint waits a moment and fades in. While one is showing, the next is there at once. `?` opens a panel that lists every shortcut and finds one as you type.
 
 ## Run
 
@@ -47,9 +47,9 @@ npm run build        # tsc -b && vite build → web/dist (index.html, design.htm
 
 To try changes without touching the real library, run a second server on a copy of the data (`MOODY_DATA=<copy> PORT=5232 node server.mjs`) and start the dev server with `MOODY_API=http://127.0.0.1:5232`.
 
-- `src/index.css` is the design system: the MoodyBoards palette for light and dark, mapped onto shadcn's variables (`--primary` is the brand colour, `--accent` the hover surface), plus the type scale, radii, shadows and easing. Components take their look only from these tokens, never a one-off colour, size or radius.
-- `src/components/ui/` holds the shadcn components, added with `npx shadcn@latest add <name>` and then restyled (pill buttons, three control heights, the brand check in menus). Everything else in `src/components/` is MoodyBoards: the sidebar and board tree, top bar, filters, gallery and tiles, board header, boards page, detail view, board picker and dialogs.
-- `src/lib/store.ts` is one zustand store with every action: routing, loading, selection, likes, boards and sections. `src/lib/layout.ts` is the pure gallery layout (Staggered, Square and Full), and `src/hooks/use-keyboard.ts` has the shortcuts.
+- `src/index.css` is the design system: black, white and neutral grays for light and dark, mapped onto shadcn's variables (`--primary` is ink, `--accent` the hover surface), with Space Grotesk for the interface, Newsreader for poems and JetBrains Mono for values, plus the type scale, radii, shadows and easing. Components take their look only from these tokens, never a one-off colour, size or radius.
+- `src/components/ui/` holds the shadcn components, added with `npx shadcn@latest add <name>` and then restyled (controls as words, 1px boxes, 2px corners). Everything else in `src/components/` is MoodyBoards: the sidebar and board tree, top bar, filters, gallery and tiles, board menu, boards page, detail view, board picker and dialogs.
+- `src/lib/store.ts` is one zustand store with every action: routing, loading, selection, likes, boards and sections. `src/lib/layout.ts` is the pure gallery layout (Staggered, Square and Full), `src/lib/shortcuts.ts` lists every shortcut once, `src/hooks/use-keyboard.ts` acts on that list, and `src/components/Hints.tsx` draws the hints. To give a control a hint, spread `hint("Name", "shortcutId")` on it in place of a `title`.
 - Routes are the old hashes, so links keep working: `#organize`, `#boards`, `#board/<id>`, `#item/<id>`, `#design`, and `/s/<id>` for selections. Preferences keep their `moody:*` keys in localStorage.
 - `src/design/DesignPage.tsx` is the design system page, built as `design.html`.
 
@@ -59,10 +59,10 @@ The previous plain-JavaScript page is kept in `legacy-public/` for reference. No
 
 A rescan runs on start, every 15 minutes, and when you click **Rescan**. Scanners add new items or refresh existing ones. They never change likes, notes, tags or boards.
 
-- **Clips**: every Suno clip in each project's `clips.json`, with that draft's lyrics and the style. A clip whose id appears in a downloaded file's name plays from that file. Otherwise it opens on Suno.
+- **Audio, songs** (`song`): every Suno clip in each project's `clips.json`, with that draft's lyrics and the style. A clip whose id appears in a downloaded file's name plays from that file. Otherwise it opens on Suno.
 - **Videos**: mp4, mov and webm files over 150 KB in finished-work folders (`build`, `delivery`, `outputs`, `out`, `renders`, `email`, `final`, …). Duplicate copies of the same file are skipped.
 - **Images**: Midjourney plates, stills, refs, inspo and covers. Numbered frame sequences are skipped.
-- **Audio**: final mixes in `out`, `outputs`, `final`, … that aren't a single clip, such as extend chains and masters. Stems and previews are skipped.
+- **Audio, mixes** (`audio`): final mixes in `out`, `outputs`, `final`, … that aren't a single clip, such as extend chains and masters. Stems and previews are skipped.
 - **Poems**: Poetry Studio poems and pages with text. These are read from the local D1 SQLite in read-only mode and link to `poetry.localhost/?open=<id>`.
 
 - **Emails**: what agents email him, see below.
@@ -89,6 +89,7 @@ Endpoint: `POST http://moody.localhost/mcp` (Streamable HTTP, JSON responses). I
 Tools: `search_items`, `get_item`, `add_item`, `annotate_item`, `list_boards`, `get_board`, `create_board`, `move_board`, `add_to_board`, `remove_from_board`, `export_board`, `get_selection`, `reindex`.
 
 - Call `add_item` with a path or link and the thread link, and finished work lands in the library with a link back to the conversation that made it.
+- `get_item` includes Denzell's comments on the item. A comment belongs to the item, wherever he wrote it. `watch_board` (see `REVIEW.md`) follows a board's new comments: on its drafts and on every item it holds.
 - Boards are named by id, by name, or by path with a spaced slash: `"Out of This Skin / Storyboard"`. `add_item` and `add_to_board` create any missing boards along a path. A plain name means a top-level board first, then an alias, then a section only if exactly one has that name.
 - `get_board` with `deep: true` returns a project with every section's items. `list_boards` returns each board's path, parent and total.
 - `search_items` takes `kind: "email"` for agent delivery emails.

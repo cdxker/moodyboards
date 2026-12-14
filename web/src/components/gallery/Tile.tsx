@@ -1,16 +1,19 @@
-// The one tile, used by every gallery: a select circle, a comment button, a heart, and the title on hover (a caption field on boards).
-// Its box comes from lib/layout.ts, so it is placed at its final size before its picture loads. The picture
-// fades in over a blurred 16px preview; a picture seen once shows at once on any redraw.
+// The one tile, used by every gallery: a square-cornered picture with its title underneath (a caption you can edit
+// on boards), and small controls for selection, commenting (a card on the tile, TileComment) and liking. Its box comes from lib/layout.ts, so it is placed at its final size before its picture loads. The picture
+// fades in over a blurred 16px preview; a picture seen once shows at once on any redraw. A selected tile's picture
+// steps back inside its own frame, so the frame shows around it as a gray mat.
 import { memo, useRef, useState } from "react";
 import { useComments } from "../Comments";
 import { Check, Heart, MessageSquare, Play } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { fileUrl, thumbUrl } from "@/lib/api";
 import { kindName } from "@/lib/format";
-import type { Box } from "@/lib/layout";
+import { CAP_H, type Box } from "@/lib/layout";
 import type { Item } from "@/lib/types";
+import { hint } from "@/lib/shortcuts";
 import { learnRatio, openDetail, seenPics, setCaption, toggleLike, toggleSel, useMoody, useRating } from "@/lib/store";
 import { SoundArt } from "@/components/media";
+import { TileComment } from "./TileComment";
 
 export interface TileProps {
   item: Item;
@@ -30,18 +33,19 @@ export interface TileProps {
   onDragEnd?: () => void;
 }
 
-/** A small round chip on top of a picture. Every control on a picture is this one size. */
-const chip = "absolute top-2.5 grid size-8 place-items-center rounded-full bg-media-chip text-on-media backdrop-blur-sm transition-[opacity,background-color] hover:bg-media-chip-hover";
+/** A small paper square on top of a picture: select on the left, comment and like on the right. */
+const mark = "absolute top-2 grid size-6 place-items-center rounded-xs bg-background text-ink opacity-0 transition-opacity group-hover/tile:opacity-100 focus-visible:opacity-100";
 
 function TileImpl(p: TileProps) {
   const { item: it, tileKey, box } = p;
   const { flag, failed } = useRating(it);
-  const board = useMoody(s=>s.route.name==="board"?s.board:null);
-  const count = useComments(s=>board===s.board?s.notes.filter(n=>n.ids.includes(it.id)).length:0);
+  const count = useComments((s) => s.counts[it.id] || 0); // comments on this asset, from anywhere
   const [loaded, setLoaded] = useState(() => seenPics.has(it.id));
   const [settled, setSettled] = useState(() => seenPics.has(it.id)); // blur layer gone
   const [broken, setBroken] = useState(false);
   const [cap, setCap] = useState(it.caption || "");
+  const [commenting, setCommenting] = useState(false);
+  const bubble = useRef<HTMLButtonElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const previewBar = useRef<HTMLSpanElement>(null);
 
@@ -56,13 +60,17 @@ function TileImpl(p: TileProps) {
 
   const onClick = (e: React.MouseEvent) => {
     if ((e.target as HTMLElement).closest("input,button,video[controls],audio")) return;
-    if (p.selecting) return toggleSel(tileKey, e.shiftKey);
+    // Shift, Ctrl or Cmd picks a tile from anywhere. Once anything is picked, a plain click picks too.
+    if (p.selecting || e.shiftKey || e.ctrlKey || e.metaKey) return toggleSel(tileKey, e.shiftKey);
     useMoody.setState({ focus: tileKey });
     videoRef.current?.pause();
     openDetail(it.id, tileKey);
   };
 
   const hasPreview = !!it.lqip && !settled;
+  // How far a selected picture steps back: a mat of about 8% of its short side, never under 10px or over 24px.
+  const short = Math.min(box.w, box.h - CAP_H);
+  const inset = 1 - (2 * Math.min(24, Math.max(10, short * 0.08))) / short;
   let media: React.ReactNode;
   if (it.kind === "video") {
     media = <>
@@ -71,29 +79,28 @@ function TileImpl(p: TileProps) {
         onTimeUpdate={({ currentTarget: v }) => {
           if (previewBar.current && v.duration) previewBar.current.style.transform = `scaleX(${v.currentTime / v.duration})`;
         }} />
-      <span className="pointer-events-none absolute bottom-2 left-2 grid size-8 place-items-center rounded-full bg-media-chip text-on-media group-hover/tile:opacity-0">
+      <span className="pointer-events-none absolute bottom-2 left-2 grid size-6 place-items-center rounded-xs bg-background text-foreground group-hover/tile:opacity-0">
         <Play className="size-3 fill-current" />
       </span>
-      <span className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-0.5 bg-background opacity-0 group-hover/tile:opacity-100">
+      <span className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 bg-background opacity-0 group-hover/tile:opacity-100">
         <span ref={previewBar} className="block size-full origin-left [transform:scaleX(0)] bg-foreground" />
       </span>
     </>;
   } else if (it.kind === "poem") {
     media = (
-      <div className="relative h-full overflow-hidden bg-paper px-6 pt-[60px] pb-6 font-serif text-lg leading-[1.55] whitespace-pre-wrap text-ink after:absolute after:inset-x-0 after:bottom-0 after:h-18 after:bg-linear-to-b after:from-transparent after:to-paper">
-        {it.title && <b className="mb-3 block font-sans text-sm font-semibold text-ink/60">{it.title.slice(0, 60)}</b>}
-        {(it.body || "").slice(0, 700)}
+      <div className="relative h-full overflow-hidden bg-surface px-5 py-5 font-serif text-[15px] leading-[1.55] whitespace-pre-wrap text-foreground after:absolute after:inset-x-0 after:bottom-0 after:h-14 after:bg-linear-to-b after:from-transparent after:to-surface">
+        {(it.body || it.title || "").slice(0, 700)}
       </div>
     );
   } else if (it.kind === "email") {
     media = (
-      <div className="relative h-full overflow-hidden bg-surface px-5 pt-[60px] pb-5 text-sm leading-normal whitespace-pre-line [overflow-wrap:anywhere] after:absolute after:inset-x-0 after:bottom-0 after:h-14 after:bg-linear-to-b after:from-transparent after:to-surface">
-        <b className="mb-2 block text-md font-semibold">{(it.title || "Email").slice(0, 90)}</b>
+      <div className="relative h-full overflow-hidden border bg-background p-4 text-xs leading-normal whitespace-pre-line text-muted-foreground [overflow-wrap:anywhere] after:absolute after:inset-x-0 after:bottom-0 after:h-12 after:bg-linear-to-b after:from-transparent after:to-background">
+        <b className="mb-2 block text-sm font-medium text-ink">{(it.title || "Email").slice(0, 90)}</b>
         {(it.body || "").slice(0, 360)}
       </div>
     );
   } else if ((it.kind === "audio" && !it.thumb_url) || broken) {
-    media = <SoundArt iconClassName="size-12 max-h-12 max-w-12" />;
+    media = <SoundArt />;
   } else {
     media = (
       <img
@@ -113,92 +120,101 @@ function TileImpl(p: TileProps) {
     if (p.captionBoard && cap !== (it.caption || "")) setCaption(it.id, p.captionBoard, cap);
   };
 
-  return (
+  return (<>
     <div
       data-key={tileKey}
       data-id={it.id}
       draggable={p.draggable || undefined}
       onClick={onClick}
+      // Shift-click would also stretch the browser's text selection across the gallery.
+      onMouseDown={(e) => { if (e.shiftKey && !(e.target as HTMLElement).closest("input")) e.preventDefault(); }}
       onMouseEnter={() => videoRef.current?.play().catch(() => {})}
       onMouseLeave={() => videoRef.current?.pause()}
       onDragStart={p.draggable ? () => p.onDragStart?.(it.id) : undefined}
       onDragOver={p.onDragOverTile ? (e) => { e.preventDefault(); p.onDragOverTile!(tileKey); } : undefined}
       onDrop={p.onDropTile ? (e) => { e.preventDefault(); p.onDropTile!(it.id); } : undefined}
       onDragEnd={p.onDragEnd}
-      style={{
-        width: box.w,
-        height: box.h,
-        transform: `translate(${box.x}px,${box.y}px)`,
-        backgroundImage: hasPreview ? `url(${it.lqip})` : undefined,
-      }}
-      className={cn(
-        "group/tile absolute top-0 left-0 overflow-hidden bg-surface bg-cover bg-center bg-no-repeat",
-        p.selecting ? "cursor-pointer" : p.draggable ? "cursor-grab" : "cursor-zoom-in",
-        hasPreview && "blur-preview",
-        p.focused && "outline-2 -outline-offset-2 outline-foreground",
-        p.selected && "outline-3 -outline-offset-3 outline-brand",
-        p.dragOver && "outline-2 -outline-offset-2 outline-dashed outline-brand",
-      )}
+      style={{ width: box.w, height: box.h, transform: `translate(${box.x}px,${box.y}px)` }}
+      className={cn("group/tile absolute top-0 left-0", p.selecting ? "cursor-pointer" : p.draggable ? "cursor-grab" : "cursor-zoom-in")}
     >
-      {media}
-      <button
-        type="button"
-        onClick={(e) => { e.stopPropagation(); toggleSel(tileKey, e.shiftKey); }}
-        title="Select (X)"
-        aria-label="Select"
-        aria-pressed={p.selected}
-        className={cn(chip, "left-2.5", p.selected ? "bg-brand opacity-100 hover:bg-brand" : "opacity-0 group-hover/tile:opacity-100", p.selecting && "opacity-100", p.focused && "opacity-100")}
+      <div
+        style={{ height: box.h - CAP_H }}
+        className={cn(
+          "relative outline-1 outline-offset-4 outline-transparent transition-[outline-color,background-color] group-hover/tile:outline-line-strong",
+          commenting && "outline-line-strong",
+          p.selected && "bg-surface-2 group-hover/tile:outline-transparent",
+          p.focused && "outline-muted-foreground group-hover/tile:outline-muted-foreground",
+          p.dragOver && "outline-2 outline-dashed outline-ink",
+        )}
       >
-        {p.selected ? <Check className="size-[18px] [stroke-width:2.25]" /> : <span className="size-[18px] rounded-full border-2 border-on-media" />}
-      </button>
-      {board && it.kind === "image" && (
+        <div
+          style={{ backgroundImage: hasPreview ? `url(${it.lqip})` : undefined, transform: p.selected ? `scale(${inset})` : undefined }}
+          className={cn("absolute inset-0 overflow-hidden bg-surface bg-cover bg-center bg-no-repeat transition-transform duration-200 ease-moody", hasPreview && "blur-preview")}
+        >
+          {media}
+        </div>
         <button
           type="button"
-          title="Add a comment"
+          onClick={(e) => { e.stopPropagation(); toggleSel(tileKey, e.shiftKey); }}
+          {...hint(p.selected ? "Unselect" : "Select", "select")}
+          aria-label="Select"
+          aria-pressed={p.selected}
+          className={cn(mark, "left-2 after:absolute after:-inset-2", (p.selecting || p.focused) && "opacity-100", p.selected && "bg-ink text-background")}
+        >
+          {p.selected && <Check className="size-3.5 [stroke-width:2.25]" />}
+        </button>
+        <button
+          ref={bubble}
+          type="button"
+          data-comment-button
+          {...hint("Comment", "comment")}
           aria-label="Add a comment"
           aria-haspopup="dialog"
-          className={cn(chip, "right-12.5 z-10 opacity-0 group-hover/tile:opacity-100 focus-visible:opacity-100", p.focused && "opacity-100")}
+          aria-expanded={commenting}
+          className={cn(mark, "right-10 after:absolute after:-inset-1", (p.focused || commenting) && "opacity-100", commenting && "bg-ink text-background")}
           onClick={(e) => {
             e.stopPropagation();
-            void openDetail(it.id, tileKey, undefined, true);
+            setCommenting(!commenting);
           }}
         >
-          <MessageSquare className="size-[18px]" />
+          <MessageSquare className="size-3.5" />
         </button>
-      )}
-      <button
-        type="button"
-        onClick={(e) => { e.stopPropagation(); toggleLike(it.id); }}
-        title={failed ? "Couldn’t save. Click to try again" : flag === 1 ? "Unlike" : "Like (L)"}
-        aria-label="Like"
-        aria-description={failed ? "Couldn’t save. Try again." : undefined}
-        aria-pressed={flag === 1}
-        className={cn(chip, "like-button right-2.5 z-10 opacity-0 group-hover/tile:opacity-100 focus-visible:opacity-100", (p.focused || flag === 1 || failed) && "opacity-100")}
-      >
-        <Heart className="size-[18px]" />
-        {failed && <span className="like-error" aria-hidden>!</span>}
-      </button>
-      <div className={cn(
-        "absolute inset-x-0 bottom-0 flex items-baseline gap-2 bg-linear-to-t from-black/60 to-transparent px-3 pt-8 pb-3 text-sm font-medium text-on-media opacity-0 transition-opacity group-hover/tile:opacity-100",
-        p.focused && "opacity-100",
-      )}>
+        <button
+          type="button"
+          onClick={(e) => { e.stopPropagation(); toggleLike(it.id); }}
+          {...(failed ? hint("Couldn’t save. Click to try again") : flag === 1 ? hint("Unlike", "unrate") : hint("Like", "like"))}
+          aria-label="Like"
+          aria-description={failed ? "Couldn’t save. Try again." : undefined}
+          aria-pressed={flag === 1}
+          className={cn(mark, "like-button right-2 after:absolute after:-inset-2 after:-left-1", (p.focused || flag === 1 || failed) && "opacity-100")}
+        >
+          <Heart className="size-3.5" />
+          {failed && <span className="like-error" aria-hidden>!</span>}
+        </button>
+      </div>
+      <div className="flex h-7 items-end gap-2 text-xs text-muted-foreground transition-colors group-hover/tile:text-ink">
         {p.captionBoard ? (
           <input
             value={cap}
+            aria-label="Caption"
             onChange={(e) => setCap(e.target.value)}
             onBlur={commitCaption}
             onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
             placeholder={it.title || "Untitled"}
-            className="min-w-0 flex-1 border-0 bg-transparent text-sm font-medium text-on-media outline-none placeholder:text-on-media/70"
+            className="min-w-0 flex-1 truncate border-0 bg-transparent p-0 outline-none placeholder:text-inherit focus:text-ink focus:underline focus:decoration-1 focus:underline-offset-4 focus-visible:outline-none"
           />
         ) : (
-          <span className="min-w-0 flex-1 truncate">{it.title || "Untitled"}</span>
+          <span className="min-w-0 flex-1 truncate" title={it.title || undefined}>{it.title || "Untitled"}</span>
         )}
         {count>0 && <span className="flex items-center gap-1 text-xs" aria-label={count+" comments"}><MessageSquare className="size-3"/>{count}</span>}
-        {it.kind !== "image" && <em className="flex-none text-xs not-italic opacity-75">{kindName(it.kind)}</em>}
+        {it.kind !== "image" && <span className="flex-none text-faint">{kindName(it.kind)}</span>}
       </div>
     </div>
-  );
+    {/* Beside the tile, not inside it: a click in the card is not a click on the tile. */}
+    {commenting && (
+      <TileComment id={it.id} title={it.caption || it.title || "this"} anchor={bubble} onClose={() => setCommenting(false)} />
+    )}
+  </>);
 }
 
 const same = (a: TileProps, b: TileProps) =>

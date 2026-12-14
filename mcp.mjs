@@ -4,7 +4,7 @@
 import { existsSync, statSync, readFileSync } from "node:fs";
 import { resolve, extname, basename } from "node:path";
 import * as D from "./db.mjs";
-import { publish, watchBoard } from "./review.mjs";
+import { itemNotes, publish, watchBoard } from "./review.mjs";
 import { reindex } from "./indexer.mjs";
 import { exportBoard } from "./print.mjs";
 
@@ -20,7 +20,7 @@ const slim = (it, port) => ({
 });
 
 const TOOLS = [
-  { name: "watch_board", description: "Read new comments and their files on a MoodyBoard. Pass the returned after cursor on each poll. Optionally wait up to 25 seconds. Supply your own local T3 thread UUID only to enable automatic capture of tool media into History.",
+  { name: "watch_board", description: "Read Denzell's new comments on a MoodyBoard: on its drafts, and on any item the board holds, wherever he wrote them. Each comes with its files. Pass the returned after cursor on each poll. Optionally wait up to 25 seconds. Poll between edits while you have work to do. Once you are only waiting, stop after three polls in a row with no new comments: no more polling, no background watcher, end your turn. Supply your own local T3 thread UUID only to enable automatic capture of tool media into History.",
     inputSchema: { type: "object", required: ["board"], properties: { board:{type:"string"}, after:{type:"integer",minimum:0}, waitSeconds:{type:"integer",minimum:0,maximum:25}, thread:{type:"string"} } } },
   { name: "publish_result", description: "Publish a playable draft or final to a board, keeping earlier versions. Pass a local media item ID from add_item. For a new take describe changes. For another export set sameTake to the latest take number.",
     inputSchema: { type: "object", required: ["board","id"], properties: { board:{type:"string"}, id:{type:"string"}, stage:{type:"string",enum:["Draft","Final"]},changes:{type:"string"},sameTake:{type:"integer"} } } },
@@ -33,7 +33,7 @@ const TOOLS = [
       board: { type: "string", description: "Board id or name" },
       since: { type: "string", description: "ISO date" }, until: { type: "string", description: "ISO date" },
       sort: { type: "string", enum: ["new", "old", "rating", "added", "random"] }, limit: { type: "integer", default: 30 } } } },
-  { name: "get_item", description: "Full record for one item, including full poem/lyrics/email text and which boards it is on.",
+  { name: "get_item", description: "Full record for one item, including full poem/lyrics/email text, which boards it is on, and Denzell's comments on it (newest first; at = seconds into a video or sound).",
     inputSchema: { type: "object", required: ["id"], properties: { id: { type: "string" } } } },
   { name: "add_item", description: "File something you just made for Denzell into MoodyBoards so he can find it again later. Use for every finished video, image, song file, or poem you hand him. It lands in his Inbox. Pass the thread link of the conversation that made it.",
     inputSchema: { type: "object", properties: {
@@ -113,7 +113,8 @@ async function callTool(name, a = {}, ctx) {
         since: a.since ? Date.parse(a.since) : undefined, until: a.until ? Date.parse(a.until) : undefined, sort: a.sort, limit: a.limit || 30 });
       return { total: r.total, items: r.items.map((i) => slim(i, port)) };
     }
-    case "get_item": { const it = D.getItem(a.id); if (!it) throw new Error("no such item"); return { ...slim(it, port), body: it.body, note: it.note, boards: it.boards, meta: it.meta, audio: it.audio || undefined }; }
+    case "get_item": { const it = D.getItem(a.id); if (!it) throw new Error("no such item"); return { ...slim(it, port), body: it.body, note: it.note, boards: it.boards, meta: it.meta, audio: it.audio || undefined,
+      comments: itemNotes(it.id).map((n) => ({ time: new Date(n.time).toISOString(), text: n.text, at: n.at })) }; }
     case "add_item": return slim(addItem(a), port);
     case "annotate_item": {
       const it = D.getItem(a.id); if (!it) throw new Error("no such item");

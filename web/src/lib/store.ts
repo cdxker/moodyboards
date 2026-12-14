@@ -5,7 +5,7 @@ import { create } from "zustand";
 import { toast } from "sonner";
 import { api } from "./api";
 import { copyText, plural } from "./format";
-import type { Board, BoardWithItems, Facets, Item, ItemDetail, Kind, Selection, Size, Sort, View } from "./types";
+import type { Board, BoardWithItems, Facets, Item, ItemDetail, Selection, Size, Sort, View } from "./types";
 import { SIZES } from "./layout";
 
 // ---------- preferences ----------
@@ -43,11 +43,11 @@ export const idOf = (key: string) => String(key).split(":").pop()!;
 
 export type RouteName = "organize" | "boards" | "board" | "selection" | "design";
 export interface Route { name: RouteName; arg?: string }
-export interface Filters { kind: Kind | null; project: string | null; tag: string | null; query: string }
+export interface Filters { /** one kind, or several with commas (see KIND_FILTERS) */ kind: string | null; project: string | null; tag: string | null; query: string }
 export type PickerMode = "save" | "move" | "nest";
 export interface Picker { mode: PickerMode; ids: string[]; rect: DOMRect | null }
 export type Dialog =
-  | { kind: "name"; title: string; description?: string; initial: string; confirmLabel: string; resolve: (v: string | null) => void }
+  | { kind: "name"; title: string; description?: string; initial: string; confirmLabel: string; placeholder?: string; multiline?: boolean; resolve: (v: string | null) => void }
   | { kind: "confirm"; title: string; description: string; confirmLabel: string; resolve: (ok: boolean) => void };
 
 export interface MoodyState {
@@ -74,14 +74,12 @@ export interface MoodyState {
   detailItem: ItemDetail | null;
   picker: Picker | null;
   dialog: Dialog | null;
-  boardStatus: { text: string; href?: string } | null;
   /** bumps when the board list changes shape, so the Moodboards page refetches its covers */
   boardsVersion: number;
   /** bumps when a picture teaches the layout its shape */
   naturalVersion: number;
   openedFor: string | null;
   shuffleSeed: number;
-  filtersOpen: boolean;
   keysOpen: boolean;
   // preferences
   view: View;
@@ -120,12 +118,10 @@ export const useMoody = create<MoodyState>(() => ({
   detailItem: null,
   picker: null,
   dialog: null,
-  boardStatus: null,
   boardsVersion: 0,
   naturalVersion: 0,
   openedFor: null,
   shuffleSeed: 1 + Math.floor(Math.random() * 1e6),
-  filtersOpen: false,
   keysOpen: false,
   view: prefs.get<View>("view", "masonry"),
   size: initialSize(),
@@ -160,9 +156,18 @@ export const subtreeIds = (id: string) => {
 export const isBoardLike = (r: Route) => r.name === "board" || r.name === "selection";
 export const hasSections = (s: MoodyState = get()) => !s.historyItems && s.route.name === "board" && (s.boardData?.children.length || 0) > 0;
 export const selIds = (s: MoodyState = get()) => [...new Set([...s.sel].map(idOf))];
+/** The tile under the pointer. Not state: nothing redraws as the pointer crosses the gallery. */
+let hovered: string | null = null;
+export const setHovered = (key: string | null) => { hovered = key; };
+/** The one tile a key acts on: the tile under the pointer, or else the one the arrows are on. */
+export const currentKey = (s: MoodyState = get()) => {
+  if (hovered && !document.querySelector(`[data-key="${CSS.escape(hovered)}"]`)) hovered = null; // it has left the page
+  return hovered ?? s.focus;
+};
+/** What a key or the selection bar acts on: the item open large, or the selection, or else the current tile. */
 export const targetIds = () => {
-  const s = get();
-  return s.detail ? [s.detail.id] : s.sel.size ? selIds(s) : s.focus ? [idOf(s.focus)] : [];
+  const s = get(), key = currentKey(s);
+  return s.detail ? [s.detail.id] : s.sel.size ? selIds(s) : key ? [idOf(key)] : [];
 };
 
 /** Learned height/width of pictures the server hasn't measured yet. */
@@ -183,9 +188,9 @@ export const setMainEl = (el: HTMLElement | null) => { mainEl = el; };
 export const scrollTop = () => mainEl?.scrollTo({ top: 0 });
 
 // ---------- dialogs (in place of prompt() and confirm()) ----------
-export const askName = (title: string, initial = "", opts: { description?: string; confirmLabel?: string } = {}) =>
+export const askName = (title: string, initial = "", opts: { description?: string; confirmLabel?: string; placeholder?: string; multiline?: boolean } = {}) =>
   new Promise<string | null>((resolve) =>
-    set({ dialog: { kind: "name", title, initial, description: opts.description, confirmLabel: opts.confirmLabel || "Create", resolve } }));
+    set({ dialog: { kind: "name", title, initial, ...opts, confirmLabel: opts.confirmLabel || "Create", resolve } }));
 export const askConfirm = (title: string, description: string, confirmLabel = "Delete") =>
   new Promise<boolean>((resolve) => set({ dialog: { kind: "confirm", title, description, confirmLabel, resolve } }));
 export const closeDialog = () => set({ dialog: null });
@@ -243,13 +248,56 @@ export async function loadMore() {
   try { await fetchItems(true); } finally { set({ loadingMore: false }); }
 }
 
+type Narrowing = Pick<MoodyState, "f" | "likedOnly">;
+type Loaded = Pick<MoodyState, "route" | "boardData" | "historyItems" | "selData">;
+
+/** The test a board or selection runs on each item. `skip` leaves one filter out. */
+function matcher({ f, likedOnly }: Narrowing, skip?: "kind" | "project" | "tag") {
+  const terms = (f.query || "").toLowerCase().split(/\s+/).filter(Boolean);
+  const kinds = skip === "kind" ? null : f.kind?.split(",");
+  const project = skip === "project" ? null : f.project, tag = skip === "tag" ? null : f.tag;
+  return (it: Item) =>
+    it.flag >= 0 && (!likedOnly || it.flag === 1) && (!kinds || kinds.includes(it.kind)) && (!project || it.project === project) && (!tag || it.tags.includes(tag))
+    && terms.every((t) => `${it.title} ${it.project || ""} ${it.body || ""} ${it.tags.join(" ")} ${it.caption || ""}`.toLowerCase().includes(t));
+}
+
+/** Everything a board or shared selection has loaded, before any filter. While History is open, that is History's media. */
+const loadedItems = (s: Loaded) =>
+  s.route.name === "selection" ? s.selData?.items : s.route.name === "board" ? s.historyItems ?? s.boardData?.items : undefined;
+
+/** The choices Filter offers. In Organize they cover the library. On a board or shared selection they cover only what it
+ *  holds: each count is what choosing that row would show, with search, Liked and the other two filters left as they are. */
+export function viewFacets(s: Loaded & Narrowing & Pick<MoodyState, "facets">): Facets | null {
+  const pool = loadedItems(s);
+  if (!pool) return s.facets;
+  const tally = <K extends string>(skip: "kind" | "project" | "tag", keys: (it: Item) => K[], on?: K | null) => {
+    const ok = matcher(s, skip), seen = new Set<string>(), n = new Map<K, number>();
+    for (const it of pool) {
+      if (seen.has(it.id) || !ok(it)) continue; // an item saved in two sections counts once, as in the board's total
+      seen.add(it.id);
+      for (const k of keys(it)) n.set(k, (n.get(k) || 0) + 1);
+    }
+    if (on && !n.has(on)) n.set(on, 0); // the one that is on stays listed, so it can be turned off
+    return { n, total: seen.size };
+  };
+  const kinds = tally("kind", (it) => [it.kind]);
+  const projects = tally("project", (it) => (it.project ? [it.project] : []), s.f.project);
+  const tags = tally("tag", (it) => it.tags, s.f.tag);
+  // Projects keep the library's order, newest work first, whatever else is filtered.
+  const latest = new Map<string, number>();
+  for (const it of pool) if (it.project) latest.set(it.project, Math.max(latest.get(it.project) || 0, it.created_at));
+  return {
+    total: kinds.total,
+    kinds: [...kinds.n].map(([kind, n]) => ({ kind, n })),
+    projects: [...projects.n].map(([project, n]) => ({ project, n })).sort((a, b) => (latest.get(b.project) || 0) - (latest.get(a.project) || 0)),
+    tags: [...tags.n].map(([tag, n]) => ({ tag, n })).sort((a, b) => b.n - a.n || a.tag.localeCompare(b.tag)),
+  };
+}
+
 /** Boards and selections load whole; filters, Liked and sort run here so they behave the same as in Organize. */
 function boardView(items: Item[]) {
-  const { f, likedOnly, bsort, shuffleSeed } = get();
-  const terms = (f.query || "").toLowerCase().split(/\s+/).filter(Boolean);
-  const out = items.filter((it) =>
-    it.flag >= 0 && (!likedOnly || it.flag === 1) && (!f.kind || it.kind === f.kind) && (!f.project || it.project === f.project) && (!f.tag || it.tags.includes(f.tag))
-    && terms.every((t) => `${it.title} ${it.project || ""} ${it.body || ""} ${it.tags.join(" ")} ${it.caption || ""}`.toLowerCase().includes(t)));
+  const { bsort, shuffleSeed } = get();
+  const out = items.filter(matcher(get()));
   if (bsort === "new") out.sort((a, b) => b.created_at - a.created_at);
   if (bsort === "old") out.sort((a, b) => a.created_at - b.created_at);
   if (bsort === "random") {
@@ -311,7 +359,7 @@ export async function renderBoard(id: string) {
   const bd = await api<BoardWithItems>(`/boards/${encodeURIComponent(id)}?deep=1`);
   for (const it of bd.items) { it.board_ids = it.in_boards || [it.section!]; it.key = it.section + ":" + it.id; }
   const folded = new Set(prefs.get<string[]>("folded:" + bd.id, []));
-  set({ folded, boardData: bd, board: bd.id, boardStatus: null });
+  set({ folded, boardData: bd, board: bd.id });
   await loadBoards(); // fresh tree: an agent may have added or moved sections since the last paint
   applyBoardView();
 }
@@ -360,7 +408,7 @@ export async function route() {
   const name: RouteName = head === "selection" ? "selection" : ROUTES.has(head as RouteName) ? (head as RouteName) : "organize"; // old links (explore, timeline, inbox, picks) land in Organize
   const cur = get().route;
   const next: Route = { name, arg: name === "board" || name === "selection" ? arg : undefined };
-  if (next.name !== cur.name || next.arg !== cur.arg) set({ sel: new Set(), focus: null, historyItems:null });
+  if (next.name !== cur.name || next.arg !== cur.arg) { hovered = null; set({ sel: new Set(), focus: null, historyItems:null }); }
   if (next.name !== "board") set({ boardData: null, board: null });
   const anchor = name === "board" && arg && parts[2] === "section" && parts[3];
   set({ route: next, pendingSection: null });
@@ -440,7 +488,8 @@ export function stepDetail(d: number) {
 export function toggleSel(key: string, range = false) {
   const s = get(), keys = visibleItems(s).map(keyOf), sel = new Set(s.sel);
   let anchor = s.anchor;
-  if (range && anchor && keys.includes(anchor)) {
+  // A range needs something already picked: the first shift-click of a selection picks one tile.
+  if (range && s.sel.size && anchor && keys.includes(anchor)) {
     const [a, b] = [keys.indexOf(anchor), keys.indexOf(key)].sort((x, y) => x - y);
     keys.slice(a, b + 1).forEach((x) => sel.add(x));
   } else {
@@ -454,7 +503,10 @@ export const clearSel = () => set({ sel: new Set() });
 export function moveFocus(d: number) {
   const s = get(), keys = visibleItems(s).map(keyOf);
   if (!keys.length) return;
-  let i = s.focus ? keys.indexOf(s.focus) : -1;
+  // The arrows start from the tile under the pointer, then keep their own place until the pointer moves again.
+  const from = currentKey(s);
+  hovered = null;
+  let i = from ? keys.indexOf(from) : -1;
   i = i < 0 ? 0 : Math.max(0, Math.min(keys.length - 1, i + d));
   set({ focus: keys[i] });
   document.querySelector(`[data-key="${CSS.escape(keys[i])}"]`)?.scrollIntoView({ block: "nearest" });
@@ -535,9 +587,6 @@ export function setFlag(id: string, f: 1 | -1) {
   return patch([id], { flag: flag === f ? 0 : f });
 }
 export const toggleLike = (id: string) => setFlag(id, 1);
-export async function saveNote(id: string, note: string) {
-  await api("/items/" + id, { method: "PATCH", body: { note } });
-}
 export async function addTag(id: string, tag: string) {
   const it = await api<ItemDetail>("/items/" + id);
   if (it.tags.includes(tag)) return;
@@ -662,40 +711,53 @@ export async function createBoard() {
   setTarget(b.id);
   go("board/" + b.id);
 }
-export async function addSection() {
-  const bd = get().boardData;
-  if (!bd) return;
-  const name = await askName(`New section in “${bd.name}”`, "", { confirmLabel: "Add section" });
+// Every board action takes the board's id, so it works from the sidebar on any board, open or not.
+/** After a board changed: redraw the open board, or the Moodboards page's covers. */
+async function refreshBoards() {
+  const r = get().route;
+  if (r.name === "board") return renderBoard(get().board!);
+  await loadBoards();
+  if (r.name === "boards") set((s) => ({ boardsVersion: s.boardsVersion + 1 }));
+}
+export async function addSection(id: string) {
+  const b = boardById(id);
+  if (!b) return;
+  const name = await askName(`New section in “${b.name}”`, "", { confirmLabel: "Add section" });
   if (!name) return;
-  await api("/boards", { method: "POST", body: { name, parent: bd.id } });
-  const open = new Set(get().open).add(bd.id);
+  await api("/boards", { method: "POST", body: { name, parent: id } });
+  const open = new Set(get().open).add(id);
   prefs.set("openBoards", [...open]);
   set({ open });
-  await renderBoard(bd.id);
+  await refreshBoards();
 }
-export async function deleteBoard() {
-  const bd = get().boardData;
-  if (!bd) return;
-  const ok = await askConfirm(`Delete “${bd.name}”?`, `The work stays in your library${bd.children.length ? ", and its sections move up a level" : ""}.`);
+export async function deleteBoard(id: string) {
+  const b = boardById(id);
+  if (!b) return;
+  const ok = await askConfirm(`Delete “${b.name}”?`, `The work stays in your library${b.children.length ? ", and its sections move up a level" : ""}.`);
   if (!ok) return;
-  await api("/boards/" + bd.id, { method: "DELETE" });
-  // Drop it locally first so the Boards page never asks for the deleted board.
-  set((st) => ({ boards: st.boards.filter((b) => b.id !== bd.id), board: st.board === bd.id ? null : st.board, boardData: null }));
+  await api("/boards/" + id, { method: "DELETE" });
+  const wasOpen = get().route.name === "board" && get().board === id;
+  // Drop it locally first so the Moodboards page never asks for the deleted board.
+  set((st) => ({ boards: st.boards.filter((x) => x.id !== id), ...(wasOpen ? { board: null, boardData: null } : {}) }));
+  if (!wasOpen) return refreshBoards();
   await loadBoards();
   go("boards");
 }
-export async function renameBoard(name: string) {
-  const bd = get().boardData;
-  if (!bd || !name.trim() || name === bd.name) return;
-  await api("/boards/" + bd.id, { method: "PATCH", body: { name } });
-  set({ boardData: { ...bd, name } });
-  loadBoards();
+export async function renameBoard(id: string) {
+  const b = boardById(id);
+  if (!b) return;
+  const name = await askName("Rename board", b.name, { confirmLabel: "Rename" });
+  if (!name || name === b.name) return;
+  await api("/boards/" + id, { method: "PATCH", body: { name } });
+  await refreshBoards();
 }
-export async function describeBoard(description: string) {
-  const bd = get().boardData;
-  if (!bd || description === bd.description) return;
-  await api("/boards/" + bd.id, { method: "PATCH", body: { description } });
-  set({ boardData: { ...bd, description } });
+export async function describeBoard(id: string) {
+  const b = boardById(id);
+  if (!b) return;
+  const description = await askName(b.name, b.description, { confirmLabel: "Save", placeholder: "What this board feels like", multiline: true });
+  if (description == null || description === b.description) return;
+  await api("/boards/" + id, { method: "PATCH", body: { description } });
+  await refreshBoards();
 }
 export async function setCaption(itemId: string, boardId: string, caption: string) {
   await api(`/boards/${boardId}/caption`, { method: "PUT", body: { id: itemId, caption } });
@@ -710,15 +772,18 @@ export async function reorder(dragId: string, overId: string) {
   await api(`/boards/${s.board}/order`, { method: "PUT", body: { ids } });
   return renderBoard(s.board!);
 }
-export async function exportBoard(send: boolean) {
-  const id = get().board;
-  if (!id) return;
-  set({ boardStatus: { text: send ? "Making the PDF and sending it to the reMarkable…" : "Making the PDF…" } });
+/** Make a board's PDF, and send it to the reMarkable if asked. The toast stays until closed, with the link to open it. */
+export async function exportBoard(id: string, send: boolean) {
+  const name = boardName(id) || "board";
+  const t = toast.loading(send ? `Making the PDF of ${name} and sending it to the reMarkable…` : `Making the PDF of ${name}…`);
   try {
     const r = await api<{ pdf: string; download: string; remarkable?: string }>(`/boards/${id}/export`, { method: "POST", body: { send } });
-    set({ boardStatus: { text: r.pdf.split("/").pop()! + (r.remarkable ? " · " + r.remarkable : ""), href: r.download.replace("http://moody.localhost", "") } });
+    const href = r.download.replace("http://moody.localhost", "");
+    toast.success(r.pdf.split("/").pop()! + (r.remarkable ? " · " + r.remarkable : ""), {
+      id: t, duration: Infinity, closeButton: true, action: { label: "Open", onClick: () => window.open(href, "_blank", "noreferrer") },
+    });
   } catch (err) {
-    set({ boardStatus: { text: "Export failed: " + (err as Error).message } });
+    toast.error("Export failed: " + (err as Error).message, { id: t });
   }
 }
 
@@ -734,6 +799,12 @@ export function setFilter<K extends keyof Filters>(k: K, v: Filters[K]) {
   set((s) => ({ f: { ...s.f, [k]: v } }));
   scrollTop();
   if (get().route.name === "boards") return go("organize");
+  refresh();
+}
+/** Kind, project and tag off; what you typed in search stays. */
+export function clearFilters() {
+  set((s) => ({ f: { ...s.f, kind: null, project: null, tag: null } }));
+  scrollTop();
   refresh();
 }
 /** Re-run the current view after a filter, sort or Liked change: boards re-filter locally, Organize refetches. */

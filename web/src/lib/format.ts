@@ -1,8 +1,14 @@
 import type { Item, Kind } from "./types";
 
-const KIND: Record<Kind, string> = { song: "Clip", video: "Video", image: "Image", poem: "Poem", audio: "Audio", email: "Email" };
-const KIND_PL: Record<Kind, string> = { song: "Clips", video: "Videos", image: "Images", poem: "Poems", audio: "Audio", email: "Emails" };
-export const KIND_ORDER: Kind[] = ["song", "video", "image", "poem", "audio", "email"];
+const KIND: Record<Kind, string> = { song: "Audio", video: "Video", image: "Image", poem: "Poem", audio: "Audio", email: "Email" };
+const KIND_PL: Record<Kind, string> = { song: "Audio", video: "Videos", image: "Images", poem: "Poems", audio: "Audio", email: "Emails" };
+/** The kinds you can filter by. Songs and recordings are stored apart but are one thing to look for: Audio.
+ *  A filter's value is what the API takes: one kind, or several with commas. */
+export const KIND_FILTERS: { value: string; label: string }[] = [
+  { value: "song,audio", label: "Audio" }, { value: "video", label: "Videos" }, { value: "image", label: "Images" },
+  { value: "poem", label: "Poems" }, { value: "email", label: "Emails" },
+];
+export const kindFilterName = (value: string) => KIND_FILTERS.find((k) => k.value === value)?.label || kindName(value, 2);
 
 export const kindName = (k: string, n = 1) =>
   (n === 1 ? KIND : KIND_PL)[k as Kind] || k.charAt(0).toUpperCase() + k.slice(1);
@@ -11,6 +17,10 @@ export const kindName = (k: string, n = 1) =>
 export const isTexty = (it: Pick<Item, "kind">) => it.kind === "poem" || it.kind === "email";
 /** Sound with no cover art. */
 export const isBareAudio = (it: Pick<Item, "kind" | "thumb_url">) => it.kind === "audio" && !it.thumb_url;
+
+/** Has a picture of its own to show: covers and collages use these before anything else. */
+export const hasPicture = (it: Pick<Item, "kind" | "thumb_url">) =>
+  it.kind === "image" || it.kind === "video" || ((it.kind === "audio" || it.kind === "song") && !!it.thumb_url);
 
 export function ago(ms: number) {
   const d = (Date.now() - ms) / 1000;
