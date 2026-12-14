@@ -1,8 +1,8 @@
-// The Shorts feed: one clip at a time, scrolled like Reels until there are none left, and laid out like Reels on the web.
-// The actions are a column of plain icons beside the clip, level with its foot; on a phone there is no beside, so they are
-// a row under it. Previous and next stand at the edge of the page. Under the clip are its name and description.
-// A comment is the gallery's card from the speech bubble (TileComment), or said into the microphone (VoiceCard), and what
-// has been said shows only as marks on the timeline (Timeline).
+// The Shorts feed: one clip at a time, scrolled like Reels until there are none left, and laid out like Reels: everything is
+// on the clip. The actions are a column of plain icons in its bottom right corner, its name and description are in the bottom
+// left, and the timeline runs along its foot. Only previous and next stand apart, at the edge of the page. On a phone the
+// clip has the whole page. A comment is the gallery's card from the speech bubble (TileComment), or said into the microphone
+// (VoiceCard), and what has been said shows only as marks on the timeline (Timeline).
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { ChevronDown, ChevronUp, Ellipsis, Heart, MessageCircle, Mic, Play, Volume2, VolumeX } from "lucide-react";
@@ -14,11 +14,9 @@ import { Timeline } from "@/components/Timeline";
 import { paper } from "@/components/gallery/Tile";
 import { TileComment } from "@/components/gallery/TileComment";
 import { sendVoice, VoiceCard, type Recording } from "@/components/Voice";
-import { useIsMobile } from "@/hooks/use-mobile";
 import { SoundArt } from "@/components/media";
 import { cn } from "@/lib/utils";
 import { fileUrl } from "@/lib/api";
-import { playbackClock } from "@/lib/format";
 import { hint } from "@/lib/shortcuts";
 import { loadQueue, sendReaction, shortsKeys, toggleAuto, useShorts, Viewing, type Exit, type Short } from "@/lib/shorts";
 import { prefs } from "@/lib/store";
@@ -83,25 +81,16 @@ function Media({ short, active, muted, player, onShape, onBlocked, onPaused, onE
   };
   if (failed) return <p className="grid size-full place-items-center bg-surface text-sm text-muted-foreground">This one won’t play.</p>;
   if (short.kind === "poem")
-    return <div className="size-full overflow-y-auto bg-surface px-6 py-6 pr-14 font-serif text-lg leading-relaxed whitespace-pre-wrap text-ink">{short.body}</div>;
+    return <div className="size-full overflow-y-auto bg-surface px-6 pt-6 pr-14 pb-44 font-serif text-lg leading-relaxed whitespace-pre-wrap text-ink">{short.body}</div>;
   if (short.kind === "image")
     return <img src={fileUrl(short.media)} alt={short.title} onError={fail} onLoad={(e) => onShape(e.currentTarget.naturalWidth / e.currentTarget.naturalHeight)} className="size-full object-contain" />;
   if (short.kind === "audio") return <><SoundArt /><audio {...events} /></>;
   return <video {...events} playsInline onLoadedMetadata={(e) => e.currentTarget.videoWidth && onShape(e.currentTarget.videoWidth / e.currentTarget.videoHeight)} className="size-full object-contain" />;
 }
 
-/** The clip's place and its comments, then its name and what it is. */
-function Foot({ short, player, marks, draftAt, show, open, onOpen, children }: {
-  short: Short; player: React.RefObject<HTMLMediaElement | null>; marks: Note[]; draftAt?: number; show?: string;
-  /** the whole description is showing */
-  open: boolean; onOpen: (open: boolean) => void;
-  /** the actions, where they go under the clip */
-  children?: React.ReactNode;
-}) {
+/** The clip's place and the comments on it, along the foot of the clip. */
+function Timebar({ player, ...rest }: { player: React.RefObject<HTMLMediaElement | null>; marks: Note[]; draftAt?: number; show?: string }) {
   const [{ time, duration, playing }, setState] = useState({ time: 0, duration: 0, playing: true });
-  const words = useRef<HTMLParagraphElement>(null);
-  const [long, setLong] = useState(false);
-  useLayoutEffect(() => { const el = words.current; if (el && !open) setLong(el.scrollHeight > el.clientHeight + 1); }, [short.note, open]);
   useEffect(() => {
     let raf = 0;
     const draw = () => {
@@ -116,30 +105,40 @@ function Foot({ short, player, marks, draftAt, show, open, onOpen, children }: {
     return () => cancelAnimationFrame(raf);
   }, [player]);
   return (
-    <div>
-      {playable(short) ? (
-        <div className="short-timeline"><Timeline media={player} duration={duration} time={time} playing={playing} marks={marks} draftAt={draftAt} show={show} /></div>
-      ) : <div className="h-3" />}
-      {/* In line with the clip, but never closer than 12px to the edge of a phone. */}
-      <div className="px-[max(0px,0.75rem-(100cqw-100%)/2)]">
-        {children}
-        <div className="flex items-baseline gap-3">
-          <h2 className="min-w-0 flex-1 truncate text-sm font-medium text-ink" data-title>{short.title}</h2>
-          {duration > 0 && <span className="flex-none text-xs text-faint tabular-nums">{playbackClock(Math.floor(time))} / {playbackClock(Math.floor(duration))}</span>}
-        </div>
-        {short.note && (
-          <p ref={words} data-description onClick={long || open ? () => onOpen(!open) : undefined}
-            className={cn("mt-0.5 text-sm leading-5 text-muted-foreground [overflow-wrap:anywhere]", open ? "max-h-40 overflow-y-auto" : "line-clamp-2", (long || open) && "cursor-pointer hover:text-ink")}>{short.note}</p>
-        )}
-      </div>
+    <div onClick={(e) => e.stopPropagation()} className="short-timeline absolute inset-x-3 bottom-0">
+      <Timeline media={player} duration={duration} time={time} playing={playing} {...rest} />
+    </div>
+  );
+}
+
+/** What the clip is, over its bottom left corner. A press opens a description that was cut short. Elsewhere a press still reaches the clip. */
+function Caption({ short, wide, open, onOpen }: { short: Short; wide: boolean; open: boolean; onOpen: (open: boolean) => void }) {
+  const words = useRef<HTMLParagraphElement>(null);
+  const [long, setLong] = useState(false);
+  useLayoutEffect(() => {
+    const el = words.current;
+    if (!el || open) return;
+    const measure = () => setLong(el.scrollHeight > el.clientHeight + 1);
+    const watch = new ResizeObserver(measure);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [short.note, open]);
+  return (
+    // On a wide clip it keeps to the left third: burned-in subtitles are in the middle.
+    <div className={cn("absolute bottom-8 left-3 w-[min(100%-5rem,28rem)]", wide && "md:w-[max(14rem,31%)]")}>
+      <h2 className="truncate text-sm font-semibold" data-title>{short.title}</h2>
+      {short.note && (
+        <p ref={words} data-description onClick={long || open ? (e) => { e.stopPropagation(); onOpen(!open); } : undefined}
+          className={cn("mt-0.5 text-sm leading-5 [overflow-wrap:anywhere]", open ? "max-h-[min(15rem,45cqh)] overflow-y-auto overscroll-contain" : "line-clamp-2", (long || open) && "cursor-pointer")}>{short.note}</p>
+      )}
     </div>
   );
 }
 
 /** A mark on the clip itself: the gallery's paper square. */
 const onClip = paper + " absolute size-8";
-/** An action beside the clip: a plain icon, big enough to hit without looking. */
-const action = "relative grid size-11 place-items-center text-ink transition-opacity hover:opacity-55 [&>svg]:size-6 [&>svg]:stroke-[1.75]";
+/** An action on the clip: a plain icon, big enough to hit without looking. */
+const action = "relative grid size-10 place-items-center transition-opacity hover:opacity-70 [&>svg]:size-6 [&>svg]:stroke-2";
 
 export function Shorts() {
   const [list, setList] = useState<Short[] | null>(null);
@@ -155,7 +154,6 @@ export function Shorts() {
   const [talking, setTalking] = useState<number | null>(null);
   /** the clip whose whole description is open */
   const [reading, setReading] = useState<number | null>(null);
-  const phone = useIsMobile();
   const mic = useRef<HTMLButtonElement | null>(null);
   const [posted, setPosted] = useState<string>();
   const [paused, setPaused] = useState(false);
@@ -338,22 +336,28 @@ export function Shorts() {
   const silent = !sound || blocked;
   const actions = (s: Short, active: boolean) => (
     // Keeping the focus off these leaves Space to play and pause.
-    <div data-actions onMouseDown={(e) => e.preventDefault()}
-      className="flex md:absolute md:bottom-0 md:left-full md:ml-3 md:flex-col md:items-center md:gap-1.5 max-md:-mx-2.5 max-md:-mt-1.5 max-md:mb-0.5 max-md:items-center">
-      <button type="button" aria-label="Like" aria-pressed={s.reaction === 1} onClick={() => react(1)} {...hint(s.reaction === 1 ? "Unlike" : "Like", "shortLike", phone ? "top" : "right")} className={cn(action, "like-button")}><Heart /></button>
-      <button type="button" ref={active ? bubble : undefined} aria-label="Add a comment" aria-haspopup="dialog" aria-expanded={active && writing && !speaking} onClick={comment} {...hint("Comment", "shortComment", phone ? "top" : "right")}
-        className={cn(action, active && writing && !speaking && "[&>svg]:fill-current")}>
+    <div data-actions onMouseDown={(e) => e.preventDefault()} onClick={(e) => e.stopPropagation()} className="absolute right-1.5 bottom-8 flex flex-col items-center gap-1">
+      <button type="button" aria-label="Like" aria-pressed={s.reaction === 1} onClick={() => react(1)} {...hint(s.reaction === 1 ? "Unlike" : "Like", "shortLike", "left")} className={cn(action, "like-button")}><Heart /></button>
+      <button type="button" aria-label="SLOP" aria-pressed={s.reaction === -1} onClick={() => react(-1)} {...hint("SLOP, next", "shortSlop", "left")} className={cn(action, "text-xs font-bold tracking-wide")}>
+        <span className={cn("rounded-xs px-1 py-0.5", s.reaction === -1 && "bg-ink text-background [text-shadow:none]")}>SLOP</span>
+      </button>
+      <button type="button" ref={active ? bubble : undefined} aria-label="Add a comment" aria-haspopup="dialog" aria-expanded={active && writing && !speaking} onClick={comment} {...hint("Comment", "shortComment", "left")}
+        className={cn(action, active && writing && !speaking && "[&>svg]:fill-current", counts[s.item] > 0 && "h-auto pt-2 pb-1")}>
         <MessageCircle className="-scale-x-100" />
-        {counts[s.item] > 0 && <span data-count className="text-xs leading-none tabular-nums md:absolute md:top-full md:-mt-1.5 max-md:absolute max-md:left-full max-md:-ml-1.5">{counts[s.item]}</span>}
+        {counts[s.item] > 0 && <span data-count className="mt-0.5 text-xs leading-none tabular-nums">{counts[s.item]}</span>}
       </button>
-      <button type="button" ref={active ? mic : undefined} aria-label="Say it instead" aria-haspopup="dialog" aria-expanded={active && speaking} onClick={voice} {...hint(active && speaking ? "Send" : "Voice note", "shortVoice", phone ? "top" : "right")}
-        className={cn(action, counts[s.item] > 0 && "md:mt-2 max-md:ml-2", active && speaking && "[&>svg]:fill-current")}><Mic /></button>
-      <button type="button" aria-label="SLOP" aria-pressed={s.reaction === -1} onClick={() => react(-1)} {...hint("SLOP, next", "shortSlop", phone ? "top" : "right")} className={cn(action, "text-xs font-bold tracking-wide max-md:w-13")}>
-        <span className={cn("rounded-xs px-1 py-0.5", s.reaction === -1 && "bg-ink text-background")}>SLOP</span>
-      </button>
+      <button type="button" ref={active ? mic : undefined} aria-label="Say it instead" aria-haspopup="dialog" aria-expanded={active && speaking} onClick={voice} {...hint(active && speaking ? "Send" : "Voice note", "shortVoice", "left")}
+        className={cn(action, active && speaking && "[&>svg]:fill-current")}><Mic /></button>
+      {playable(s) && (
+        <button type="button" aria-label={silent ? "Turn sound on" : "Turn sound off"} onClick={toggleSound} {...hint(silent ? "Sound on" : "Sound off", "shortMute", "left")} className={action}>{silent || (active && speaking) ? <VolumeX /> : <Volume2 />}</button>
+      )}
+    </div>
+  );
+  const more = (s: Short) => (
+    <div onMouseDown={(e) => e.preventDefault()} onClick={(e) => e.stopPropagation()} className="absolute top-1.5 right-1.5">
       <DropdownMenu>
-        <DropdownMenuTrigger asChild><button type="button" aria-label="More" className={cn(action, "outline-none max-md:ml-auto")}><Ellipsis /></button></DropdownMenuTrigger>
-        <DropdownMenuContent align="end" side="top" onCloseAutoFocus={(e) => e.preventDefault()}>
+        <DropdownMenuTrigger asChild><button type="button" aria-label="More" className={cn(action, "outline-none")}><Ellipsis /></button></DropdownMenuTrigger>
+        <DropdownMenuContent align="end" onCloseAutoFocus={(e) => e.preventDefault()}>
           <DropdownMenuCheckboxItem checked={auto} onCheckedChange={toggleAuto}>Move on when a clip ends</DropdownMenuCheckboxItem>
           <DropdownMenuItem inset onSelect={() => { location.hash = "item/" + s.item; }}>Open in the library</DropdownMenuItem>
         </DropdownMenuContent>
@@ -367,29 +371,23 @@ export function Shorts() {
         {list?.map((s, i) => {
           const active = i === at, ratio = Math.min(2.4, Math.max(0.4, shapes[s.id] ?? shape(s)));
           return (
-            <section key={s.id} aria-label={s.title} className="grid h-full snap-start snap-always place-items-center overflow-hidden [container-type:size] [--foot:9rem] md:[--foot:6rem]">
+            <section key={s.id} aria-label={s.title} className="grid h-full snap-start snap-always place-items-center overflow-hidden [container-type:size]">
               {Math.abs(i - at) <= 1 && (
-                // The clip stays in the middle of the page, with room on both sides for what stands beside it.
-                <div data-active={active || undefined} style={{ "--ratio": ratio, ...(active && reading === s.id ? { "--foot": phone ? "16rem" : "13rem" } : {}) } as React.CSSProperties}
-                  className="w-[min(100cqw,(100cqh-var(--foot))*var(--ratio))] md:w-[min(100cqw-18rem,(100cqh-var(--foot)-2rem)*var(--ratio))]">
-                  <div className="relative">
-                    <div data-comment-stage onClick={active && playable(s) ? onTap : undefined}
-                      className={cn("relative aspect-(--ratio) touch-manipulation bg-surface outline-1 outline-offset-4 outline-transparent transition-[outline-color]", active && writing && "md:outline-line-strong")}>
-                      <Media short={s} active={active} muted={silent || speaking} player={player}
-                        onShape={(r) => setShapes((m) => (m[s.id] === r ? m : { ...m, [s.id]: r }))} onEnded={onEnded}
-                        onBlocked={() => setBlocked(true)} onPaused={setPaused} onFailed={() => { if (viewing.current) viewing.current.failed = true; }} />
-                      {active && paused && <span aria-hidden className={cn(onClip, "pointer-events-none top-2 left-2")}><Play className="size-3.5 fill-current" /></span>}
-                      {active && burst > 0 && <span key={burst} aria-hidden onAnimationEnd={() => setBurst(0)} className={cn(paper, "like-burst pointer-events-none absolute top-1/2 left-1/2 size-14")}><Heart className="size-6 fill-current" /></span>}
-                      {playable(s) && (
-                        <button type="button" aria-label={silent ? "Turn sound on" : "Turn sound off"} onMouseDown={(e) => e.preventDefault()} onClick={(e) => { e.stopPropagation(); toggleSound(); }}
-                          {...hint(silent ? "Sound on" : "Sound off", "shortMute", "top")} className={cn(onClip, "right-2 bottom-2")}>{silent || (active && speaking) ? <VolumeX className="size-4" /> : <Volume2 className="size-4" />}</button>
-                      )}
-                    </div>
-                    {!phone && actions(s, active)}
-                  </div>
-                  {/* Drawn only for the clip on screen. Its neighbours keep the room, so nothing moves as they arrive. */}
-                  <div data-comment-stage className="h-(--foot)">
-                    {active && <Foot short={s} player={player} marks={marks} draftAt={draftAt} show={posted} open={reading === s.id} onOpen={(o) => setReading(o ? s.id : null)}>{phone && actions(s, active)}</Foot>}
+                // On a phone this is the page, with the clip in the middle of it. Beside a pointer it is the clip, with room at the sides for previous and next.
+                <div data-active={active || undefined} data-comment-stage onClick={active && playable(s) ? onTap : undefined} style={{ "--ratio": ratio } as React.CSSProperties}
+                  className={cn("relative touch-manipulation outline-1 outline-offset-4 outline-transparent transition-[outline-color] max-md:size-full md:aspect-(--ratio) md:w-[min(100cqw-9rem,(100cqh-2rem)*var(--ratio))]",
+                    s.kind === "video" || s.kind === "image" ? "bg-black" : "bg-surface", active && writing && "md:outline-line-strong")}>
+                  <Media short={s} active={active} muted={silent || speaking} player={player}
+                    onShape={(r) => setShapes((m) => (m[s.id] === r ? m : { ...m, [s.id]: r }))} onEnded={onEnded}
+                    onBlocked={() => setBlocked(true)} onPaused={setPaused} onFailed={() => { if (viewing.current) viewing.current.failed = true; }} />
+                  {active && burst > 0 && <span key={burst} aria-hidden onAnimationEnd={() => setBurst(0)} className={cn(paper, "like-burst pointer-events-none absolute top-1/2 left-1/2 size-14")}><Heart className="size-6 fill-current" /></span>}
+                  {active && paused && <span aria-hidden className={cn(onClip, "pointer-events-none top-2 left-2")}><Play className="size-3.5 fill-current" /></span>}
+                  {/* White on a picture, ink on paper: a poem or bare sound has no picture under these. */}
+                  <div className={cn("short-over", s.kind === "video" || s.kind === "image" ? "on-picture" : "on-paper")} data-reading={(active && reading === s.id) || undefined}>
+                    <Caption short={s} wide={ratio > 1.2} open={active && reading === s.id} onOpen={(o) => setReading(o ? s.id : null)} />
+                    {more(s)}
+                    {actions(s, active)}
+                    {active && playable(s) && <Timebar player={player} marks={marks} draftAt={draftAt} show={posted} />}
                   </div>
                 </div>
               )}
