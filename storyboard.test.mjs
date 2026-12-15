@@ -59,3 +59,18 @@ test("a board can be turned into a storyboard and back", () => {
   assert.equal(D.updateBoard(b.id, { name: "Loose" }).kind, "storyboard");
   assert.equal(D.updateBoard(b.id, { kind: "" }).kind, "");
 });
+
+test("a gallery with items is not replaced by a storyboard save", () => {
+  const sec = D.ensureBoard("Show / Storyboard");
+  D.addToBoard(sec.id, ["a", "b"], "a caption");
+  assert.throws(() => D.saveStoryboard("Show / Storyboard", [{ id: "c" }]), /is a gallery with 2 items/);
+  assert.deepEqual(D.boardItems(sec.id).map((i) => [i.id, i.caption]), [["a", "a caption"], ["b", "a caption"]]);
+  assert.equal(D.findBoard(sec.id).kind, "");
+  D.updateBoard(sec.id, { kind: "storyboard" }); // "Show as a storyboard" in the board menu
+  assert.deepEqual(D.boardItems(D.saveStoryboard(sec.id, [{ id: "c" }]).id).map((i) => i.id), ["c"]);
+});
+
+test("an empty board can become a storyboard by saving", () => {
+  const empty = D.createBoard("Empty frames");
+  assert.equal(D.saveStoryboard(empty.id, [{ id: "a" }]).kind, "storyboard");
+});
