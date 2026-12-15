@@ -36,6 +36,8 @@ const LIST = {
   staggered: { keys: "1", label: "Staggered layout", group: "Browse" },
   square: { keys: "2", label: "Square grid", group: "Browse" },
   full: { keys: "3", label: "Full pictures in even rows", group: "Browse" },
+  zoomIn: { keys: "=", quiet: ["+"], label: "Larger panels in a storyboard", group: "Browse" },
+  zoomOut: { keys: "-", quiet: ["_"], label: "Smaller panels in a storyboard", group: "Browse" },
 
   select: { keys: "X", label: "Select or unselect", group: "Select" },
   selectClick: { keys: "Mod+Click", label: "Select a tile", group: "Select" },
@@ -53,8 +55,8 @@ const LIST = {
   copyLink: { keys: "Shift+C", label: "Copy a link for an agent", group: "Rate, save and comment" },
   moveTo: { keys: "M", label: "Move the selection to another board", group: "Rate, save and comment" },
 
-  close: { keys: "Escape", quiet: ["G"], label: "Back to the gallery", group: "Large view" },
-  play: { keys: "Space", label: "Play or pause", group: "Large view" },
+  close: { keys: "Escape", quiet: ["G"], label: "Back to the gallery, or close a storyboard", group: "Large view" },
+  play: { keys: "Space", label: "Play or pause, or run a storyboard at its timing", group: "Large view" },
   mute: { keys: "M", label: "Mute a video", group: "Large view" },
   fullscreen: { keys: "F", label: "Fullscreen video", group: "Large view" },
 

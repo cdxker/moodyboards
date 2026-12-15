@@ -13,18 +13,21 @@ import { TopBar } from "@/components/TopBar";
 import { Gallery, SelectionBar } from "@/components/gallery/Gallery";
 import { BoardsPage } from "@/components/boards/BoardsPage";
 import { DetailView } from "@/components/DetailView";
+import { StoryboardSheet } from "@/components/storyboard/Storyboard";
 import { BoardPicker } from "@/components/BoardPicker";
 import { Dialogs } from "@/components/Dialogs";
 import { Hints } from "@/components/Hints";
 import { DesignPage } from "@/design/DesignPage";
 import { useKeyboard } from "@/hooks/use-keyboard";
 import { loadWaiting } from "@/lib/shorts";
-import { loadBoards, loadFacets, route as syncRoute, setMainEl, setSideOpen, useMoody } from "@/lib/store";
+import { isStoryboard, loadBoards, loadFacets, route as syncRoute, setMainEl, setSideOpen, useMoody } from "@/lib/store";
 
 export function App() {
   const route = useMoody((s) => s.route.name);
   const feed = useMoody((s) => s.route.name === "shorts" && s.route.arg !== "analytics");
   const board = useMoody(s => s.board);
+  // An open storyboard covers the page and draws its own panels, so the gallery under it stays empty.
+  const sheet = useMoody(isStoryboard);
   const sideOpen = useMoody((s) => s.sideOpen);
   const [main, setMain] = useState<HTMLElement | null>(null);
   useKeyboard();
@@ -60,10 +63,11 @@ export function App() {
           className="min-h-0 flex-1 overflow-y-auto px-4 pt-4 [scrollbar-gutter:stable] md:px-6 md:pt-6"
         >
           {route === "board" && board && <Review key={board} board={board} />}
-          {route === "shorts" ? <ShortsAnalytics /> : route === "journal" ? <Journal /> : route === "boards" ? <BoardsPage /> : <Gallery scrollRoot={main} />}
+          {route === "shorts" ? <ShortsAnalytics /> : route === "journal" ? <Journal /> : route === "boards" ? <BoardsPage /> : sheet ? null : <Gallery scrollRoot={main} />}
         </div>}
-        {route !== "shorts" && route !== "journal" && route !== "boards" && <SelectionBar />}
+        {route !== "shorts" && route !== "journal" && route !== "boards" && !sheet && <SelectionBar />}
       </SidebarInset>
+      <StoryboardSheet><SelectionBar /></StoryboardSheet>
       <DetailView />
       <BoardPicker />
       <Dialogs />

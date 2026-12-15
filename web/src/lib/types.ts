@@ -19,6 +19,10 @@ export interface Item {
   seen?: number;
   note?: string | null;
   caption?: string | null;
+  /** on a storyboard: the panel's short title, its act (first panel of an act only) and rough seconds; caption is its note */
+  panel?: string | null;
+  act?: string | null;
+  seconds?: number | null;
   created_at: number;
   /** measured thumbnail size; 0 means there is no picture */
   w?: number | null;
@@ -54,10 +58,27 @@ export interface Board {
   total: number;
   cover_id: string | null;
   updated_at: number;
+  /** "storyboard": its items are panels in order, shown as one tile on its project and opened as a sheet */
+  kind?: string;
+}
+
+/** What a storyboard adds to its board: rough length, the draft before it, and the frames that draft did not use. */
+export interface StoryboardInfo {
+  panels: number;
+  seconds: number;
+  prev: { id: string; name: string } | null;
+  fresh: string[];
 }
 
 export interface BoardWithItems extends Board {
   items: Item[];
+  storyboard?: StoryboardInfo | null;
+}
+
+/** A storyboard inside the open project, drawn as one tile. */
+export interface Stack {
+  board: Board;
+  panels: Item[];
 }
 
 export interface Facets {

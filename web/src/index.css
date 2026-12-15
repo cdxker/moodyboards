@@ -26,6 +26,7 @@
   --text-2: #6b6b6b;
   --text-3: #a3a3a3;
   --shadow-menu: 0 6px 24px rgba(0, 0, 0, 0.08);
+  --new: #9a6400;          /* the one colour: a storyboard frame the draft before did not use */
   color-scheme: light;
 }
 [data-theme="dark"] {
@@ -39,6 +40,7 @@
   --text-2: #8f8f8f;
   --text-3: #5a5a5a;
   --shadow-menu: 0 8px 28px rgba(0, 0, 0, 0.6);
+  --new: #e8b040;
   color-scheme: dark;
 }
 

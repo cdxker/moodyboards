@@ -3,7 +3,7 @@ import { useRef } from "react";
 import { MoreHorizontal } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { useSidebar } from "@/components/ui/sidebar";
-import { addSection, deleteBoard, describeBoard, exportBoard, openPicker, renameBoard } from "@/lib/store";
+import { addSection, deleteBoard, describeBoard, exportBoard, openPicker, renameBoard, setBoardKind } from "@/lib/store";
 import type { Board } from "@/lib/types";
 import { hint } from "@/lib/shortcuts";
 
@@ -29,6 +29,7 @@ export function BoardMenu({ board: b, open, onOpenChange, className }: { board: 
         <DropdownMenuItem onSelect={then(() => describeBoard(b.id))}>{b.description ? "Edit description…" : "Add description…"}</DropdownMenuItem>
         <DropdownMenuItem onSelect={then(() => addSection(b.id))}>Add section…</DropdownMenuItem>
         <DropdownMenuItem onSelect={move}>Move to…</DropdownMenuItem>
+        <DropdownMenuItem onSelect={then(() => setBoardKind(b.id, b.kind === "storyboard" ? "" : "storyboard"))}>{b.kind === "storyboard" ? "Show as a gallery" : "Show as a storyboard"}</DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={then(() => exportBoard(b.id, false))}>Export PDF</DropdownMenuItem>
         <DropdownMenuItem onSelect={then(() => exportBoard(b.id, true))}>Send to reMarkable</DropdownMenuItem>

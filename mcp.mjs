@@ -65,6 +65,13 @@ const TOOLS = [
     inputSchema: { type: "object", required: ["name"], properties: { name: { type: "string" }, description: { type: "string" }, parent: { type: "string", description: "Board to put it inside: id, name or path" } } } },
   { name: "move_board", description: "Put a board inside another board (a section of it), or back at the top level with parent omitted. Its items and the boards inside it come along.",
     inputSchema: { type: "object", required: ["board"], properties: { board: { type: "string" }, parent: { type: "string" }, position: { type: "number", description: "0-based place among its new siblings; default last" } } } },
+  { name: "save_storyboard", description: "Save a storyboard: an ordered list of panels, each a frame already in the library plus what you wrote for it. Send only the list. Do not draw a contact sheet and do not add the panels one by one: MoodyBoards shows the storyboard as one tile on its project, draws the sheet itself with number, act, seconds, title and note, plays it at your timing, and marks the frames that are new since the storyboard before it. The board becomes exactly this list, so send the whole storyboard each time; to revise a draft, save it again, and for a new draft use a new name (Storyboard 03) so the earlier one stays to compare. Denzell picks panels there and sends them back as a /s/<id> link.",
+    inputSchema: { type: "object", required: ["board", "panels"], properties: {
+      board: { type: "string", description: "Path of the storyboard, e.g. \"Cyber Realm / Storyboard 03\". Missing boards along the path are created" },
+      description: { type: "string", description: "One line on this draft: what changed, what it is for" },
+      panels: { type: "array", description: "In story order", items: { type: "object", required: ["id"], properties: {
+        id: { type: "string", description: "Item id of the frame (from add_item or search_items)" }, title: { type: "string", description: "A few words: The shot" },
+        note: { type: "string", description: "One or two sentences on what happens" }, seconds: { type: "number", description: "Rough length on screen" }, act: { type: "string", description: "Only on the first panel of an act: 2 The shot" } } } } } } },
   { name: "add_to_board", description: "Add items to a board, optionally with a caption. The board can be a path like \"Out of This Skin / Storyboard\"; missing boards along the path are created.",
     inputSchema: { type: "object", required: ["board", "ids"], properties: { board: { type: "string" }, ids: { type: "array", items: { type: "string" } }, caption: { type: "string" } } } },
   { name: "remove_from_board", description: "Remove items from a board. The items stay in the library.",
@@ -133,7 +140,7 @@ async function callTool(name, a = {}, ctx) {
       return slim(D.updateItem(a.id, { tags: a.tags ? [...new Set([...it.tags, ...a.tags])] : undefined,
         note: a.note ? (it.note ? it.note + "\n" + a.note : a.note) : undefined, thread: a.thread }), port);
     }
-    case "list_boards": return D.listBoards().map((b) => ({ id: b.id, name: b.name, path: [...b.path, b.name].join(" / "), parent: b.parent_id || null, description: b.description, count: b.count, total: b.total, view: `http://moody.localhost/#board/${b.id}` }));
+    case "list_boards": return D.listBoards().map((b) => ({ id: b.id, name: b.name, ...(b.kind ? { kind: b.kind } : {}), path: [...b.path, b.name].join(" / "), parent: b.parent_id || null, description: b.description, count: b.count, total: b.total, view: `http://moody.localhost/#board/${b.id}` }));
     case "get_selection": {
       const s = D.getSelection(a.link); if (!s) throw new Error("no such selection");
       return { id: s.id, view: `http://moody.localhost/s/${s.id}`, items: s.items.map((i) => slim(i, port)) };
@@ -141,12 +148,13 @@ async function callTool(name, a = {}, ctx) {
     case "get_board": {
       const b = D.findBoard(a.board); if (!b) throw new Error("no such board");
       const meta = D.listBoards().find((x) => x.id === b.id), names = new Map(D.listBoards().map((x) => [x.id, x.name]));
-      return { id: b.id, name: b.name, description: b.description, path: [...meta.path, b.name].join(" / "), parent: b.parent_id || null,
+      return { id: b.id, name: b.name, ...(b.kind ? { kind: b.kind } : {}), description: b.description, path: [...meta.path, b.name].join(" / "), parent: b.parent_id || null,
         sections: meta.children.map((id) => ({ id, name: names.get(id) })), view: `http://moody.localhost/#board/${b.id}`,
-        items: (a.deep ? D.deepItems(b.id, { unique: true }) : D.boardItems(b.id)).map((i) => ({ ...slim(i, port), caption: i.caption, ...(a.deep ? { section: names.get(i.section) } : {}) })) };
+        items: (a.deep ? D.deepItems(b.id, { unique: true }) : D.boardItems(b.id)).map((i) => ({ ...slim(i, port), caption: i.caption, ...(i.panel ? { panel: i.panel } : {}), ...(i.act ? { act: i.act } : {}), ...(i.seconds ? { seconds: i.seconds } : {}), ...(a.deep ? { section: names.get(i.section) } : {}) })) };
     }
     case "create_board": return D.createBoard(a.name, a.description || "", a.parent || null);
     case "move_board": return D.moveBoard(a.board, a.parent || null, a.position);
+    case "save_storyboard": { const b = D.saveStoryboard(a.board, a.panels, { description: a.description }); return { id: b.id, name: b.name, panels: b.panels, seconds: b.seconds, new_since_previous: b.fresh.length, previous: b.prev?.name || null, view: `http://moody.localhost/#board/${b.id}` }; }
     case "add_to_board": { const b = D.ensureBoard(a.board); return { board: b.name, added: D.addToBoard(b.id, a.ids, a.caption || "") }; }
     case "remove_from_board": { const b = D.findBoard(a.board); if (!b) throw new Error("no such board"); D.removeFromBoard(b.id, a.ids); return { ok: true }; }
     case "export_board": { const b = D.findBoard(a.board); if (!b) throw new Error("no such board"); return await exportBoard(b.id, { send: !!a.send, port }); }
@@ -164,7 +172,7 @@ export async function handleMcp(req, res, ctx) {
     const ok = (result) => ({ jsonrpc: "2.0", id: m.id, result });
     if (m.method === "initialize") return ok({ protocolVersion: m.params?.protocolVersion || "2025-06-18", capabilities: { tools: {} },
       serverInfo: { name: "moodyboards", version: "0.1.0" },
-      instructions: "MoodyBoards is Denzell's library of everything he and his agents make. When you finish a video, image, song or poem for him, call add_item with its path or link and the thread link. For something short he can judge at a glance, call submit_short and read his reaction with shorts_feedback. Likes and dislikes are his alone. A link with /s/<id> is a selection of examples he picked: read it with get_selection. Boards nest into projects and sections (e.g. \"Out of This Skin / Characters / Siren\"): file new work into the right section with a path, and check list_boards before making a new top-level board." });
+      instructions: "MoodyBoards is Denzell's library of everything he and his agents make. When you finish a video, image, song or poem for him, call add_item with its path or link and the thread link. For something short he can judge at a glance, call submit_short and read his reaction with shorts_feedback. Likes and dislikes are his alone. A link with /s/<id> is a selection of examples he picked: read it with get_selection. Boards nest into projects and sections (e.g. \"Out of This Skin / Characters / Siren\"): file new work into the right section with a path, and check list_boards before making a new top-level board. A storyboard is saved with save_storyboard as a list of panels: never draw a contact sheet for one." });
     if (m.method === "ping") return ok({});
     if (m.method === "tools/list") return ok({ tools: TOOLS });
     if (m.method === "tools/call") {

@@ -14,16 +14,17 @@ import { ago, kindName } from "@/lib/format";
 import type { ItemDetail } from "@/lib/types";
 import { hint } from "@/lib/shortcuts";
 import {
-  addTag, boardName, closeDetail, goProject, keyOf, loadBoards, openDetail, openPicker, positionKey, quickSave, refreshDetail, removeTag, setFlag, useMoody, useRating, visibleItems,
+  addTag, boardName, closeDetail, goProject, isStoryboard, keyOf, loadBoards, openDetail, openPicker, positionKey, quickSave, refreshDetail, removeTag, setFlag, useMoody, useRating, visibleItems,
 } from "@/lib/store";
+import { PanelBar } from "./storyboard/Storyboard";
 import { ZoomImage } from "./ZoomImage";
 import { MiniThumb, SoundArt } from "@/components/media";
 
 type MediaRef = RefObject<HTMLAudioElement & HTMLVideoElement | null>;
 const NO_NOTES: Note[] = [];
 
-function Stage({ it, media, position, marks, draftAt }: {
-  it: ItemDetail; media: MediaRef; position?: string; marks?: Note[]; draftAt?: number;
+function Stage({ it, media, position, marks, draftAt, lower }: {
+  it: ItemDetail; media: MediaRef; position?: string; marks?: Note[]; draftAt?: number; /** leave room under it for a storyboard's timeline */ lower?: boolean;
 }) {
   // A published draft shares its playhead with the player underneath the viewer.
   useLayoutEffect(() => {
@@ -67,7 +68,8 @@ function Stage({ it, media, position, marks, draftAt }: {
   // The frame leaves room for the comment line and the newest comments underneath, and the work sits at the foot
   // of the frame so the line is right under it. The rest scrolls into view.
   return (
-    <div className="relative grid min-h-0 min-w-0 grid-cols-1 place-items-center items-end overflow-hidden p-8 pb-3 [container-type:size] max-md:h-[55vh] max-md:flex-none md:h-[max(320px,calc(100svh-132px))] md:flex-none">
+    <div className={cn("relative grid min-h-0 min-w-0 grid-cols-1 place-items-center items-end overflow-hidden p-8 pb-3 [container-type:size] max-md:h-[55vh] max-md:flex-none md:flex-none",
+      lower ? "md:h-[max(320px,calc(100svh-262px))]" : "md:h-[max(320px,calc(100svh-132px))]")}>
       {stage}
     </div>
   );
@@ -197,6 +199,7 @@ export function DetailView() {
     if (asset) void loadItemNotes(asset);
   }, [asset]);
   const name = useMoody((s) => s.boards.find((b) => b.id === s.board)?.name ?? s.boardData?.name);
+  const storyboard = useMoody((s) => isStoryboard(s) && s.detail?.version == null);
   if (!detail) return null;
   const draft = detail.version != null;
   const title = draft ? name || "Board" : it?.title || "Untitled";
@@ -206,11 +209,12 @@ export function DetailView() {
       className={cn("fixed inset-0 z-40 grid bg-background max-md:grid-cols-1 max-md:grid-rows-[auto_auto] max-md:overflow-y-auto",
         draft ? "md:grid-cols-[minmax(0,1fr)_340px]" : "md:grid-cols-[minmax(0,1fr)_340px_80px]")}>
       <div className="flex min-w-0 flex-col md:min-h-0 md:overflow-y-auto">
-        {it ? <Stage it={it} media={media} position={position}
+        {it ? <Stage it={it} media={media} position={position} lower={storyboard}
           marks={notes.filter((n) => n.version === version)} draftAt={pin} /> : <div />}
         {it && (
           // The comment line and the comments, under the work they are about. A video's line up with its timeline.
           <div className={cn("px-8 pb-8", it.kind !== "video" && "mx-auto w-full max-w-3xl")}>
+            {storyboard && <PanelBar />}
             <Comments key={version ?? it.id} board={board ?? undefined} version={version} autoFocus={detail.focusComment}
               linked={draft} onAt={setPin}
               ids={draft ? undefined : [it.id]} player={() => media.current} />

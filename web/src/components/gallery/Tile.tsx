@@ -31,6 +31,10 @@ export interface TileProps {
   onDragOverTile?: (key: string) => void;
   onDropTile?: (id: string) => void;
   onDragEnd?: () => void;
+  /** no caption line under the picture: the box is all picture (a storyboard panel writes its own lines) */
+  bare?: boolean;
+  /** drawn larger than its thumbnail: lay the full picture over it once that has loaded */
+  full?: boolean;
 }
 
 /** A small paper square on top of a picture: select on the left, comment and like on the right. */
@@ -70,7 +74,8 @@ function TileImpl(p: TileProps) {
 
   const hasPreview = !!it.lqip && !settled;
   // How far a selected picture steps back: a mat of about 8% of its short side, never under 10px or over 24px.
-  const short = Math.min(box.w, box.h - CAP_H);
+  const capH = p.bare ? 0 : CAP_H;
+  const short = Math.min(box.w, box.h - capH);
   const inset = 1 - (2 * Math.min(24, Math.max(10, short * 0.08))) / short;
   let media: React.ReactNode;
   if (it.kind === "video") {
@@ -115,6 +120,8 @@ function TileImpl(p: TileProps) {
         className={cn("relative block size-full object-cover transition-opacity duration-[260ms] ease-moody", loaded ? "opacity-100" : "opacity-0")}
       />
     );
+    // An image that has not loaded paints nothing, so the thumbnail shows through until the full picture is ready.
+    if (p.full && it.kind === "image" && it.path) media = <>{media}<img src={fileUrl(it.id)} alt="" decoding="async" loading="lazy" className="absolute inset-0 block size-full object-cover" /></>;
   }
 
   const commitCaption = () => {
@@ -139,7 +146,7 @@ function TileImpl(p: TileProps) {
       className={cn("group/tile absolute top-0 left-0", p.selecting ? "cursor-pointer" : p.draggable ? "cursor-grab" : "cursor-zoom-in")}
     >
       <div
-        style={{ height: box.h - CAP_H }}
+        style={{ height: box.h - capH }}
         className={cn(
           "relative outline-1 outline-offset-4 outline-transparent transition-[outline-color,background-color] group-hover/tile:outline-line-strong",
           commenting && "outline-line-strong",
@@ -193,7 +200,7 @@ function TileImpl(p: TileProps) {
           {failed && <span className="like-error" aria-hidden>!</span>}
         </button>
       </div>
-      <div className="flex h-7 items-end gap-2 text-xs text-muted-foreground transition-colors group-hover/tile:text-ink">
+      {!p.bare && <div className="flex h-7 items-end gap-2 text-xs text-muted-foreground transition-colors group-hover/tile:text-ink">
         {p.captionBoard ? (
           <input
             value={cap}
@@ -209,7 +216,7 @@ function TileImpl(p: TileProps) {
         )}
         {count>0 && <span className="flex items-center gap-1 text-xs" aria-label={count+" comments"}><MessageSquare className="size-3"/>{count}</span>}
         {it.kind !== "image" && <span className="flex-none text-faint">{kindName(it.kind)}</span>}
-      </div>
+      </div>}
     </div>
     {/* Beside the tile, not inside it: a click in the card is not a click on the tile. */}
     {commenting && (
@@ -220,7 +227,7 @@ function TileImpl(p: TileProps) {
 
 const same = (a: TileProps, b: TileProps) =>
   a.item === b.item && a.tileKey === b.tileKey && a.selected === b.selected && a.focused === b.focused && a.selecting === b.selecting
-  && a.captionBoard === b.captionBoard && a.eager === b.eager && a.draggable === b.draggable && a.dragOver === b.dragOver
+  && a.captionBoard === b.captionBoard && a.eager === b.eager && a.draggable === b.draggable && a.dragOver === b.dragOver && a.bare === b.bare && a.full === b.full
   && a.box.x === b.box.x && a.box.y === b.box.y && a.box.w === b.box.w && a.box.h === b.box.h;
 
 /** Re-renders only when its own item, place or marks change: never reloads its picture. */

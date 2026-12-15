@@ -82,6 +82,12 @@ if (!boardCols.includes("position")) db.exec("ALTER TABLE boards ADD COLUMN posi
 // Old names a board answered to before a rename, so scripts and agents that file by name keep landing on it.
 if (!boardCols.includes("aliases")) db.exec("ALTER TABLE boards ADD COLUMN aliases TEXT NOT NULL DEFAULT '[]'");
 
+// A storyboard is a board whose items are panels in order (kind = 'storyboard'). A panel is the frame plus what its
+// author wrote for it: a short title (panel), a note (caption), an act, and rough seconds.
+if (!boardCols.includes("kind")) db.exec("ALTER TABLE boards ADD COLUMN kind TEXT NOT NULL DEFAULT ''");
+const panelCols = db.prepare("PRAGMA table_info(board_items)").all().map((c) => c.name);
+for (const [c, t] of [["panel", "TEXT NOT NULL DEFAULT ''"], ["act", "TEXT NOT NULL DEFAULT ''"], ["seconds", "REAL"]]) if (!panelCols.includes(c)) db.exec(`ALTER TABLE board_items ADD COLUMN ${c} ${t}`);
+
 // A mistake in the request (400), not a server fault.
 const bad = (msg) => Object.assign(new Error(msg), { status: 400 });
 
@@ -297,8 +303,9 @@ export function updateBoard(id, patch) {
     const al = new Set(JSON.parse(b.aliases || "[]")); al.add(b.name); al.delete(patch.name);
     db.prepare("UPDATE boards SET aliases = ? WHERE id = ?").run(JSON.stringify([...al]), b.id);
   }
-  db.prepare("UPDATE boards SET name = ?, description = ?, cover = ?, updated_at = ? WHERE id = ?")
-    .run(patch.name ?? b.name, patch.description ?? b.description, patch.cover !== undefined ? patch.cover : b.cover, Date.now(), b.id);
+  const kind = patch.kind === undefined ? b.kind : patch.kind === "storyboard" ? "storyboard" : "";
+  db.prepare("UPDATE boards SET name = ?, description = ?, cover = ?, kind = ?, updated_at = ? WHERE id = ?")
+    .run(patch.name ?? b.name, patch.description ?? b.description, patch.cover !== undefined ? patch.cover : b.cover, kind, Date.now(), b.id);
   return findBoard(b.id);
 }
 // Deleting a board keeps the boards inside it: they move up to its parent.
@@ -332,7 +339,7 @@ export function setCaption(boardId, itemId, caption) {
   db.prepare("UPDATE board_items SET caption = ? WHERE board_id = ? AND item_id = ?").run(caption, boardId, itemId);
 }
 export function boardItems(boardId) {
-  return db.prepare(`SELECT i.*, bi.caption, bi.position FROM board_items bi JOIN items i ON i.id = bi.item_id
+  return db.prepare(`SELECT i.*, bi.caption, bi.position, bi.panel, bi.act, bi.seconds FROM board_items bi JOIN items i ON i.id = bi.item_id
     WHERE bi.board_id = ? ORDER BY bi.position`).all(boardId).map((r) => ({ ...r, section: boardId, meta: r.meta ? JSON.parse(r.meta) : null, tags: r.tags ? r.tags.split(",") : [] }));
 }
 // Items on the board and on every board inside it, in tree order. section = the board it was found on.
@@ -348,6 +355,45 @@ export function deepItems(boardId, { unique = false } = {}) {
   for (const it of out) it.in_boards = where.get(it.id);
   return out;
 }
+// ---------- storyboards ----------
+// Save a storyboard: the board becomes exactly these panels, in this order. panels = [{ id, title, note, seconds, act }].
+// The frames themselves are untouched, and a frame the board already held keeps the day it was first saved there.
+export function saveStoryboard(ref, panels, { description, parent } = {}) {
+  if (!Array.isArray(panels) || !panels.length) throw bad("panels required: [{ id, title, note, seconds, act }]");
+  const ids = panels.map((p) => String(p?.id || ""));
+  const missing = ids.filter((id) => !getItem(id));
+  if (missing.length) throw bad("no such item: " + missing.join(", "));
+  if (new Set(ids).size !== ids.length) throw bad("a frame can be only one panel of a storyboard");
+  const b = findBoard(ref) || (parent ? createBoard(ref, description || "", parent) : ensureBoard(ref, description || ""));
+  const had = new Map(db.prepare("SELECT item_id, added_at FROM board_items WHERE board_id = ?").all(b.id).map((r) => [r.item_id, r.added_at]));
+  const now = Date.now(), text = (v) => String(v ?? "").replace(/\s+/g, " ").trim();
+  db.exec("BEGIN");
+  try {
+    db.prepare("UPDATE boards SET kind = 'storyboard', description = ?, updated_at = ? WHERE id = ?").run(description ?? b.description, now, b.id);
+    db.prepare("DELETE FROM board_items WHERE board_id = ?").run(b.id);
+    const ins = db.prepare("INSERT INTO board_items (board_id, item_id, position, caption, panel, act, seconds, added_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
+    const promote = db.prepare("UPDATE items SET source='saved-review' WHERE id=? AND source='review'");
+    panels.forEach((p, i) => {
+      const secs = Number(p.seconds);
+      promote.run(ids[i]);
+      ins.run(b.id, ids[i], i + 1, text(p.note), text(p.title), text(p.act), Number.isFinite(secs) && secs > 0 ? secs : null, had.get(ids[i]) ?? now);
+    });
+    db.exec("COMMIT");
+  } catch (e) { db.exec("ROLLBACK"); throw e; }
+  return { ...findBoard(b.id), ...storyboardInfo(b.id) };
+}
+// What a storyboard adds to its board: its rough length, the draft before it (the storyboard just above it among its
+// siblings), and which of its frames that draft did not use. Null for any other board.
+export function storyboardInfo(boardId) {
+  const b = db.prepare("SELECT * FROM boards WHERE id = ?").get(boardId);
+  if (!b || b.kind !== "storyboard") return null;
+  const sibs = db.prepare("SELECT id, name FROM boards WHERE parent_id IS ? AND kind = 'storyboard' ORDER BY position, created_at").all(b.parent_id ?? null);
+  const prev = sibs[sibs.findIndex((x) => x.id === b.id) - 1] || null;
+  const rows = db.prepare("SELECT item_id, seconds FROM board_items WHERE board_id = ? ORDER BY position").all(b.id);
+  const before = prev ? new Set(db.prepare("SELECT item_id FROM board_items WHERE board_id = ?").all(prev.id).map((r) => r.item_id)) : null;
+  return { panels: rows.length, seconds: rows.reduce((a, r) => a + (r.seconds || 0), 0), prev, fresh: before ? rows.filter((r) => !before.has(r.item_id)).map((r) => r.item_id) : [] };
+}
+
 export function removeFromSubtree(boardId, itemIds) {
   for (const b of subtree(boardId)) removeFromBoard(b.id, itemIds);
 }

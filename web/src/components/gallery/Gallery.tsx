@@ -12,6 +12,7 @@ import {
 } from "@/lib/store";
 import { Comments } from "../Comments";
 import { Tile } from "./Tile";
+import { StackTile } from "../storyboard/Storyboard";
 
 /** What to do with the selection: a bar floating over the bottom of the page, so picking never moves the gallery.
     Actions an icon says plainly are icons; the rest stay words. */
@@ -120,6 +121,7 @@ function Canvas() {
   const folded = useMoody((s) => s.folded);
   const grouped = useMoody((s) => hasSections(s) && s.bsort === "board");
   const sections = useMoody((s) => hasSections(s));
+  const stacks = useMoody((s) => s.stacks);
   const narrow = useIsMobile();
   const ref = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
@@ -134,17 +136,18 @@ function Canvas() {
   }, []);
 
   const entries = useMemo<Entry[]>(() => {
-    if (!grouped) return items.map((item) => ({ type: "item", key: keyOf(item), item }));
+    // A project's storyboards come first, one tile each, ahead of its sections.
+    const out: Entry[] = stacks.map((st) => ({ type: "stack", key: "stack:" + st.board.id, item: st.panels[0], board: st.board, panels: st.panels }));
+    if (!grouped) return out.concat(items.map((item) => ({ type: "item", key: keyOf(item), item })));
     const counts = new Map<string, number>();
     for (const it of items) counts.set(it.section!, (counts.get(it.section!) || 0) + 1);
-    const out: Entry[] = [];
     let last: string | undefined;
     for (const item of items) {
       if (item.section !== last) { last = item.section; out.push({ type: "head", key: "head:" + last, section: last!, count: counts.get(last!)! }); }
       if (!folded.has(item.section!)) out.push({ type: "item", key: keyOf(item), item });
     }
     return out;
-  }, [items, grouped, folded]);
+  }, [items, grouped, folded, stacks]);
 
   const { boxes, height } = useMemo(
     () => layout(entries, width, view, size, natural, narrow),
@@ -178,6 +181,7 @@ function Canvas() {
         const box = boxes.get(e.key);
         if (!box) return null;
         if (e.type === "head") return <SectionHead key={e.key} section={e.section} count={e.count} style={{ width: box.w, height: box.h, transform: `translate(0,${box.y}px)` }} />;
+        if (e.type === "stack") return <StackTile key={e.key} board={e.board} panels={e.panels} box={box} />;
         const it = e.item;
         return (
           <Tile
@@ -222,7 +226,7 @@ function More({ root }: { root: HTMLElement | null }) {
 }
 
 export function Gallery({ scrollRoot }: { scrollRoot: HTMLElement | null }) {
-  const count = useMoody((s) => s.items.length);
+  const count = useMoody((s) => s.items.length + s.stacks.length);
   const empty = useMoody((s) => emptyText(s));
   return (
     <section>
