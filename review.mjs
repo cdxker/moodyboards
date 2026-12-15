@@ -291,13 +291,13 @@ export async function watchBoard(board, { after = 0, waitSeconds = 0, thread } =
   return { board, comments, after: comments.at(-1)?.seq ?? after };
 }
 
-// Only the page itself, opened on this machine or the tailnet, may post.
+// Only the page itself, opened on this machine, the tailnet or moody.cdxker.com (a tunnel behind a Cloudflare login), may post.
 export function local(req) {
   const host = req.headers.host;
   const origin = req.headers.origin;
   if (
     req.method !== "POST" ||
-    !/^(localhost|127\.0\.0\.1|moody\.(localhost|nightbrew))(:\d+)?$/.test(host) ||
+    !/^(localhost|127\.0\.0\.1|moody\.(localhost|nightbrew|cdxker\.com))(:\d+)?$/.test(host) ||
     !["http://" + host, "https://" + host].includes(origin) ||
     req.headers["x-moody-review"] !== "1"
   )
