@@ -122,9 +122,13 @@ test("Comments work on Nightbrew without a thread. Reject cross-origin, missing 
     { origin: "http://evil.local" },
     { "x-moody-review": "" },
     { host: "outside", origin: "http://outside" },
+    { host: "moody.cdxker.com", origin: "https://evil.example" },
+    { host: "moody.cdxker.com.evil.example", origin: "https://moody.cdxker.com.evil.example" },
   ])
     await assert.rejects(reviewRoute({ ...req, headers: { ...headers, ...change } }, b, body), /locally/);
   await assert.rejects(reviewRoute(req, b, { ...body, action: "send" }), /Unknown/);
+  const outside = { ...headers, host: "moody.cdxker.com", origin: "https://moody.cdxker.com" };
+  await assert.rejects(reviewRoute({ ...req, headers: outside }, b, { ...body, action: "send" }), /Unknown/); // let in, as the tunnel is behind a login
   const pending = watchBoard(b.id, { waitSeconds: 2 });
   const d = await reviewRoute(req, b, body);
   assert.equal(d.notes[0].at, 11.8);
