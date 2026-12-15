@@ -3,7 +3,7 @@
 // reMarkable (/print) and an MCP endpoint for agents (/mcp). Node standard library only.
 // The page is the React app in web/, built to web/dist (cd web && npm run build).
 import { startCapture } from "./capture.mjs";
-import { journal, commentsRoute, reviewRoute, watchBoard } from "./review.mjs";
+import { journal, commentsRoute, reviewRoute, voicePath, watchBoard } from "./review.mjs";
 import http from "node:http";
 import { createReadStream, existsSync, statSync, readFileSync } from "node:fs";
 import { join, extname, resolve, basename } from "node:path";
@@ -11,7 +11,9 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import * as D from "./db.mjs";
 import { reindex } from "./indexer.mjs";
-import { handleMcp } from "./mcp.mjs";
+import { addItem, handleMcp } from "./mcp.mjs";
+import { commented, shortsRoute } from "./shorts.mjs";
+import { voiceRoute } from "./voice.mjs";
 import { renderPrint, exportBoard } from "./print.mjs";
 import { renderEmail } from "./mail.mjs";
 
@@ -32,6 +34,13 @@ const readBody = (req) => new Promise((ok, bad) => {
 
 // Media (/file, /thumb, /audio, /exports) is cached for an hour. The built app's /assets/* have content hashes in
 // their names, so they are cached for good; its HTML pages are revalidated on every load so a new build shows up right away.
+// A player drops its request when you scroll on, so the file is closed along with it.
+function stream(res, p, range) {
+  const file = createReadStream(p, range);
+  res.on("close", () => file.destroy());
+  file.on("error", () => res.destroy());
+  file.pipe(res);
+}
 function sendFile(req, res, p, cache = "max-age=3600") {
   if (!p || !existsSync(p)) { res.writeHead(404); return res.end(); }
   const size = statSync(p).size, type = MIME[extname(p).toLowerCase()] || "application/octet-stream";
@@ -39,10 +48,10 @@ function sendFile(req, res, p, cache = "max-age=3600") {
   if (m) {
     const start = m[1] ? Number(m[1]) : size - Number(m[2]), end = m[1] && m[2] ? Number(m[2]) : size - 1;
     res.writeHead(206, { "content-type": type, "content-range": `bytes ${start}-${end}/${size}`, "accept-ranges": "bytes", "content-length": end - start + 1 });
-    return createReadStream(p, { start, end }).pipe(res);
+    return stream(res, p, { start, end });
   }
   res.writeHead(200, { "content-type": type, "content-length": size, "accept-ranges": "bytes", "cache-control": cache });
-  createReadStream(p).pipe(res);
+  stream(res, p);
 }
 
 // Thumbnails are made on first request with ffmpeg and cached by item id.
@@ -105,9 +114,15 @@ function sendApp(req, res) {
 async function api(req, res, url) {
   const parts = url.pathname.split("/").filter(Boolean).slice(1); // after "api"
   const q = Object.fromEntries(url.searchParams);
+  if (req.method === "POST" && parts.join("/") === "comments/voice") { // sound, not JSON
+    const { item, answer } = await voiceRoute(req);
+    commented([item]);
+    return json(res, 200, answer);
+  }
   const body = ["POST", "PATCH", "PUT", "DELETE"].includes(req.method) ? await readBody(req) : {};
   const [a, b, c] = parts;
   if (a === "journal" && !b && req.method === "GET") return json(res, 200, journal());
+  if (a === "shorts") return json(res, 200, await shortsRoute(req, parts.slice(1), q, body, addItem));
   if (a === "items" && !b && req.method === "GET") return json(res, 200, D.searchItems(q));
   if (a === "items" && b === "seen" && req.method === "POST") { // mark a batch as seen (Inbox)
     const up = D.db.prepare("UPDATE items SET seen = 1 WHERE id = ?"); (body.ids || []).forEach((id) => up.run(id));
@@ -115,7 +130,11 @@ async function api(req, res, url) {
   }
   // Comments belong to the asset: /api/items/<id>/comments lists one asset's, /api/comments counts them all and takes new ones.
   if (a === "items" && b && c === "comments" && req.method === "GET") return json(res, 200, commentsRoute(req, b, body));
-  if (a === "comments" && !b && ["GET", "POST"].includes(req.method)) return json(res, 200, commentsRoute(req, null, body));
+  if (a === "comments" && !b && ["GET", "POST"].includes(req.method)) {
+    const out = commentsRoute(req, null, body);
+    if (req.method === "POST") commented(body.ids);
+    return json(res, 200, out);
+  }
   if (a === "items" && b && req.method === "GET") { const it = D.getItem(b); return it ? json(res, 200, it) : json(res, 404, { error: "not found" }); }
   if (a === "items" && b && req.method === "PATCH") return json(res, 200, D.updateItem(b, body));
   if (a === "facets") return json(res, 200, D.facets());
@@ -162,6 +181,7 @@ const server = http.createServer(async (req, res) => {
       const it = D.getItem(id);
       return sendFile(req, res, head === "audio" ? it?.audio : it?.path);
     }
+    if (head === "voice") return sendFile(req, res, /^[0-9a-f]{32}$/.test(id) ? voicePath(id) : null);
     if (head === "thumb") {
       const it = D.getItem(id);
       if (!it) { res.writeHead(404); return res.end(); }

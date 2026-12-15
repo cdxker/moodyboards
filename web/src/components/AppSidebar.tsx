@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Sidebar, SidebarContent, SidebarFooter, SidebarHeader, SidebarTrigger, useSidebar } from "@/components/ui/sidebar";
 import { BoardMenu } from "@/components/boards/BoardMenu";
 import { cn } from "@/lib/utils";
+import { useShorts } from "@/lib/shorts";
 import { hint, SHORTCUTS } from "@/lib/shortcuts";
 import { boardPath, createBoard, nestBoard, reindex, subtreeIds, toggleTheme, useMoody } from "@/lib/store";
 
@@ -81,6 +82,7 @@ function BoardList() {
 export function AppSidebar() {
   const route = useMoody((s) => s.route.name);
   const theme = useMoody((s) => s.theme);
+  const waiting = useShorts((s) => s.waiting);
   const { setOpenMobile } = useSidebar();
   return (
     <Sidebar collapsible="offcanvas">
@@ -90,10 +92,11 @@ export function AppSidebar() {
       </SidebarHeader>
       <SidebarContent className="gap-0 pt-3 [scrollbar-width:none]">
         <nav aria-label="Places">
-          {([["organize", "Organize"], ["journal", "Journal"], ["boards", "Moodboards"]] as const).map(([id, label]) => (
+          {([["organize", "Organize"], ["journal", "Journal"], ["shorts", "Shorts"], ["boards", "Moodboards"]] as const).map(([id, label]) => (
             <a key={id} href={`#${id}`} aria-current={route === id ? "page" : undefined} {...hint(SHORTCUTS[id].label, id, "right")} onClick={() => setOpenMobile(false)}
               className={cn("relative flex h-7 items-center pl-5 text-sm transition-colors", route === id ? "font-medium text-ink" : "text-muted-foreground hover:text-ink")}>
               {route === id && <Here />}{label}
+              {id === "shorts" && waiting > 0 && <span className="ml-auto pr-4 text-xs font-normal text-faint tabular-nums">{waiting}</span>}
             </a>
           ))}
         </nav>

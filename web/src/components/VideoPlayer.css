@@ -142,6 +142,8 @@
   line-height: 1.45;
   pointer-events: none;
 }
+/* A voice note can be played from its card. */
+.video-card[data-voice] { pointer-events: auto; }
 .video-card-meta { font-size: 11px; opacity: 0.65; margin-bottom: 2px; }
 .video-card p {
   display: -webkit-box;
@@ -176,4 +178,34 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .video-track, .video-mark::before { transition: none; }
+}
+
+/* On a short everything is over the clip. White on a picture, with a shade rising from the foot so it reads on a bright one. */
+.short-over { position: absolute; inset: 0; pointer-events: none; color: var(--foreground); }
+.short-over :is(button, input, [data-description].cursor-pointer, .video-card[data-voice]) { pointer-events: auto; }
+.short-over::before {
+  content: "";
+  position: absolute;
+  inset: 45% 0 0;
+  background: linear-gradient(to top, var(--shade), transparent);
+  transition: inset 160ms var(--ease-moody);
+}
+.short-over[data-reading]::before { inset: 0; }
+.on-picture {
+  --foreground: #fff; --ink: #fff; --background: #111; --border: rgb(255 255 255 / .35);
+  --shade: rgb(0 0 0 / .6);
+  text-shadow: 0 0 2px rgb(0 0 0 / .6), 0 1px 5px rgb(0 0 0 / .5);
+}
+.on-picture[data-reading] { --shade: rgb(0 0 0 / .85); }
+.on-picture :is([data-actions], [aria-label="More"]) svg { filter: drop-shadow(0 0 1px rgb(0 0 0 / .6)) drop-shadow(0 1px 3px rgb(0 0 0 / .5)); }
+.on-picture .video-card { text-shadow: none; }
+.on-paper { --shade: var(--surface-1); }
+
+/* Its timeline runs along the foot of the clip. */
+.short-timeline .video-seek { margin-inline: 0; height: 24px; align-items: flex-start; padding-top: 4px; }
+.short-timeline .video-seek input { height: 24px; }
+.short-timeline .video-mark { top: 6px; }
+.short-timeline .video-played::after { display: none; }
+@media (hover: none) {
+  .short-timeline .video-mark::after { content: ""; position: absolute; inset: -6px -10px -10px; }
 }

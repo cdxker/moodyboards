@@ -10,11 +10,12 @@ export class ApiError extends Error {
 
 type Method = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
 
-export async function api<T = unknown>(path: string, opts: { method?: Method; body?: unknown } = {}): Promise<T> {
+export async function api<T = unknown>(path: string, opts: { method?: Method; body?: unknown; /** finish even if the page is closing */ keepalive?: boolean } = {}): Promise<T> {
   const r = await fetch("/api" + path, {
     method: opts.method || "GET",
-    headers: { "content-type": "application/json", ...(/\/(review|comments)$/.test(path) ? { "x-moody-review": "1" } : {}) },
-    body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
+    keepalive: opts.keepalive,
+    headers: { ...(opts.body instanceof FormData ? {} : { "content-type": "application/json" }), ...(/\/(review|comments|comments\/voice|reaction|view)$/.test(path) ? { "x-moody-review": "1" } : {}) },
+    body: opts.body === undefined ? undefined : opts.body instanceof FormData ? opts.body : JSON.stringify(opts.body),
   });
   if (!r.ok) {
     const err = (await r.json().catch(() => ({}))) as { error?: string };

@@ -12,7 +12,7 @@ import {
 import { create } from "zustand";
 import { toast } from "sonner";
 import { fileUrl, thumbUrl } from "@/lib/api";
-import { ago, playbackClock as clock } from "@/lib/format";
+import { playbackClock as clock } from "@/lib/format";
 import { prefs } from "@/lib/store";
 import { hint } from "@/lib/shortcuts";
 import { Button } from "./ui/button";
@@ -25,6 +25,7 @@ import {
   DropdownMenuTrigger,
 } from "./ui/dropdown-menu";
 import type { Note } from "./Comments";
+import { Timeline } from "./Timeline";
 import "./VideoPlayer.css";
 
 const rates = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
@@ -50,8 +51,6 @@ export function VideoPlayer({ id, media, detail, autoPlay, marks, draftAt, onRea
   const [duration, setDuration] = useState(0);
   const [time, setTime] = useState(0);
   const [buffer, setBuffer] = useState(0);
-  const [hover, setHover] = useState<number>();
-  const [open, setOpen] = useState<string>(); // the mark whose comment is showing
   const [playing, setPlaying] = useState(false);
   const [volume, setVolume] = useState(1);
   const [full, setFull] = useState(false);
@@ -101,21 +100,6 @@ export function VideoPlayer({ id, media, detail, autoPlay, marks, draftAt, onRea
     }
     setBuffer(0);
   }
-  /** Stop on a comment's moment. */
-  function goTo(at: number) {
-    media.current!.pause();
-    media.current!.currentTime = at;
-  }
-  const progress = duration ? (time / duration) * 100 : 0;
-  /** The time under the pointer along the timeline. Near a paused playhead it is the exact frame. */
-  function timeAt(e: React.MouseEvent<HTMLElement>) {
-    const rect = e.currentTarget.getBoundingClientRect();
-    const x = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-    return !playing && Math.abs(x - progress / 100) * rect.width < 6 ? time : x * duration;
-  }
-  const pins = duration ? (marks ?? []).filter((n) => n.at != null) : [];
-  const shown = pins.find((n) => n.id === open);
-  const pct = (at: number) => Math.min(100, (at / duration) * 100);
   const playLabel = error ? "Retry video" : playing ? "Pause" : "Play";
   const fullLabel = full ? "Exit fullscreen" : "Fullscreen";
   const muteLabel = volume ? "Mute" : "Unmute";
@@ -194,80 +178,7 @@ export function VideoPlayer({ id, media, detail, autoPlay, marks, draftAt, onRea
           {error ? <RotateCcw /> : playing ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}
         </Button>
         <span className="video-time">{error ? "Unavailable" : clock(time)}</span>
-        <div className="video-seek" onPointerLeave={() => setHover(undefined)}>
-          <div className="video-track">
-            <div
-              className="video-buffer"
-              style={{ width: (duration ? (buffer / duration) * 100 : 0) + "%" }}
-            />
-            <div className="video-played" style={{ width: progress + "%" }} />
-          </div>
-          {hover != null && duration > 0 && !shown && (
-            <div className="video-hint" style={{ left: `clamp(60px, ${(hover / duration) * 100}%, 100% - 60px)` }}>
-              <span>{clock(hover, true)}</span>
-            </div>
-          )}
-          {shown && (
-            <div className="video-card" style={{ left: `clamp(min(130px, 50%), ${pct(shown.at!)}%, 100% - min(130px, 50%))` }}>
-              <div className="video-card-meta">
-                {clock(shown.at!)} · {ago(shown.time)} ago
-              </div>
-              <p>{shown.text || "Shared references"}</p>
-            </div>
-          )}
-          <input
-            type="range"
-            aria-label="Seek"
-            aria-valuetext={clock(time) + " of " + clock(duration)}
-            min={0}
-            max={duration || 1}
-            disabled={!duration}
-            step="any"
-            value={time}
-            onPointerMove={(e) => {
-              if (e.pointerType !== "touch") setHover(timeAt(e));
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
-                e.preventDefault();
-                media.current!.currentTime = Math.max(
-                  0,
-                  Math.min(duration, time + (e.key === "ArrowRight" ? 1 : -1)),
-                );
-              }
-            }}
-            onChange={(e) => {
-              const t = e.target.valueAsNumber;
-              media.current!.currentTime = t;
-              setTime(t);
-            }}
-          />
-          {pins.map((n) => (
-            <button
-              key={n.id}
-              type="button"
-              className="video-mark"
-              style={{ left: pct(n.at!) + "%" }}
-              aria-label={`Comment at ${clock(n.at!)}: ${n.text}`}
-              data-open={open === n.id || undefined}
-              onPointerEnter={() => setOpen(n.id)}
-              onPointerLeave={() => setOpen(undefined)}
-              onFocus={() => setOpen(n.id)}
-              onBlur={() => setOpen(undefined)}
-              onClick={() => goTo(n.at!)}
-            />
-          ))}
-          {draftAt != null && duration > 0 && (
-            <button
-              type="button"
-              className="video-mark"
-              data-draft
-              style={{ left: pct(draftAt) + "%" }}
-              aria-label={`The comment you are writing, at ${clock(draftAt)}`}
-              onClick={() => goTo(draftAt)}
-            />
-          )}
-        </div>
+        <Timeline media={media} duration={duration} time={time} buffer={buffer} playing={playing} marks={marks} draftAt={draftAt} onTime={setTime} />
         <span className="video-time video-duration text-muted-foreground">
           {duration ? clock(duration) : "–:––"}
         </span>

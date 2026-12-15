@@ -5,7 +5,7 @@
 // Keys are written the way they are pressed: "Shift+F" is held together, "G O" is one after the other. "Mod" is Cmd on
 // a Mac and Ctrl everywhere else.
 
-export const GROUPS = ["Go to", "Browse", "Select", "Rate, save and comment", "Large view"] as const;
+export const GROUPS = ["Go to", "Browse", "Select", "Rate, save and comment", "Large view", "Shorts"] as const;
 
 export interface Shortcut {
   keys: string;
@@ -20,6 +20,7 @@ export interface Shortcut {
 const LIST = {
   search: { keys: "/", label: "Search", group: "Go to" },
   journal: { keys: "G J", label: "Go to Journal", group: "Go to" },
+  shorts: { keys: "G S", label: "Go to Shorts", group: "Go to" },
   organize: { keys: "G O", label: "Go to Organize", group: "Go to" },
   boards: { keys: "G M", label: "Go to Moodboards", group: "Go to" },
   sidebar: { keys: "[", label: "Show or hide the sidebar", group: "Go to" },
@@ -56,6 +57,16 @@ const LIST = {
   play: { keys: "Space", label: "Play or pause", group: "Large view" },
   mute: { keys: "M", label: "Mute a video", group: "Large view" },
   fullscreen: { keys: "F", label: "Fullscreen video", group: "Large view" },
+
+  shortNext: { keys: "ArrowDown", or: ["J"], quiet: ["ArrowRight"], label: "Next short", group: "Shorts" },
+  shortPrev: { keys: "ArrowUp", or: ["K"], quiet: ["ArrowLeft"], label: "Previous short", group: "Shorts" },
+  shortLike: { keys: "L", label: "Like", group: "Shorts" },
+  shortSlop: { keys: "D", label: "SLOP, and on to the next", group: "Shorts" },
+  shortComment: { keys: "C", label: "Comment at this moment", group: "Shorts" },
+  shortVoice: { keys: "V", label: "Say it instead, V again to send", group: "Shorts" },
+  shortPlay: { keys: "Space", label: "Play or pause", group: "Shorts" },
+  shortMute: { keys: "M", label: "Sound on or off", group: "Shorts" },
+  shortAuto: { keys: "A", label: "Move on by itself when a clip ends", group: "Shorts" },
 } satisfies Record<string, Shortcut>;
 
 export type ShortcutId = keyof typeof LIST;
@@ -72,7 +83,7 @@ export const steps = (keys: string) => keys.split(" ").map((step) => step.split(
 
 /** What a control says when the pointer rests on it: its name, and the keys of its shortcut when it has one.
  *  Spread it on the control in place of a title. The hint sits under the control unless `side` says otherwise. */
-export function hint(label: string, id?: ShortcutId, side?: "top" | "right") {
+export function hint(label: string, id?: ShortcutId, side?: "top" | "right" | "left") {
   const keys = id && SHORTCUTS[id].keys;
   return {
     "data-hint": label,

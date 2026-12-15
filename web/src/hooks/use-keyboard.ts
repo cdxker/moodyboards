@@ -8,6 +8,7 @@ import {
   clearFilters, clearSel, closeDetail, copySelection, currentKey, go, idOf, isBoardLike, moveFocus, openDetail, openPicker, patch, quickSave, selectAll,
   setHovered, setView, stepDetail, targetIds, toggleLiked, toggleSel, toggleTheme, useMoody, type MoodyState,
 } from "@/lib/store";
+import { shortsKeys } from "@/lib/shorts";
 import { SHORTCUTS, type ShortcutId } from "@/lib/shortcuts";
 
 interface Press {
@@ -27,11 +28,14 @@ const toPlayer = (key: string) => {
   const video = document.querySelector(".video-player[data-detail] video");
   return !!video && video.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
 };
+/** A key for the short on screen, while the feed is open. */
+const short = (key: keyof NonNullable<typeof shortsKeys.current>): Action => ({ s }) => (s.detail || !shortsKeys.current ? false : shortsKeys.current[key]());
 const rate = (flag: number): Action => ({ ids }) => (ids.length ? void patch(ids, { flag }) : false);
 
 const ACTIONS: Record<ShortcutId, Action | null> = {
   search: ({ s }) => (s.detail ? false : document.getElementById("search")?.focus()),
   journal: ({ s }) => (s.detail ? false : go("journal")),
+  shorts: ({ s }) => (s.detail ? false : go("shorts")),
   organize: ({ s }) => (s.detail ? false : go("organize")),
   boards: ({ s }) => (s.detail ? false : go("boards")),
   sidebar: null,
@@ -94,6 +98,16 @@ const ACTIONS: Record<ShortcutId, Action | null> = {
   },
   mute: ({ s }) => (s.detail ? toPlayer("m") : false),
   fullscreen: ({ s }) => (s.detail ? toPlayer("f") : false),
+
+  shortNext: short("next"),
+  shortPrev: short("prev"),
+  shortLike: short("like"),
+  shortSlop: short("slop"),
+  shortComment: short("comment"),
+  shortVoice: short("voice"),
+  shortPlay: short("play"),
+  shortMute: short("mute"),
+  shortAuto: short("auto"),
 };
 
 // What is pressed → the shortcuts on it, in list order. A two-step shortcut is filed under both steps: "G O".

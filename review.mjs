@@ -1,6 +1,6 @@
 import { setTimeout as delay } from "node:timers/promises";
-import { extname } from "node:path";
-import { copyFile, stat } from "node:fs/promises";
+import { extname, join } from "node:path";
+import { constants, copyFile, stat } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import * as D from "./db.mjs";
 import { connect, connection, history, invalid, refresh, snapshotPath, threadUrl } from "./capture.mjs";
@@ -72,13 +72,13 @@ function checkMedia(item) {
   if (!/^\.(jpg|jpeg|webp|png|gif|mp4|webm|mov|m4v|wav|mp3|m4a|flac)$/i.test(extname(item.path)))
     throw invalid("Unsupported media format.");
 }
-async function freeze(item) {
+export async function freeze(item) {
   checkMedia(item);
   if (item.source === "review") return item;
   const id = D.hid(randomUUID());
   const path = snapshotPath(id, extname(item.path).slice(1));
   const before = await stat(item.path);
-  await copyFile(item.path, path);
+  await copyFile(item.path, path, constants.COPYFILE_FICLONE); // shares disk blocks where the filesystem can
   const after = await stat(item.path);
   if (before.size !== after.size || before.mtimeMs !== after.mtimeMs)
     throw invalid("File changed during copy. Try again after rendering.");
@@ -124,16 +124,20 @@ export function review(board) {
   return { link, versions, notes, history: history(board), lastPoll };
 }
 
+/** The recording behind a comment he spoke (voice.mjs). */
+export const voicePath = (id) => join(D.VOICE_DIR, id + ".m4a");
+
 /** A comment on assets (board null, at least one id), or on a board's draft (board and version; ids are
- *  the references shown with it). An asset's comment is found on it everywhere it is shown. */
-export function comment(board, { id, ids = [], version, at, text }) {
+ *  the references shown with it). An asset's comment is found on it everywhere it is shown.
+ *  voice: only for a spoken one, its length and what was said when. */
+export function comment(board, { id, ids = [], version, at, text }, voice) {
   board ??= null;
   if (
     typeof id !== "string" ||
     !/^[0-9a-f]{32}$/.test(id) ||
     typeof text !== "string" ||
     !text.trim() ||
-    text.length > 4000 ||
+    text.length > (voice ? 20000 : 4000) ||
     !Array.isArray(ids) ||
     ids.length > 100 ||
     !ids.every((x) => typeof x === "string") ||
@@ -141,7 +145,7 @@ export function comment(board, { id, ids = [], version, at, text }) {
     (version != null && !Number.isSafeInteger(version))
   )
     throw invalid("Write a comment and select up to 100 items.");
-  const payload = JSON.stringify({ ids, version, at, text: text.trim() });
+  const payload = JSON.stringify({ ids, version, at, text: text.trim(), voice });
   const prev = db.prepare("SELECT * FROM comments WHERE id=?").get(id);
   if (prev) {
     if ((prev.board ?? null) !== board || prev.payload !== payload)
@@ -205,10 +209,24 @@ export const commentCounts = () =>
     db.prepare("SELECT item,count(*) n FROM comment_items GROUP BY item").all().map((r) => [r.item, r.n]),
   );
 
+/** What an agent gets with a spoken comment: the recording, and for a clip the second each sentence was said over. */
+export const spoken = (id, voice) => voice && {
+  recording: voicePath(id),
+  said: voice.said?.length > 1 ? voice.said.map((s) => ({ at_second: Math.round(s.at * 10) / 10, text: s.text })) : undefined,
+};
+
 function asset(id) {
   const it = D.getItem(id);
   if (!it) return { id, missing: true };
   return { id, title: it.title, kind: it.kind, path: it.path || it.audio, url: it.url };
+}
+
+/** Remember that a reader has these comments, so the page can say so. */
+export function markFetched(seqs, thread = null, at = Date.now()) {
+  const receipt = db.prepare(`INSERT INTO comment_receipts(seq,fetched_at,thread) VALUES (?,?,?)
+    ON CONFLICT(seq) DO UPDATE SET fetched_at=excluded.fetched_at,thread=excluded.thread
+    WHERE fetched_at IS NULL OR (thread IS NULL AND excluded.thread IS NOT NULL)`);
+  for (const seq of seqs) receipt.run(seq, at, thread);
 }
 
 // Independent readers keep their own cursors. Reading never consumes another agent's comments.
@@ -238,7 +256,7 @@ export async function watchBoard(board, { after = 0, waitSeconds = 0, thread } =
   // it, or in its history), wherever that comment was written. A draft's comment stays with its own board.
   const query = db.prepare(
     `WITH RECURSIVE inside(id) AS (SELECT ?1 UNION ALL SELECT b.id FROM boards b JOIN inside ON b.parent_id=inside.id)
-    SELECT seq,time,payload FROM comments c WHERE seq>?2 AND (board=?1 OR (
+    SELECT seq,id,time,payload FROM comments c WHERE seq>?2 AND (board=?1 OR (
       json_extract(payload,'$.version') IS NULL AND EXISTS (SELECT 1 FROM comment_items ci WHERE ci.seq=c.seq AND (
         ci.item IN (SELECT item_id FROM board_items WHERE board_id IN (SELECT id FROM inside))
         OR ci.item IN (SELECT item FROM observations WHERE board=?1)))))
@@ -250,8 +268,8 @@ export async function watchBoard(board, { after = 0, waitSeconds = 0, thread } =
     if (rows.length || Date.now() >= until) break;
     await delay(400);
   } while (true);
-  const comments = rows.map(({ seq, time, payload }) => {
-    const { ids, version, at, text } = JSON.parse(payload);
+  const comments = rows.map(({ seq, id, time, payload }) => {
+    const { ids, version, at, text, voice } = JSON.parse(payload);
     const draft =
       version == null
         ? null
@@ -261,6 +279,7 @@ export async function watchBoard(board, { after = 0, waitSeconds = 0, thread } =
       time,
       text,
       at,
+      ...spoken(id, voice),
       draft: draft ? { ...asset(draft.item), version, take: draft.take, stage: draft.stage } : undefined,
       items: ids.map(asset),
     };
@@ -268,15 +287,12 @@ export async function watchBoard(board, { after = 0, waitSeconds = 0, thread } =
   // Only mark rows in this response. A high cursor or empty check proves nothing
   // about earlier comments. Unidentified readers must not be attributed to a thread.
   const checked = Date.now();
-  const receipt = db.prepare(`INSERT INTO comment_receipts(seq,fetched_at,thread) VALUES (?,?,?)
-    ON CONFLICT(seq) DO UPDATE SET fetched_at=excluded.fetched_at,thread=excluded.thread
-    WHERE fetched_at IS NULL OR (thread IS NULL AND excluded.thread IS NOT NULL)`);
-  for (const { seq } of comments) receipt.run(seq, checked, thread ?? null);
+  markFetched(comments.map((c) => c.seq), thread, checked);
   return { board, comments, after: comments.at(-1)?.seq ?? after };
 }
 
 // Only the page itself, opened on this machine or the tailnet, may post.
-function local(req) {
+export function local(req) {
   const host = req.headers.host;
   const origin = req.headers.origin;
   if (

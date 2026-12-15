@@ -34,7 +34,8 @@ export interface TileProps {
 }
 
 /** A small paper square on top of a picture: select on the left, comment and like on the right. */
-const mark = "absolute top-2 grid size-6 place-items-center rounded-xs bg-background text-ink opacity-0 transition-opacity group-hover/tile:opacity-100 focus-visible:opacity-100";
+export const paper = "grid place-items-center rounded-xs bg-background text-ink";
+const mark = paper + " absolute top-2 size-6 opacity-0 transition-opacity group-hover/tile:opacity-100 focus-visible:opacity-100";
 
 function TileImpl(p: TileProps) {
   const { item: it, tileKey, box } = p;

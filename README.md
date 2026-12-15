@@ -6,7 +6,7 @@ The server is Node's standard library only. The page is a React app in `web/` (V
 
 ## Using it
 
-**Journal** is the homepage. It shows the latest published draft or final for each board and groups saves by project and day, up to 100 entries. Mark as seen applies to that draft in this browser. **Organize** opens the library and **Moodboards** shows every board as a card. Use `G` then `J`, `O` or `M` to switch between them. The sidebar lists Organize, Journal and Moodboards above the top-level boards. `[` toggles the sidebar and `T` switches light and dark. Organize and every board use the same gallery, top strip (search, Liked, Filter, Sort, layout) and selection bar. A board has no header of its own: it opens straight into the work.
+**Journal** is the homepage. It shows the latest published draft or final for each board and groups saves by project and day, up to 100 entries. Mark as seen applies to that draft in this browser. **Organize** opens the library and **Moodboards** shows every board as a card. **Shorts** plays what agents have submitted, one clip at a time (see below). Use `G` then `J`, `S`, `O` or `M` to switch between them. The sidebar lists Organize, Journal, Shorts and Moodboards above the top-level boards. `[` toggles the sidebar and `T` switches light and dark. Organize and every board use the same gallery, top strip (search, Liked, Filter, Sort, layout) and selection bar. A board has no header of its own: it opens straight into the work.
 
 - **Like or dislike.** That's the only rating. The heart on a tile likes it, `L` likes, `D` dislikes and `U` clears. **Liked** in the toolbar, or `Shift+L`, shows only liked work. Agents never like or dislike anything.
 - **Layout and size.** The buttons at the top right, or `1`, `2` and `3`, switch between **Staggered** (Pinterest columns), **Square** (an even grid of square crops) and **Full** (even rows, every picture whole at one height per row). The chevron menu also sets the size: Tiny, Small, Medium or Large. Your choice is remembered.
@@ -19,6 +19,21 @@ The server is Node's standard library only. The page is a React app in `web/` (V
 - **Detail view.** `E` opens the tile under the pointer, `Enter` or `Space` the one the arrows are on. Arrows or `J`/`K` step through, and `Esc` or `G` goes back. `Space` plays or pauses a video, `M` mutes it and `F` makes it fullscreen. The panel on the right holds the item's tags, boards and links. A one-line comment box and the item's comments sit under the picture or player. `C` puts the caret in it and `Enter` posts. In any grid, the speech bubble on a tile, or `C` over it, opens a small comment card on the tile, so a remark does not need the item opened large. A comment belongs to the item, so it shows in Organize and on every board that holds the item (see `REVIEW.md`).
 - **Image zoom.** Click or tap the picture to zoom in or return to fit. Scroll or pinch to zoom around a point, then drag to pan. The − and + buttons zoom from the center. Click the percentage to fit the whole picture again.
 - **Keys and hints.** A key acts on the selection, or the item open large, or else the tile under the pointer or the one the arrows are on: rest on a picture and press `L`. Rest on any control and a hint says what it is and which keys do the same. The first hint waits a moment and fades in. While one is showing, the next is there at once. `?` opens a panel that lists every shortcut and finds one as you type.
+
+## Shorts (shorts.mjs)
+
+Agents submit clips, and you scroll through them when you have a minute. The queue is finite: after the last one the page says **No more content**. How you react is the feedback. You can comment too, but never have to.
+
+- **Watch.** Scroll, swipe or press the arrows. Clips loop until you move on. **Move on when a clip ends** is under `⋯` (or `A`). `Space` or a tap pauses, `M` is sound.
+- **Like** (`L`) is the same like as in the library. **SLOP** (`D`) moves straight to the next one. It stays in Shorts and does not dislike the piece in the library. Scroll back and press either again to take it back.
+- **Comment** (`C`, or the speech bubble). The same small card as on a tile in the gallery. It says the moment the comment is pinned to, where the clip was when you started typing, and the clip keeps playing. Comments show only as marks on the timeline under the clip: point at one or tap it to read it, click it to go there. They are the library's own comments, so they are on the piece everywhere. The watch clock stops while the card is open.
+- **Say it** (`V`, or the microphone). A voice note is a comment you speak. It records from the press, and the clip runs on without its sound while you talk. `V`, `Enter`, the microphone or Send ends it, `Esc` throws it away, and scrolling on sends it. Whisper writes it down on this machine (`transcribe.py`, about ten seconds) and it becomes an ordinary comment with the recording kept beside it in `voice/` in the data folder. The agent gets the words, the recording, and the second of the clip each sentence was said over. Browsers only allow the microphone on this computer (`moody.localhost`) or over https, so `http://moody.nightbrew` on a phone cannot record.
+- **Double-tap** likes. Drag along the timeline to move through a clip.
+- **Layout.** It follows Reels: everything is on the clip. The actions are down its right side, the name and the agent's description are in the bottom left, and the timeline runs along its foot. Press a long description to read all of it. Previous and next are at the edge of the page. On a phone the clip has the whole page.
+- **What finishes a short.** Scrolling past it, a like, or SLOP. Closing the page or scrolling back does not, so it waits for next time.
+- **What is recorded.** Every viewing: time watched, with sound or without, each second of the clip and how long it held you, full plays, pauses, and how and when you left. Time counts only while the clip is playing on a visible page, and stops after three minutes without a touch, or twice the clip's length if that is longer. A clip that will not play is reported as that, not as a rejection.
+- **Analytics** (`#shorts/analytics`) has the totals, when you scroll away, how each agent and project does, and a log of every short. Open a row for its second-by-second chart and each viewing.
+- **Agents** use `submit_short` and `shorts_feedback` over MCP. Without MCP: `POST /api/shorts` with `{"path","agent","title","description","project","thread","revises"}`, and `GET /api/shorts/feedback?agent=<name>&after=<cursor>`. A new take of something you have not seen yet replaces it. Each submission plays a frozen copy, so feedback always belongs to the version you saw. Only the page can record a reaction or a viewing.
 
 ## Run
 
@@ -86,7 +101,7 @@ Agents email their work to me@cdxker.com: song links, videos, film deliveries an
 
 Endpoint: `POST http://moody.localhost/mcp` (Streamable HTTP, JSON responses). It's registered in Claude Code (`claude mcp add --transport http --scope user moodyboards …`) and in Codex (`~/.codex/config.toml`).
 
-Tools: `search_items`, `get_item`, `add_item`, `annotate_item`, `list_boards`, `get_board`, `create_board`, `move_board`, `add_to_board`, `remove_from_board`, `export_board`, `get_selection`, `reindex`.
+Tools: `search_items`, `get_item`, `add_item`, `annotate_item`, `list_boards`, `get_board`, `create_board`, `move_board`, `add_to_board`, `remove_from_board`, `export_board`, `get_selection`, `submit_short`, `shorts_feedback`, `reindex`.
 
 - Call `add_item` with a path or link and the thread link, and finished work lands in the library with a link back to the conversation that made it.
 - `get_item` includes Denzell's comments on the item. A comment belongs to the item, wherever he wrote it. `watch_board` (see `REVIEW.md`) follows a board's new comments: on its drafts and on every item it holds.

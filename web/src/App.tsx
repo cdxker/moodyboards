@@ -7,6 +7,8 @@ import { AppSidebar } from "@/components/AppSidebar";
 import { loadCounts } from "@/components/Comments";
 import { Review } from "@/components/Review";
 import { Journal } from "@/components/Journal";
+import { Shorts } from "@/components/shorts/Shorts";
+import { ShortsAnalytics } from "@/components/shorts/ShortsAnalytics";
 import { TopBar } from "@/components/TopBar";
 import { Gallery, SelectionBar } from "@/components/gallery/Gallery";
 import { BoardsPage } from "@/components/boards/BoardsPage";
@@ -16,10 +18,12 @@ import { Dialogs } from "@/components/Dialogs";
 import { Hints } from "@/components/Hints";
 import { DesignPage } from "@/design/DesignPage";
 import { useKeyboard } from "@/hooks/use-keyboard";
+import { loadWaiting } from "@/lib/shorts";
 import { loadBoards, loadFacets, route as syncRoute, setMainEl, setSideOpen, useMoody } from "@/lib/store";
 
 export function App() {
   const route = useMoody((s) => s.route.name);
+  const feed = useMoody((s) => s.route.name === "shorts" && s.route.arg !== "analytics");
   const board = useMoody(s => s.board);
   const sideOpen = useMoody((s) => s.sideOpen);
   const [main, setMain] = useState<HTMLElement | null>(null);
@@ -31,10 +35,15 @@ export function App() {
     // written on another device.
     void loadCounts();
     window.addEventListener("focus", loadCounts);
+    loadWaiting();
+    window.addEventListener("focus", loadWaiting);
+    const waiting = window.setInterval(loadWaiting, 60000);
     window.addEventListener("hashchange", syncRoute);
     return () => {
       window.removeEventListener("hashchange", syncRoute);
       window.removeEventListener("focus", loadCounts);
+      window.removeEventListener("focus", loadWaiting);
+      window.clearInterval(waiting);
     };
   }, []);
 
@@ -45,15 +54,15 @@ export function App() {
       <AppSidebar />
       <SidebarInset className="flex h-svh min-w-0 flex-col overflow-hidden">
         <TopBar />
-        <div
+        {feed ? <Shorts /> : <div
           id="main"
           ref={(el) => { setMain(el); setMainEl(el); }}
           className="min-h-0 flex-1 overflow-y-auto px-4 pt-4 [scrollbar-gutter:stable] md:px-6 md:pt-6"
         >
           {route === "board" && board && <Review key={board} board={board} />}
-          {route === "journal" ? <Journal /> : route === "boards" ? <BoardsPage /> : <Gallery scrollRoot={main} />}
-        </div>
-        {route !== "journal" && route !== "boards" && <SelectionBar />}
+          {route === "shorts" ? <ShortsAnalytics /> : route === "journal" ? <Journal /> : route === "boards" ? <BoardsPage /> : <Gallery scrollRoot={main} />}
+        </div>}
+        {route !== "shorts" && route !== "journal" && route !== "boards" && <SelectionBar />}
       </SidebarInset>
       <DetailView />
       <BoardPicker />
