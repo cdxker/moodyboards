@@ -17,7 +17,7 @@ export function renderPrint(ref) {
   if (!b) return "<h1>No such board</h1>";
   const items = D.deepItems(b.id, { unique: true }); // a project prints everything in its sections
   const cards = items.map((it) => {
-    const head = `<div class="k">${KIND[it.kind] || it.kind}${it.project ? " · " + esc(it.project) : ""} · ${day(it.created_at)}${it.flag === 1 ? " · Pick" : ""}${it.rating ? " · " + "★".repeat(it.rating) : ""}</div>
+    const head = `<div class="k">${KIND[it.kind] || esc(it.kind)}${it.project ? " · " + esc(it.project) : ""} · ${day(it.created_at)}${it.flag === 1 ? " · Pick" : ""}${it.rating ? " · " + "★".repeat(it.rating) : ""}</div>
       <h2>${esc(it.title)}</h2>${it.caption ? `<p class="cap">${esc(it.caption)}</p>` : ""}${it.note ? `<p class="note">${esc(it.note)}</p>` : ""}`;
     const link = it.url ? `<div class="url">${esc(it.url)}</div>` : it.path ? `<div class="url">${esc(it.path.replace(homedir(), "~"))}</div>` : "";
     if (it.kind === "poem" || it.kind === "email") return `<section class="poem">${head}<pre>${esc(it.body || "")}</pre>${link}</section>`;

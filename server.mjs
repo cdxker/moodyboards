@@ -3,7 +3,7 @@
 // reMarkable (/print) and an MCP endpoint for agents (/mcp). Node standard library only.
 // The page is the React app in web/, built to web/dist (cd web && npm run build).
 import { startCapture } from "./capture.mjs";
-import { journal, commentsRoute, reviewRoute, voicePath, watchBoard } from "./review.mjs";
+import { journal, commentsRoute, reviewRoute, trusted, voicePath, watchBoard } from "./review.mjs";
 import http from "node:http";
 import { createReadStream, existsSync, statSync, readFileSync } from "node:fs";
 import { join, extname, resolve, basename } from "node:path";
@@ -174,6 +174,7 @@ async function api(req, res, url) {
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, "http://x");
+  if (!trusted(req)) { res.writeHead(403, { "content-type": "text/plain" }); return res.end("Open MoodyBoards at moody.localhost.\n"); }
   try {
     if (url.pathname === "/mcp") return await handleMcp(req, res, { port: PORT });
     if (url.pathname.startsWith("/api/")) return await api(req, res, url);
