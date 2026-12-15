@@ -1,7 +1,7 @@
 // Gallery geometry. Pure functions: items + width in, a box per tile and per section header out.
 // Every tile's size is known before its picture loads (measured w/h, or a stand-in by kind), so a tile
 // never moves once placed, and appending a page only adds boxes below.
-import type { Item, Size, View } from "./types";
+import type { Board, Item, Size, View } from "./types";
 
 export const GAP = 20;
 /** Phones show two columns, so the gutter halves. */
@@ -14,7 +14,9 @@ export const HEAD_H = 56;
 export const HEAD_H_FIRST = 40;
 
 export interface Box { x: number; y: number; w: number; h: number }
-export type Entry = { type: "item"; key: string; item: Item } | { type: "head"; key: string; section: string; count: number };
+/** "stack" is a storyboard drawn as one tile: it takes the place and shape of its first panel. */
+export type Entry = { type: "item"; key: string; item: Item } | { type: "head"; key: string; section: string; count: number }
+  | { type: "stack"; key: string; item: Item; board: Board; panels: Item[] };
 
 /** Height / width of a tile. Learned ratios (pictures not measured by the server yet) come from `natural`. */
 export function ratio(it: Item, natural: Map<string, number>) {

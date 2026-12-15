@@ -5,8 +5,8 @@
 // rest on a picture and press L.
 import { useEffect } from "react";
 import {
-  clearFilters, clearSel, closeDetail, copySelection, currentKey, go, idOf, isBoardLike, moveFocus, openDetail, openPicker, patch, quickSave, selectAll,
-  setHovered, setView, stepDetail, targetIds, toggleLiked, toggleSel, toggleTheme, useMoody, type MoodyState,
+  clearFilters, clearSel, closeDetail, closeStoryboard, copySelection, currentKey, go, idOf, isBoardLike, isStoryboard, moveFocus, openDetail, openPicker, patch,
+  playStoryboard, quickSave, selectAll, setHovered, setView, stepDetail, targetIds, toggleLiked, toggleSel, toggleTheme, useMoody, zoomStoryboard, type MoodyState,
 } from "@/lib/store";
 import { shortsKeys } from "@/lib/shorts";
 import { SHORTCUTS, type ShortcutId } from "@/lib/shortcuts";
@@ -55,8 +55,12 @@ const ACTIONS: Record<ShortcutId, Action | null> = {
   staggered: ({ gallery }) => (gallery ? setView("masonry") : false),
   square: ({ gallery }) => (gallery ? setView("square") : false),
   full: ({ gallery }) => (gallery ? setView("full") : false),
+  zoomIn: ({ s, gallery }) => (gallery && isStoryboard(s) ? zoomStoryboard(-1) : false),
+  zoomOut: ({ s, gallery }) => (gallery && isStoryboard(s) ? zoomStoryboard(1) : false),
 
   select: ({ s, gallery }) => {
+    // A storyboard panel open large is picked where it is, so a run of panels can be picked while stepping through.
+    if (s.detail && isStoryboard(s)) return toggleSel(s.detail.key);
     const key = currentKey(s);
     return gallery && key ? toggleSel(key) : false;
   },
@@ -88,9 +92,10 @@ const ACTIONS: Record<ShortcutId, Action | null> = {
   copyLink: ({ ids }) => (ids.length ? void copySelection(ids) : false),
   moveTo: ({ s, gallery }) => (gallery && s.route.name === "board" && !s.historyItems && s.sel.size ? openPicker(null, targetIds(), "move") : false),
 
-  close: ({ s }) => (s.detail ? closeDetail() : false),
+  close: ({ s, e }) => (s.detail ? closeDetail() : isStoryboard(s) && e.key === "Escape" ? closeStoryboard() : false),
   play: ({ s }) => {
     if (!s.detail) return false;
+    if (isStoryboard(s) && s.detail.version == null) return playStoryboard();
     if (toPlayer(" ")) return;
     const audio = document.querySelector<HTMLAudioElement>("[role=dialog] audio");
     if (!audio) return false;
@@ -121,6 +126,9 @@ for (const id of Object.keys(SHORTCUTS) as ShortcutId[]) {
     if (keys.includes(" ")) FIRST_STEPS.add(keys.split(" ")[0]);
   }
 }
+
+/** What an open storyboard has no use for: the search strip and the gallery's layouts are under it, out of sight. */
+const NOT_ON_A_STORYBOARD = new Set<ShortcutId>(["search", "filter", "clearFilters", "liked", "staggered", "square", "full"]);
 
 /** A key press as the list writes it: "Shift+F", "Mod+A", "ArrowRight", "?". A symbol or digit already says whether
  *  Shift was down, so only letters and named keys carry it. */
@@ -156,6 +164,7 @@ export function useKeyboard() {
       // After a first step, the key only completes it: G then L must not like anything.
       for (const id of BY_KEYS.get(second || key) || []) {
         if (e.repeat && id !== "next" && id !== "prev") continue; // a held key steps through items and does nothing else
+        if (NOT_ON_A_STORYBOARD.has(id) && !s.detail && isStoryboard(s)) continue;
         if (ACTIONS[id]!(press) === false) continue;
         return e.preventDefault();
       }

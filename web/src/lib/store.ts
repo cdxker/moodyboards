@@ -5,7 +5,7 @@ import { create } from "zustand";
 import { toast } from "sonner";
 import { api } from "./api";
 import { copyText, plural } from "./format";
-import type { Board, BoardWithItems, Facets, Item, ItemDetail, Selection, Size, Sort, View } from "./types";
+import type { Board, BoardWithItems, Facets, Item, ItemDetail, Selection, Size, Sort, Stack, View } from "./types";
 import { SIZES } from "./layout";
 
 // ---------- preferences ----------
@@ -66,6 +66,12 @@ export interface MoodyState {
   /** the open board, with every section's items (?deep=1) */
   boardData: BoardWithItems | null;
   board: string | null;
+  /** storyboards inside the open project: each shows as one tile, and its panels stay out of the gallery */
+  stacks: Stack[];
+  /** how many panels across an open storyboard shows */
+  sbCols: number;
+  /** an open storyboard's panel, large, is stepping on by itself at each panel's seconds */
+  sbPlaying: boolean;
   selData: Selection | null;
   sel: Set<string>;
   anchor: string | null;
@@ -110,6 +116,9 @@ export const useMoody = create<MoodyState>(() => ({
   historyItems: null,
   boardData: null,
   board: null,
+  stacks: [],
+  sbCols: prefs.get("sbCols", 0) || (innerWidth < 900 ? 2 : 4),
+  sbPlaying: false,
   selData: null,
   sel: new Set(),
   anchor: null,
@@ -155,6 +164,9 @@ export const subtreeIds = (id: string) => {
 };
 export const isBoardLike = (r: Route) => r.name === "board" || r.name === "selection";
 export const hasSections = (s: MoodyState = get()) => !s.historyItems && s.route.name === "board" && (s.boardData?.children.length || 0) > 0;
+/** The open board is a storyboard. Known from the board list before its panels arrive, so the sheet opens at once. */
+export const isStoryboard = (s: MoodyState = get()) =>
+  s.route.name === "board" && !!s.route.arg && (s.boards.find((b) => b.id === s.route.arg)?.kind ?? (s.boardData?.id === s.route.arg ? s.boardData.kind : "")) === "storyboard";
 export const selIds = (s: MoodyState = get()) => [...new Set([...s.sel].map(idOf))];
 /** The tile under the pointer. Not state: nothing redraws as the pointer crosses the gallery. */
 let hovered: string | null = null;
@@ -346,7 +358,25 @@ function applyBoardView() {
     return set({ items, total: items.length, ...pruneSel(items) });
   }
   if (s.route.name !== "board" || !s.boardData) return;
-  let items = boardView(s.historyItems ?? s.boardData.items);
+  // A storyboard is its panels in order: search, filters, Liked and sort do not apply to it.
+  if (s.boardData.kind === "storyboard" && !s.historyItems) {
+    const panels = s.boardData.items;
+    return set({ items: panels, total: panels.length, stacks: [], ...pruneSel(panels) });
+  }
+  // Storyboards inside a project show as one tile each. Their panels stay out of the gallery, and the tiles step
+  // aside while anything narrows the page, since a storyboard is not one of the things being looked for.
+  const kinds = new Map(s.boards.map((b) => [b.id, b]));
+  const inStack = (it: Item) => !!it.section && it.section !== s.board && kinds.get(it.section)?.kind === "storyboard";
+  const narrowed = !!(s.f.query || s.f.kind || s.f.project || s.f.tag || s.likedOnly);
+  const stacks: Stack[] = [];
+  if (!s.historyItems) for (const it of s.boardData.items) {
+    if (!inStack(it)) continue;
+    let st = stacks.find((x) => x.board.id === it.section);
+    if (!st) stacks.push(st = { board: kinds.get(it.section!)!, panels: [] });
+    st.panels.push(it);
+  }
+  set({ stacks: narrowed ? [] : stacks });
+  let items = boardView(s.historyItems ?? s.boardData.items.filter((it) => !inStack(it)));
   // Board order on a project keeps each section whole (an image saved in two sections shows in both); other sorts show it once.
   if (!(hasSections(s) && s.bsort === "board")) {
     const seen = new Set<string>();
@@ -411,7 +441,14 @@ export async function route() {
   const cur = get().route;
   const next: Route = { name, arg: name === "board" || name === "selection" || name === "shorts" ? arg : undefined };
   if (next.name !== cur.name || next.arg !== cur.arg) { hovered = null; set({ sel: new Set(), focus: null, historyItems:null }); }
-  if (next.name !== "board") set({ boardData: null, board: null });
+  if (next.name !== "board") set({ boardData: null, board: null, stacks: [] });
+  set({ sbPlaying: false });
+  // Opening a storyboard remembers the page under it, so closing it puts you back where you were.
+  const from = lastHash, opening = next.name === "board" && boards().find((b) => b.id === next.arg)?.kind === "storyboard";
+  if (opening && from !== location.hash && !sheetBack) sheetBack = { hash: from, sheet: location.hash, top: mainEl?.scrollTop || 0 };
+  const restore = sheetBack && location.hash === sheetBack.hash && from === sheetBack.sheet ? sheetBack.top : null;
+  if (!opening) sheetBack = null;
+  lastHash = location.hash;
   const anchor = name === "board" && arg && parts[2] === "section" && parts[3];
   set({ route: next, pendingSection: null });
   // Section links always open the grouped board, even from History or a different sort.
@@ -419,6 +456,7 @@ export async function route() {
   if (name !== "selection" && sp) history.replaceState(null, "", "/" + location.hash); // left the shared page
   scrollTop();
   await render();
+  if (restore && seq === routeSeq) requestAnimationFrame(() => requestAnimationFrame(() => mainEl?.scrollTo({ top: restore })));
   if (!anchor || seq !== routeSeq) return;
   const s = get();
   if (!hasSections(s) || !s.boardData?.items.some((it) => it.section === anchor && it.flag >= 0)) {
@@ -436,6 +474,38 @@ export async function route() {
 }
 
 export const go = (hash: string) => { location.hash = hash; };
+
+// ---------- storyboards ----------
+const boards = () => get().boards;
+let lastHash = location.hash;
+/** Where an open storyboard was opened from, and how far down that page was. */
+let sheetBack: { hash: string; sheet: string; top: number } | null = null;
+export const SB_STEPS = [1, 2, 3, 4, 6, 8];
+/** Close the open storyboard: back to the page it was opened over, or else up to its project. */
+export function closeStoryboard() {
+  const s = get();
+  if (sheetBack && sheetBack.sheet === location.hash) return history.back();
+  const parent = boardById(s.route.arg)?.parent_id;
+  go(parent ? "board/" + parent : "boards");
+}
+/** dir 1: more panels across (smaller); -1: fewer (larger). */
+export function zoomStoryboard(dir: number) {
+  const k = SB_STEPS.indexOf(get().sbCols), n = SB_STEPS[(k < 0 ? 3 : k) + dir];
+  if (!n) return;
+  prefs.set("sbCols", n);
+  set({ sbCols: n });
+}
+/** Run the open storyboard from the panel that is open large. From the last panel it starts over. */
+export function playStoryboard(on = !get().sbPlaying) {
+  const s = get(), items = visibleItems(s);
+  if (on && s.detail && items.length > 1 && keyOf(items[items.length - 1]) === s.detail.key) openDetail(items[0].id, keyOf(items[0]));
+  set({ sbPlaying: on });
+}
+/** Turn a board into a storyboard, or back into an ordinary board. Its items and their order stay as they are. */
+export async function setBoardKind(id: string, kind: "storyboard" | "") {
+  await api("/boards/" + id, { method: "PATCH", body: { kind } });
+  await refreshBoards();
+}
 
 // ---------- detail ----------
 export const positionKey = (board: string, version: number) => "position:" + board + ":" + version;
@@ -471,7 +541,7 @@ export async function refreshDetail() {
 export function closeDetail() {
   const s = get();
   if (!s.detail) return;
-  set({ detail: null, detailItem: null });
+  set({ detail: null, detailItem: null, sbPlaying: false });
   if (location.hash.startsWith("#item/")) {
     const r = s.route;
     history.replaceState(null, "", r.name === "selection" ? location.pathname : "#" + r.name + (r.name === "board" && s.board ? "/" + s.board : ""));
@@ -790,10 +860,15 @@ export async function exportBoard(id: string, send: boolean) {
 }
 
 // ---------- selections (/s/<id>): one link to many items, for agents ----------
+// From a storyboard the link comes with its panel numbers in front, so the agent knows which panels are meant.
 export async function copySelection(ids: string[]) {
+  const s = get(), sb = isStoryboard(s) && s.boardData?.id === s.board ? s.boardData : null;
+  const nums = sb ? sb.items.map((it, i) => (ids.includes(it.id) ? i + 1 : 0)).filter(Boolean) : [];
+  if (sb) ids = sb.items.filter((it) => ids.includes(it.id)).map((it) => it.id); // in panel order
   const r = await api<{ id: string; count: number }>("/selections", { method: "POST", body: { ids } });
-  await copyText(`${location.origin}/s/${r.id}`);
-  toast(`Link copied · ${plural(r.count, "item")}`);
+  const link = `${location.origin}/s/${r.id}`;
+  await copyText(nums.length ? `${sb!.name}, ${nums.length === 1 ? "panel" : "panels"} ${nums.join(", ")}: ${link}` : link);
+  toast(nums.length ? `Link copied · ${plural(nums.length, "panel")}` : `Link copied · ${plural(r.count, "item")}`);
 }
 
 // ---------- toolbar ----------

@@ -155,13 +155,14 @@ async function api(req, res, url) {
     if (c === "review") return json(res, 200, await reviewRoute(req, board, body));
     if (!c && req.method === "GET") { // ?deep=1: also the items on every board inside it
       const meta = D.listBoards().find((x) => x.id === board.id);
-      return json(res, 200, { ...meta, items: q.deep ? D.deepItems(board.id) : D.boardItems(board.id) });
+      return json(res, 200, { ...meta, items: q.deep ? D.deepItems(board.id) : D.boardItems(board.id), storyboard: D.storyboardInfo(board.id) });
     }
     if (!c && req.method === "PATCH") {
       if ("parent" in body || "position" in body) D.moveBoard(board.id, "parent" in body ? body.parent : board.parent_id, body.position);
       return json(res, 200, D.updateBoard(board.id, body));
     }
     if (!c && req.method === "DELETE") { D.deleteBoard(board.id); return json(res, 200, { ok: true }); }
+    if (c === "storyboard" && req.method === "PUT") return json(res, 200, D.saveStoryboard(board.id, body.panels, { description: body.description }));
     if (c === "items" && req.method === "POST") return json(res, 200, { added: D.addToBoard(board.id, body.ids || [], body.caption || "") });
     if (c === "items" && req.method === "DELETE") { (body.deep ? D.removeFromSubtree : D.removeFromBoard)(board.id, body.ids || []); return json(res, 200, { ok: true }); }
     if (c === "order" && req.method === "PUT") { D.reorderBoard(board.id, body.ids || []); return json(res, 200, { ok: true }); }
