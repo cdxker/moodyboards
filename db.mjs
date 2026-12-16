@@ -315,6 +315,10 @@ export function deleteBoard(id) {
   // its sections take its place among its siblings, in their own order
   const at = db.prepare("SELECT id FROM boards WHERE parent_id IS ? ORDER BY position, created_at").all(b.parent_id ?? null).findIndex((x) => x.id === b.id);
   db.prepare("SELECT id FROM boards WHERE parent_id = ? ORDER BY position, created_at").all(b.id).forEach((c, i) => moveBoard(c.id, b.parent_id ?? null, at + 1 + i));
+  // A comment about assets belongs to them (review.mjs), so it outlives the board it was written on. Without this,
+  // the comments table's ON DELETE CASCADE would take it off every asset and every other board too.
+  if (db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'comment_items'").get())
+    db.prepare("UPDATE comments SET board = NULL WHERE board = ? AND seq IN (SELECT seq FROM comment_items)").run(b.id);
   db.prepare("DELETE FROM board_items WHERE board_id = ?").run(id);
   db.prepare("DELETE FROM boards WHERE id = ?").run(id);
 }
