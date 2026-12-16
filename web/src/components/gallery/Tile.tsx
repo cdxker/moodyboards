@@ -83,8 +83,8 @@ function TileImpl(p: TileProps) {
     const secs = learned ?? it.duration;
     const length = secs && Number.isFinite(secs) ? playbackClock(secs) : "";
     media = <>
-      {/* Not read by the server yet: the video is asked for its own length. */}
-      <video ref={videoRef} src={fileUrl(it.id)} poster={thumbUrl(it.id)} muted loop playsInline preload={it.duration == null ? "metadata" : "none"}
+      {/* Not read by the server yet: the video is asked for its own length. A link has no file to ask (its path is null). */}
+      <video ref={videoRef} src={fileUrl(it.id)} poster={thumbUrl(it.id)} muted loop playsInline preload={it.duration == null && it.path !== null ? "metadata" : "none"}
         className="relative block size-full object-cover"
         onLoadedMetadata={(e) => setLearned(e.currentTarget.duration)}
         onTimeUpdate={({ currentTarget: v }) => {
