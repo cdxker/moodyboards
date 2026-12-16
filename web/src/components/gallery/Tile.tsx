@@ -7,7 +7,7 @@ import { useComments } from "../Comments";
 import { Check, Heart, MessageSquare, Play } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { fileUrl, thumbUrl } from "@/lib/api";
-import { kindName } from "@/lib/format";
+import { kindName, playbackClock } from "@/lib/format";
 import { CAP_H, type Box } from "@/lib/layout";
 import type { Item } from "@/lib/types";
 import { hint } from "@/lib/shortcuts";
@@ -48,6 +48,7 @@ function TileImpl(p: TileProps) {
   const [loaded, setLoaded] = useState(() => seenPics.has(it.id));
   const [settled, setSettled] = useState(() => seenPics.has(it.id)); // blur layer gone
   const [broken, setBroken] = useState(false);
+  const [learned, setLearned] = useState<number>(); // a video's length, from the video itself
   const [cap, setCap] = useState(it.caption || "");
   const [commenting, setCommenting] = useState(false);
   const bubble = useRef<HTMLButtonElement>(null);
@@ -79,15 +80,21 @@ function TileImpl(p: TileProps) {
   const inset = 1 - (2 * Math.min(24, Math.max(10, short * 0.08))) / short;
   let media: React.ReactNode;
   if (it.kind === "video") {
+    const secs = learned ?? it.duration;
+    const length = secs && Number.isFinite(secs) ? playbackClock(secs) : "";
     media = <>
-      <video ref={videoRef} src={fileUrl(it.id)} poster={thumbUrl(it.id)} muted loop playsInline preload="none"
+      {/* Not read by the server yet: the video is asked for its own length. */}
+      <video ref={videoRef} src={fileUrl(it.id)} poster={thumbUrl(it.id)} muted loop playsInline preload={it.duration == null ? "metadata" : "none"}
         className="relative block size-full object-cover"
+        onLoadedMetadata={(e) => setLearned(e.currentTarget.duration)}
         onTimeUpdate={({ currentTarget: v }) => {
           if (previewBar.current && v.duration) previewBar.current.style.transform = `scaleX(${v.currentTime / v.duration})`;
         }} />
-      <span className="pointer-events-none absolute bottom-2 left-2 grid size-6 place-items-center rounded-xs bg-background text-foreground group-hover/tile:opacity-0">
+      {/* A narrow tile has no room for both marks. The length alone says it is a video. */}
+      {(!length || box.w >= 100) && <span className="pointer-events-none absolute bottom-2 left-2 grid size-6 place-items-center rounded-xs bg-background text-foreground group-hover/tile:opacity-0">
         <Play className="size-3 fill-current" />
-      </span>
+      </span>}
+      {length && <span className={cn(paper, "pointer-events-none absolute right-2 bottom-2 h-6 px-2 text-xs tabular-nums")}>{length}</span>}
       <span className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 bg-background opacity-0 group-hover/tile:opacity-100">
         <span ref={previewBar} className="block size-full origin-left [transform:scaleX(0)] bg-foreground" />
       </span>
