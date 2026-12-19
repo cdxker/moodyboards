@@ -276,6 +276,7 @@ export async function watchBoard(board, { after = 0, waitSeconds = 0, thread } =
         : db.prepare("SELECT item,take,stage FROM results WHERE board=? AND version=?").get(board, version);
     return {
       seq,
+      id,
       time,
       text,
       at,

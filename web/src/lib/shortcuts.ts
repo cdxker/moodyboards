@@ -5,7 +5,7 @@
 // Keys are written the way they are pressed: "Shift+F" is held together, "G O" is one after the other. "Mod" is Cmd on
 // a Mac and Ctrl everywhere else.
 
-export const GROUPS = ["Go to", "Browse", "Select", "Rate, save and comment", "Large view", "Shorts"] as const;
+export const GROUPS = ["Go to", "Browse", "Select", "Rate, save and comment", "Large view", "Audio review", "Shorts"] as const;
 
 export interface Shortcut {
   keys: string;
@@ -59,6 +59,13 @@ const LIST = {
   play: { keys: "Space", label: "Play or pause, or run a storyboard at its timing", group: "Large view" },
   mute: { keys: "M", label: "Mute a video", group: "Large view" },
   fullscreen: { keys: "F", label: "Fullscreen video", group: "Large view" },
+
+  abPlay: { keys: "Space", label: "Play or pause both takes, with the focus in the audio player", group: "Audio review" },
+  abA: { keys: "A", label: "Hear take A at the same moment", group: "Audio review" },
+  abB: { keys: "B", label: "Hear take B at the same moment", group: "Audio review" },
+  abNext: { keys: "N", label: "Next changed section", group: "Audio review" },
+  abPrev: { keys: "Shift+N", label: "Previous changed section", group: "Audio review" },
+  abMute: { keys: "M", label: "Sound on or off", group: "Audio review" },
 
   shortNext: { keys: "ArrowDown", or: ["J"], quiet: ["ArrowRight"], label: "Next short", group: "Shorts" },
   shortPrev: { keys: "ArrowUp", or: ["K"], quiet: ["ArrowLeft"], label: "Previous short", group: "Shorts" },

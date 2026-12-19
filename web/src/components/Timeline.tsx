@@ -68,6 +68,7 @@ export function Timeline({ media, duration, time, buffer = 0, playing, marks, dr
       {shown && (
         <div key={shown.id} className="video-card" data-voice={shown.voice ? "" : undefined} onPointerEnter={() => point(shown.id)} onPointerLeave={leave} style={{ left: `clamp(min(130px, 50%), ${pct(shown.at!)}%, 100% - min(130px, 50%))` }}>
           <div className="video-card-meta">
+            {shown.agent && <><b className="font-medium">{shown.agent}</b> · agent · </>}
             {clock(shown.at!)} · {ago(shown.time)} ago
           </div>
           <Playback note={shown} onPlay={() => media.current?.pause()} className="mb-0.5" />
@@ -103,8 +104,9 @@ export function Timeline({ media, duration, time, buffer = 0, playing, marks, dr
           key={n.id}
           type="button"
           className="video-mark"
+          data-agent={n.agent ? "" : undefined}
           style={{ left: pct(n.at!) + "%" }}
-          aria-label={`Comment at ${clock(n.at!)}: ${n.text}`}
+          aria-label={`${n.agent ? n.agent + " note" : "Comment"} at ${clock(n.at!)}: ${n.text}`}
           data-open={shown?.id === n.id || undefined}
           onMouseDown={(e) => e.preventDefault()} // keeps the focus off it, so Space still plays
           onPointerEnter={(e) => { if (e.pointerType !== "touch") point(n.id); }}

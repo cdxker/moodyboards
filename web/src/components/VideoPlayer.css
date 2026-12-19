@@ -129,6 +129,8 @@
 .video-mark:is(:hover, :focus-visible, [data-open])::before { scale: 1.5; }
 /* The comment being written: hollow until it is posted. */
 .video-mark[data-draft]::before { background: var(--background); box-shadow: 0 0 0 1.5px var(--foreground); }
+/* An agent's review note: a hollow diamond, never mistaken for one of his comments. */
+.video-mark[data-agent]::before { background: var(--background); box-shadow: 0 0 0 1px var(--muted-foreground); rotate: 45deg; }
 /* A comment, read from its mark. */
 .video-card {
   position: absolute;

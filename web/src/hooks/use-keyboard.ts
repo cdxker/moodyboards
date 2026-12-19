@@ -104,6 +104,14 @@ const ACTIONS: Record<ShortcutId, Action | null> = {
   mute: ({ s }) => (s.detail ? toPlayer("m") : false),
   fullscreen: ({ s }) => (s.detail ? toPlayer("f") : false),
 
+  // The audio review player handles its own keys while the focus is in it (AudioReview).
+  abPlay: null,
+  abA: null,
+  abB: null,
+  abNext: null,
+  abPrev: null,
+  abMute: null,
+
   shortNext: short("next"),
   shortPrev: short("prev"),
   shortLike: short("like"),

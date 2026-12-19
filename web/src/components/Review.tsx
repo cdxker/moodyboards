@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeftRight, ChevronDown, ChevronUp, Copy, History, Link2 } from "lucide-react";
 import { toast } from "sonner";
 import { VideoPlayer } from "./VideoPlayer";
+import { AudioReview } from "./AudioReview";
+import { AddressedBadge, AgentNotes, ApprovalStrip, Critiques, type ReviewState } from "./ReviewExtras";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
 import { Textarea } from "./ui/textarea";
@@ -9,24 +11,22 @@ import { Comments, LinkedThread, useComments, type AgentLinkData, type Note } fr
 import { ago } from "@/lib/format";
 import { hint } from "@/lib/shortcuts";
 import { api, fileUrl, thumbUrl } from "@/lib/api";
+import { label, type AgentNote, type Approval, type Link, type Version } from "@/lib/review";
 import { useMoody, showHistory, renderBoard, openDetail, positionKey } from "@/lib/store";
 import type { Item } from "@/lib/types";
 
-type Version = Pick<Item, "id" | "kind"> & {
-  version: number;
-  time: number;
-  stage: string;
-  take: number;
-};
 type Data = {
   link: AgentLinkData | null;
   versions: Version[];
   notes: Note[];
   history: Item[];
   lastPoll: number | null;
+  agentNotes: AgentNote[];
+  links: Record<string, Link>;
+  approval: Approval | null;
+  signal?: { available: boolean };
 };
 const word = { variant: "word", size: "word" } as const;
-const label = (v: Version) => "Take " + v.take + " · " + v.stage;
 const date = (ms: number) =>
   new Date(ms).toLocaleString(undefined, {
     month: "short",
@@ -171,13 +171,19 @@ function AgentLink({
   );
 }
 
-function Player({ board, current, prior }: { board: string; current: Version; prior?: Version }) {
+function Player({ board, current, prior, data, onData }: {
+  board: string; current: Version; prior?: Version; data: Data; onData: (d: Partial<ReviewState>) => void;
+}) {
   const player = useRef<HTMLVideoElement & HTMLAudioElement>(null);
   const other = useRef<HTMLVideoElement>(null);
   const [pin, setPin] = useState<number>(); // where the comment being written sits on the timeline
+  const [hearing, setHearing] = useState<Version>(); // in A/B, the other take while it is the one heard
   const detail = useMoody((s) => s.detail?.id);
   const notes = useComments((s) => s.notes).filter((n) => n.version === current.version);
+  const agentNotes = data.agentNotes.filter((n) => n.version === current.version);
   const key = positionKey(board, current.version);
+  const onSide = useCallback((side: "A" | "B", v?: Version) => setHearing(side === "B" ? v : undefined), []);
+  const state: ReviewState = { versions: data.versions, notes: data.notes, agentNotes: data.agentNotes, links: data.links, approval: data.approval };
   function inspect() {
     player.current?.pause();
     remember();
@@ -205,8 +211,25 @@ function Player({ board, current, prior }: { board: string; current: Version; pr
     if (player.current && t >= 0 && t <= player.current.duration && player.current.currentTime !== t)
       player.current.currentTime = t;
   }
+  function seek(t: number) {
+    const el = player.current;
+    if (!el) return;
+    el.pause();
+    el.currentTime = t;
+  }
+  // Agents' notes hang on a video's timeline beside his comments, drawn apart.
+  const videoMarks: Note[] = [...notes, ...agentNotes.map((n) => ({ id: n.id, time: n.time, ids: [], text: n.text, at: n.at, agent: n.agent }))];
   return (
     <div className={prior ? "grid grid-cols-1 gap-4 md:grid-cols-2" : undefined}>
+      {!prior && (
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+          <p className="min-w-0 text-sm [overflow-wrap:anywhere]">
+            <span className="font-medium">{label(current)}</span>
+            {current.changes && <span className="text-muted-foreground"> · {current.changes}</span>}
+          </p>
+          <ApprovalStrip board={board} current={current} approval={data.approval} onData={onData} />
+        </div>
+      )}
       <div className="min-w-0">
         {prior && <p className="mb-2 text-sm">{label(current)}</p>}
         {current.kind === "image" ? (
@@ -221,17 +244,10 @@ function Player({ board, current, prior }: { board: string; current: Version; pr
           </button>
         ) : current.kind === "video" ? (
           <VideoPlayer id={current.id} media={player} onReady={resume} onRemember={remember} onSync={sync}
-            marks={notes} draftAt={pin} />
+            marks={videoMarks} draftAt={pin} />
         ) : (
-          <audio
-            ref={player}
-            className="w-full"
-            controls
-            src={fileUrl(current.id)}
-            onLoadedMetadata={resume}
-            onPause={remember}
-            onSeeked={remember}
-          />
+          <AudioReview current={current} versions={data.versions} notes={notes} agentNotes={agentNotes} draftAt={pin}
+            media={player} onReady={resume} onRemember={remember} onSide={onSide} />
         )}
       </div>
       {prior && (
@@ -256,11 +272,18 @@ function Player({ board, current, prior }: { board: string; current: Version; pr
       {/* Comments sit right under the work. Comparing two takes, the line says which one it is on. */}
       <div className={prior ? "min-w-0 md:col-span-2" : "mt-2"}>
         <Comments key={current.version} board={board} version={current.version} player={() => player.current} onAt={setPin}
-          about={prior ? label(current) : undefined} limit={3}
+          about={prior || hearing ? label(current) : undefined} limit={3}
+          extra={(n) => data.links[n.id] ? <AddressedBadge link={data.links[n.id]} versions={data.versions} /> : null}
           actions={!prior && (
             <Button {...word} className="mt-1 flex-none" onClick={inspect} aria-haspopup="dialog"
               {...hint("Open large, with like, save and download")}>Details</Button>
           )} />
+        {!prior && (
+          <>
+            <AgentNotes notes={agentNotes} versions={data.versions} links={data.links} onSeek={current.kind === "image" ? undefined : seek} />
+            <Critiques board={board} current={current} state={state} onData={onData} />
+          </>
+        )}
       </div>
     </div>
   );
@@ -273,6 +296,9 @@ export function Review({ board }: { board: string }) {
     notes: [],
     history: [],
     lastPoll: null,
+    agentNotes: [],
+    links: {},
+    approval: null,
   });
   const [chosen, choose] = useState<number>();
   const [compareId, compare] = useState<number>();
@@ -325,6 +351,11 @@ export function Review({ board }: { board: string }) {
       clearInterval(timer);
       window.removeEventListener("moody-refresh", update);
     };
+  }, [board]);
+  /** An action's answer: the whole review again, so the comment store follows along. */
+  const onData = useCallback((d: Partial<ReviewState>) => {
+    setData((prev) => ({ ...prev, ...d }));
+    if (d.notes && useComments.getState().board === board) useComments.setState({ notes: d.notes });
   }, [board]);
   function pause() {
     panel.current?.querySelector<HTMLMediaElement>("video,audio")?.pause();
@@ -398,7 +429,7 @@ export function Review({ board }: { board: string }) {
               View latest draft
             </Button>
           )}
-          <Player key={current.version} board={board} current={current} />
+          <Player key={current.version} board={board} current={current} data={data} onData={onData} />
         </div>
       )}
       {showing && (
@@ -464,7 +495,7 @@ export function Review({ board }: { board: string }) {
               </div>
               {chosen && (
                 <div className="mt-3">
-                  <Player key={current.version} board={board} current={current} prior={prior} />
+                  <Player key={current.version} board={board} current={current} prior={prior} data={data} onData={onData} />
                 </div>
               )}
             </div>
