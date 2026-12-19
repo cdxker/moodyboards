@@ -244,7 +244,7 @@ export function startCapture() {
 export function history(board) {
   return db
     .prepare(
-      `SELECT i.id,i.kind,i.title,i.flag,i.w,i.h,i.tags,i.note, o.origin,o.batch,
+      `SELECT i.id,i.kind,i.title,i.flag,i.w,i.h,i.duration,i.tags,i.note, o.origin,o.batch,
     min(o.time) created_at, count(*) repeats FROM observations o JOIN items i ON o.item=i.id
     WHERE o.board=? GROUP BY o.item ORDER BY created_at DESC,min(o.rowid)`,
     )

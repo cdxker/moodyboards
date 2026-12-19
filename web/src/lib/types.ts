@@ -29,6 +29,8 @@ export interface Item {
   h?: number | null;
   /** ~16px blurred JPEG preview, as a data URI */
   lqip?: string | null;
+  /** a video's length in seconds: null until the server has read it, 0 when there is none to read */
+  duration?: number | null;
   meta?: { style?: string; [k: string]: unknown } | null;
   board_ids?: string[];
   /** on a project (deep board): the section this copy sits in, and every board it is on */

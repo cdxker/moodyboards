@@ -1,7 +1,8 @@
 // Scans the places Denzell's work lands and records each finished thing as an item.
 // Scanners only add or refresh; ratings, flags, notes and boards are never touched.
 import { readdirSync, statSync, readFileSync, existsSync } from "node:fs";
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
+import { promisify } from "node:util";
 import { join, basename, dirname, relative, extname } from "node:path";
 import { homedir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
@@ -192,6 +193,27 @@ export function scanPoetry(log = console.log) {
   return seen;
 }
 
+// How long each video runs, for its tile. It is kept with the file's mtime, so a rescan reads only new videos and the
+// ones rendered over in place.
+const run = promisify(execFile);
+export async function measureVideos() {
+  const todo = [];
+  for (const v of db.prepare("SELECT id, path, duration_mtime FROM items WHERE kind = 'video' AND missing = 0 AND path IS NOT NULL ORDER BY created_at DESC").all()) {
+    let mtime; try { mtime = Math.round(statSync(v.path).mtimeMs); } catch { continue; }
+    if (mtime !== v.duration_mtime) todo.push({ ...v, mtime });
+  }
+  const save = db.prepare("UPDATE items SET duration = ?, duration_mtime = ? WHERE id = ?");
+  const work = async () => {
+    for (let v; (v = todo.shift());) {
+      try {
+        const { stdout } = await run("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", v.path], { timeout: 15000 });
+        save.run(Number(stdout) || 0, v.mtime, v.id); // a voice memo saved as a video says N/A
+      } catch {} // still being written, say: the next scan tries again
+    }
+  };
+  await Promise.all(Array.from({ length: 8 }, work));
+}
+
 export function reindex(log = console.log) {
   const t = Date.now();
   const first = db.prepare("SELECT count(*) n FROM items").get().n === 0;
@@ -214,6 +236,7 @@ export function reindex(log = console.log) {
   log(`reindex: ${JSON.stringify(res)}`);
   // Mail runs in a child process after the file scan; a failure is logged and never breaks the rescan.
   syncMail(log);
+  measureVideos().catch((e) => console.error("video lengths:", e.message));
   return res;
 }
 

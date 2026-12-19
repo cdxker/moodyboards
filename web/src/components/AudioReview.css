@@ -1,0 +1,111 @@
+/* The audio review player: a waveform lane over a row of controls, in the same 1px, ink-on-paper language as the
+   video player. Changed sections are hatched, Denzell's comments hang as filled marks and agents' as hollow diamonds. */
+.audio-review {
+  container-type: inline-size;
+  position: relative;
+  min-width: 0;
+  outline: none;
+}
+.audio-review > audio { display: none; }
+
+.wave-lane { position: relative; padding-top: 2px; user-select: none; }
+.wave-changes { position: relative; height: 8px; margin-bottom: 3px; }
+.wave-change {
+  position: absolute;
+  top: 0;
+  height: 8px;
+  min-width: 4px;
+  cursor: pointer;
+  border-radius: var(--radius);
+  background: repeating-linear-gradient(135deg, var(--foreground) 0 1.5px, transparent 1.5px 4px);
+  opacity: 0.55;
+  transition: opacity 120ms var(--ease-moody);
+}
+.wave-change:is(:hover, :focus-visible) { opacity: 1; }
+
+.wave-body { position: relative; height: 84px; }
+@container (width < 480px) { .wave-body { height: 64px; } }
+.wave-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.wave-shade, .wave-span { position: absolute; top: 0; bottom: 0; pointer-events: none; }
+.wave-shade { background: repeating-linear-gradient(135deg, var(--line) 0 1px, transparent 1px 5px); border-inline: 1px dashed var(--line-strong); }
+.wave-span { border-inline: 1px dotted var(--muted-foreground); }
+.wave-head {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  width: 2px;
+  transform: translateX(-1px);
+  background: var(--foreground);
+  box-shadow: 0 0 0 1px var(--background);
+  pointer-events: none;
+}
+.wave-seek {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+  margin: 0;
+}
+.wave-seek:focus-visible { outline: 1px solid var(--ring); outline-offset: 2px; }
+.wave-seek::-webkit-slider-thumb { appearance: none; width: 1px; height: 84px; background: transparent; }
+.wave-seek::-moz-range-thumb { width: 1px; height: 84px; background: transparent; border: 0; }
+.wave-body .video-hint { bottom: auto; top: -26px; }
+
+.wave-marks { position: relative; height: 16px; border-bottom: 1px solid var(--border); }
+.wave-mark {
+  position: absolute;
+  top: 1px;
+  z-index: 1;
+  width: 14px;
+  height: 14px;
+  transform: translateX(-50%);
+  cursor: pointer;
+}
+.wave-mark::before {
+  content: "";
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius);
+  background: var(--foreground);
+  box-shadow: 0 0 0 1px var(--background);
+  transition: scale 120ms var(--ease-moody);
+}
+.wave-mark:is(:hover, :focus-visible, [data-open])::before { scale: 1.5; }
+.wave-mark[data-draft]::before { background: var(--background); box-shadow: 0 0 0 1.5px var(--foreground); }
+/* An agent's note: a hollow diamond, never mistaken for one of his comments. */
+.wave-mark[data-agent]::before { background: var(--background); box-shadow: 0 0 0 1px var(--muted-foreground); rotate: 45deg; }
+.wave-mark[data-agent]:is(:hover, :focus-visible, [data-open])::before { box-shadow: 0 0 0 1px var(--foreground); }
+.wave-card { bottom: calc(100% + 6px); }
+@media (hover: none) { .wave-mark::after { content: ""; position: absolute; inset: -6px -8px -10px; } }
+
+.audio-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border);
+}
+.audio-controls > button, .audio-controls > span > button[data-size=icon] { color: var(--foreground); }
+.audio-time { font: 12px/1.4 var(--font-mono, monospace); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.audio-changes { display: inline-flex; align-items: center; gap: 2px; }
+.ab-switch { display: inline-flex; border: 1px solid var(--line-strong); border-radius: var(--radius); }
+.ab-switch button {
+  min-width: 30px;
+  height: 26px;
+  padding: 0 8px;
+  font: 500 12px/1 var(--font-mono, monospace);
+  color: var(--muted-foreground);
+  transition: background 120ms var(--ease-moody), color 120ms var(--ease-moody);
+}
+.ab-switch button + button { border-left: 1px solid var(--line-strong); }
+.ab-switch button:hover { color: var(--ink); background: var(--accent); }
+.ab-switch button[aria-checked=true] { background: var(--ink); color: var(--background); }
+.audio-status { margin-top: 6px; font-size: 12px; color: var(--muted-foreground); overflow-wrap: anywhere; }
+@media (prefers-reduced-motion: reduce) { .wave-change, .wave-mark::before, .ab-switch button { transition: none; } }

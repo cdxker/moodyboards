@@ -9,11 +9,10 @@ import {
   Volume2,
   VolumeX,
 } from "lucide-react";
-import { create } from "zustand";
+import { rates, setSpeed, useSpeed } from "@/lib/playback-speed";
 import { toast } from "sonner";
 import { fileUrl, thumbUrl } from "@/lib/api";
 import { playbackClock as clock } from "@/lib/format";
-import { prefs } from "@/lib/store";
 import { hint } from "@/lib/shortcuts";
 import { Button } from "./ui/button";
 import {
@@ -27,10 +26,6 @@ import {
 import type { Note } from "./Comments";
 import { Timeline } from "./Timeline";
 import "./VideoPlayer.css";
-
-const rates = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
-const savedSpeed = prefs.get<number>("videoSpeed", 1);
-const useSpeed = create<number>(() => (rates.includes(savedSpeed) ? savedSpeed : 1));
 
 type Props = {
   id: string;
@@ -226,8 +221,7 @@ export function VideoPlayer({ id, media, detail, autoPlay, marks, draftAt, onRea
             <DropdownMenuRadioGroup
               value={String(speed)}
               onValueChange={(value) => {
-                prefs.set("videoSpeed", Number(value));
-                useSpeed.setState(Number(value));
+                setSpeed(Number(value));
               }}
             >
               {rates.map((rate) => (

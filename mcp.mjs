@@ -5,6 +5,7 @@ import { existsSync, statSync, readFileSync } from "node:fs";
 import { resolve, extname, basename } from "node:path";
 import * as D from "./db.mjs";
 import { itemNotes, spoken, publish, watchBoard } from "./review.mjs";
+import { address, compare, postAgentNote, reviewState } from "./audio-review.mjs";
 import { shortsFeedback, submitShort } from "./shorts.mjs";
 import { reindex } from "./indexer.mjs";
 import { exportBoard } from "./print.mjs";
@@ -23,8 +24,18 @@ const slim = (it, port) => ({
 const TOOLS = [
   { name: "watch_board", description: "Read Denzell's new comments on a MoodyBoard: on its drafts, and on any item the board holds, wherever he wrote them. Each comes with its files, and a spoken one with its recording. Pass the returned after cursor on each poll. Optionally wait up to 25 seconds. Poll between edits while you have work to do. Once you are only waiting, stop after three polls in a row with no new comments: no more polling, no background watcher, end your turn. Supply your own local T3 thread UUID only to enable automatic capture of tool media into History.",
     inputSchema: { type: "object", required: ["board"], properties: { board:{type:"string"}, after:{type:"integer",minimum:0}, waitSeconds:{type:"integer",minimum:0,maximum:25}, thread:{type:"string"} } } },
-  { name: "publish_result", description: "Publish a playable draft or final to a board, keeping earlier versions. Pass a local media item ID from add_item. For a new take describe changes. For another export set sameTake to the latest take number.",
-    inputSchema: { type: "object", required: ["board","id"], properties: { board:{type:"string"}, id:{type:"string"}, stage:{type:"string",enum:["Draft","Final"]},changes:{type:"string"},sameTake:{type:"integer"} } } },
+  { name: "publish_result", description: "Publish a playable draft or final to a board, keeping earlier versions. Pass a local media item ID from add_item. For a new take describe changes. For another export set sameTake to the latest take number. addresses: ids of Denzell's critiques (from watch_board or get_review) that this version answers; they are recorded as your claim, which he can confirm or change.",
+    inputSchema: { type: "object", required: ["board","id"], properties: { board:{type:"string"}, id:{type:"string"}, stage:{type:"string",enum:["Draft","Final"]},changes:{type:"string"},sameTake:{type:"integer"},
+      addresses:{type:"array",items:{type:"string"},maxItems:100}, agent:{type:"string",description:"Your name, needed with addresses"} } } },
+  { name: "get_review", description: "The review state of a board's published versions: each version (take, stage, frozen file path), Denzell's timed critiques on drafts with the later version that addresses each (addressedBy.by is human when he decided, agent when it is an agent's claim), agent review notes, his approved master (version, sha256, intact) if any, and whether Signal is installed for comparisons. Read-only. Only Denzell can approve a master; no tool does it.",
+    inputSchema: { type: "object", required: ["board"], properties: { board: { type: "string" } } } },
+  { name: "post_review_comment", description: "Post a timestamped review note on a published version of a board, attributed to you and shown apart from Denzell's feedback (it is never treated as his comment, does not come back through watch_board, and cannot approve anything). Use it to point out a moment to listen to: at and optional end are seconds into the version. version defaults to the latest. Pass a 32-hex id to make a retry safe.",
+    inputSchema: { type: "object", required: ["board", "text", "agent"], properties: { board: { type: "string" }, version: { type: "integer" }, at: { type: "number", minimum: 0 }, end: { type: "number", minimum: 0 },
+      text: { type: "string" }, agent: { type: "string", description: "Your name, the same every time, e.g. Claude or Codex" }, thread: { type: "string", description: "Link to your thread" }, id: { type: "string" } } } },
+  { name: "mark_addressed", description: "Claim that a later published version addresses one critique (a comment id from watch_board or get_review). It is shown as your claim until Denzell confirms or changes it; you cannot override his decision. Pass version null to withdraw your own claim.",
+    inputSchema: { type: "object", required: ["board", "comment", "agent"], properties: { board: { type: "string" }, comment: { type: "string" }, version: { type: ["integer", "null"] }, agent: { type: "string" } } } },
+  { name: "compare_versions", description: "How two published versions of a board differ: durations, the gain in dB to add to B to match A's level, and the changed sections (start and end seconds). Uses the Signal command when it is installed (source signal), otherwise a rougher level-only estimate (source estimate).",
+    inputSchema: { type: "object", required: ["board", "a", "b"], properties: { board: { type: "string" }, a: { type: "integer", description: "Version A" }, b: { type: "integer", description: "Version B" } } } },
   { name: "submit_short", description: "Put a clip in Denzell's Shorts queue, where he scrolls through agents' work on his phone or between tasks. Watch time, the second he scrolls away, Like, SLOP and his timestamped comments come back as your feedback. Best for something short that stands on its own within its first seconds. Give a path (it is filed in the library too) or an item id. For a new take pass revises with the earlier short's number: it replaces that take if he has not seen it yet. Submit only your best version, not every variant.",
     inputSchema: { type: "object", required: ["agent", "description"], properties: {
       path: { type: "string", description: "Absolute local path to a video, image or audio file, or a .txt/.md poem" }, id: { type: "string", description: "Or an item already in the library" },
@@ -123,7 +134,41 @@ async function callTool(name, a = {}, ctx) {
     case "publish_result": {
       const board = D.findBoard(a.board);
       if (!board) throw new Error("Board not found");
-      return publish(board.id, a.id, a.stage, a.changes, a.sameTake);
+      const claims = a.addresses ?? [];
+      if (!Array.isArray(claims) || claims.length > 100) throw new Error("addresses is a list of up to 100 comment ids");
+      if (claims.length && !a.agent) throw new Error("Pass agent with addresses");
+      const ids = new Set(reviewState(board.id).critiques.map((c) => c.id));
+      for (const id of claims) if (!ids.has(id)) throw new Error("Not a critique on this board: " + id);
+      const out = await publish(board.id, a.id, a.stage, a.changes, a.sameTake);
+      const addressed = [], refused = [];
+      for (const id of claims) {
+        try { address(board.id, id, out.version, { by: "agent", agent: a.agent }); addressed.push(id); }
+        catch (e) { refused.push({ id, reason: e.message }); }
+      }
+      return claims.length ? { ...out, addressed, ...(refused.length ? { refused } : {}) } : out;
+    }
+    case "get_review": {
+      const board = D.findBoard(a.board);
+      if (!board) throw new Error("Board not found");
+      return { ...reviewState(board.id), view: `http://moody.localhost/#board/${board.id}` };
+    }
+    case "post_review_comment": {
+      const board = D.findBoard(a.board);
+      if (!board) throw new Error("Board not found");
+      return postAgentNote(board.id, a);
+    }
+    case "mark_addressed": {
+      const board = D.findBoard(a.board);
+      if (!board) throw new Error("Board not found");
+      return { comment: a.comment, addressedBy: address(board.id, a.comment, a.version ?? null, { by: "agent", agent: a.agent }) };
+    }
+    case "compare_versions": {
+      const board = D.findBoard(a.board);
+      if (!board) throw new Error("Board not found");
+      const item = (v) => D.db.prepare("SELECT item FROM results WHERE board=? AND version=?").get(board.id, v)?.item;
+      const [x, y] = [item(a.a), item(a.b)];
+      if (!x || !y) throw new Error("Unknown version on this board");
+      return compare(x, y);
     }
     case "submit_short": { const { note: _, description: __, ...file } = a; return submitShort(a.id || addItem(file).id, a); }
     case "shorts_feedback": return shortsFeedback(a);
