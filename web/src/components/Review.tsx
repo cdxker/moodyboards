@@ -281,7 +281,7 @@ function Player({ board, current, prior, data, onData }: {
         {!prior && (
           <>
             <AgentNotes notes={agentNotes} versions={data.versions} links={data.links} onSeek={current.kind === "image" ? undefined : seek} />
-            <Critiques board={board} current={current} state={state} onData={onData} />
+            <Critiques onSeek={current.kind === "image" ? undefined : seek} board={board} current={current} state={state} onData={onData} />
           </>
         )}
       </div>

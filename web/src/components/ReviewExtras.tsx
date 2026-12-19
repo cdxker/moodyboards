@@ -97,7 +97,8 @@ type Critique = { id: string; version: number; at?: number; text: string; time: 
 
 /** Critiques on earlier takes, and which later version addresses each. The take on screen can be marked as the
  *  answer in one click; any later take can be chosen. */
-export function Critiques({ board, current, state, onData }: {
+export function Critiques({ board, current, state, onData, onSeek }: {
+  onSeek?: (seconds: number) => void;
   board: string; current: Version; state: ReviewState; onData: (d: Partial<ReviewState>) => void;
 }) {
   const [open, setOpen] = useState(true);
@@ -138,11 +139,14 @@ export function Critiques({ board, current, state, onData }: {
               <li key={c.id} className={cn("grid gap-x-3 gap-y-1 py-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center", decided(c) && "text-muted-foreground")}>
                 <p className="min-w-0 [overflow-wrap:anywhere]">
                   <span className="mr-2 font-mono text-xs text-muted-foreground tabular-nums">
-                    {from ? "Take " + from.take : "v" + c.version}{c.at != null && " · " + clock(c.at)}
+                    {from ? "Take " + from.take : "v" + c.version}{c.at != null && <> · {onSeek
+                      ? <button type="button" className="cursor-pointer underline" onClick={() => onSeek(c.at!)}
+                          aria-label={"Seek to " + clock(c.at) + " in the current take"}>{clock(c.at)}</button>
+                      : clock(c.at)}</>}
                   </span>
                   {c.agent && <span className="mr-1.5 inline-flex items-center gap-1 text-xs text-muted-foreground"><Bot aria-hidden className="size-3" />{c.agent}:</span>}
                   {c.text}
-                  <span className="ml-2 text-xs whitespace-nowrap text-muted-foreground">
+                  <span className="ml-2 text-xs text-muted-foreground">
                     {ago(c.time)} ago{l && <> · <AddressedBadge link={l} versions={state.versions} /></>}
                   </span>
                 </p>
@@ -179,7 +183,7 @@ export function AgentNotes({ notes, versions, links, onSeek }: { notes: AgentNot
   return (
     <section aria-label="Agent review notes" className="mt-4 border-t pt-3 text-sm">
       <h3 className="flex items-center gap-1.5 text-xs text-muted-foreground">
-        <Bot aria-hidden className="size-3.5" /> Agent notes · not your comments, and agents cannot approve
+        <Bot aria-hidden className="size-3.5" /> Agent notes
       </h3>
       <ul className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3">
         {notes.map((n) => (
@@ -192,7 +196,7 @@ export function AgentNotes({ notes, versions, links, onSeek }: { notes: AgentNot
             ) : <span className="font-mono text-xs text-muted-foreground">{n.at != null ? clock(n.at) : ""}</span>}
             <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">
               {n.text}
-              <span className="ml-2 text-xs whitespace-nowrap text-muted-foreground">
+              <span className="ml-2 text-xs text-muted-foreground">
                 {n.agent}{n.thread && safeLink(n.thread) && <> · <a className="hover:text-ink hover:underline" href={n.thread}>thread</a></>} · {ago(n.time)} ago
                 {links[n.id] && <> · <AddressedBadge link={links[n.id]} versions={versions} /></>}
               </span>

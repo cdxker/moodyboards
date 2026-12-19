@@ -10,6 +10,7 @@ import { toast } from "sonner";
 import { fileUrl } from "@/lib/api";
 import { ago, playbackClock as clock } from "@/lib/format";
 import { hint } from "@/lib/shortcuts";
+import { rates, setSpeed, useSpeed } from "@/lib/playback-speed";
 import { prefs } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import {
@@ -51,6 +52,8 @@ export function AudioReview({ current, versions, notes, agentNotes, draftAt, med
   const [side, setSideState] = useState<Side>("A");
   const sideRef = useRef<Side>("A");
   const [matched, setMatched] = useState(() => prefs.get<boolean>("abLevelMatch", true));
+  const speed = useSpeed();
+  const [volume, setVolume] = useState(1);
   const [muted, setMuted] = useState(false);
   const [time, setTimeState] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -97,6 +100,8 @@ export function AudioReview({ current, versions, notes, agentNotes, draftAt, med
   }
   function seek(t: number) {
     const to = Math.max(0, t);
+    // A change can be in the longer take’s tail. Follow the take that has audio there.
+    if (to >= heard().duration && to < (unheard()?.duration ?? 0)) setSide(sideRef.current === "A" ? "B" : "A");
     place(media.current, to);
     place(b.current, to);
     setTimeState(to);
@@ -104,13 +109,22 @@ export function AudioReview({ current, versions, notes, agentNotes, draftAt, med
   function volumes(s: Side) {
     const a = media.current, x = b.current;
     const v = matched && cmp ? matchedVolumes(cmp.gainDbB) : { a: 1, b: 1 };
-    if (a) { a.muted = muted || s !== "A"; a.volume = v.a; }
-    if (x) { x.muted = muted || s !== "B"; x.volume = v.b; }
+    if (a) { a.muted = muted || s !== "A"; a.volume = v.a * volume; }
+    if (x) { x.muted = muted || s !== "B"; x.volume = v.b * volume; }
   }
-  useLayoutEffect(() => volumes(sideRef.current)); // after every render: level match, mute and the heard take
+  useLayoutEffect(() => {
+    volumes(sideRef.current);
+    for (const track of [media.current, b.current]) {
+      if (track) track.defaultPlaybackRate = track.playbackRate = speed;
+    }
+  }, [side, muted, volume, matched, cmp, speed, other?.id]);
   function setSide(s: Side) {
     if (s === sideRef.current || (s === "B" && !b.current)) return;
     const from = heard(), to = el(s)!;
+    if (from.currentTime >= to.duration) {
+      toast.info("This take ends earlier. Seek back to compare.");
+      return;
+    }
     place(to, from.currentTime);
     sideRef.current = s;
     volumes(s);
@@ -121,9 +135,15 @@ export function AudioReview({ current, versions, notes, agentNotes, draftAt, med
   // A new B starts unheard. If B was heard, A is heard again.
   useEffect(() => { if (sideRef.current === "B") { sideRef.current = "A"; setSideState("A"); } }, [other?.id]);
 
+  function pauseBoth() {
+    // Pause synchronously. A following shortcut can seek before the pause event arrives.
+    media.current?.pause();
+    b.current?.pause();
+    setPlaying(false);
+  }
   function toggle() {
     const x = heard();
-    if (!x.paused) return x.pause();
+    if (!x.paused) return pauseBoth();
     if (x.ended || x.currentTime >= x.duration - 0.05) seek(0);
     void x.play().catch((e) => { if (e.name !== "AbortError") toast.error("Couldn’t play this take."); });
   }
@@ -142,7 +162,7 @@ export function AudioReview({ current, versions, notes, agentNotes, draftAt, med
     onPause: () => {
       const me = x(), them = me && partner(me);
       // A take that ran out leaves the longer one playing, unless it was the one being heard.
-      if (me && them && (!me.ended || me === heard())) them.pause();
+      if (me?.paused && them && (!me.ended || me === heard())) them.pause();
       setPlaying(!heard().paused);
       onRemember?.();
     },
@@ -196,12 +216,12 @@ export function AudioReview({ current, versions, notes, agentNotes, draftAt, med
           ? "Measured by Signal"
           : cmp.signal.error
             ? "Signal couldn’t read these files (" + cmp.signal.error + "). Showing an estimate from levels."
-            : "Estimated from levels" + (cmp.signal.available ? "" : ". Install Signal for exact changes.");
+            : "Estimated from levels" + (cmp.signal.available ? "" : ". Install Signal to compare the audio directly.");
   return (
     <div className="audio-review" role="group" aria-label="Audio player" tabIndex={-1} onKeyDown={onKey} data-side={side}>
       <audio ref={media} preload="auto" src={fileUrl(current.id)} {...events(() => media.current)}
         onLoadedMetadata={(e) => { setDurA(e.currentTarget.duration || 0); onReady?.(); setTimeState(e.currentTarget.currentTime); }}
-        onEnded={() => setPlaying(false)} />
+        onEnded={() => { if (sideRef.current === "A") setPlaying(false); }} />
       {other && (
         <audio key={other.id} ref={b} preload="auto" src={fileUrl(other.id)} {...events(() => b.current)}
           onLoadedMetadata={(e) => { setDurB(e.currentTarget.duration || 0); place(e.currentTarget, media.current?.currentTime ?? 0); }} />
@@ -218,7 +238,7 @@ export function AudioReview({ current, versions, notes, agentNotes, draftAt, med
         agentNotes={agentNotes}
         draftAt={side === "A" ? draftAt : undefined}
         onSeek={seek}
-        onPause={() => heard().pause()}
+        onPause={pauseBoth}
       />
 
       <div className="audio-controls">
@@ -253,7 +273,7 @@ export function AudioReview({ current, versions, notes, agentNotes, draftAt, med
             <Button variant="ghost" size="icon-sm" aria-label="Next change" disabled={!nextChange} {...hint("Next changed section", "abNext", "top")} onClick={() => nextChange && seek(nextChange.start)}><ChevronRight /></Button>
           </span>
         )}
-        <span className="ml-auto flex items-center gap-1">
+        <span className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1">
           {others.length > 0 && (
             <label className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
               <span className="max-sm:hidden">B</span>
@@ -264,6 +284,12 @@ export function AudioReview({ current, versions, notes, agentNotes, draftAt, med
               </select>
             </label>
           )}
+          <select className="bg-background py-1 font-mono text-xs" aria-label="Playback speed" value={speed}
+            onChange={(e) => setSpeed(Number(e.target.value))}>
+            {rates.map((rate) => <option key={rate} value={rate}>{rate}×</option>)}
+          </select>
+          <input type="range" min="0" max="1" step="0.01" value={volume} aria-label="Playback volume"
+            className="w-16 cursor-pointer accent-foreground" onChange={(e) => { setVolume(e.target.valueAsNumber); setMuted(false); }} />
           <Button variant="ghost" size="icon" aria-label={muted ? "Unmute" : "Mute"} {...hint(muted ? "Unmute" : "Mute", "abMute", "top")} onClick={() => setMuted(!muted)}>
             {muted ? <VolumeX /> : <Volume2 />}
           </Button>
@@ -291,7 +317,12 @@ function WaveLane({ wave, ghost, duration, time, playing, changes, notes, agentN
   const [hover, setHover] = useState<number>();
   const [open, setOpen] = useState<string>();
   const [held, setHeld] = useState<string>();
-  useEffect(() => { if (playing) setHeld(undefined); }, [playing]);
+  useEffect(() => {
+    if (!held) return;
+    if (playing) { setHeld(undefined); return; }
+    const timer = window.setTimeout(() => setHeld(undefined), 3000);
+    return () => window.clearTimeout(timer);
+  }, [playing, held]);
   useEffect(() => {
     const c = canvas.current!;
     const ro = new ResizeObserver(([e]) => setWidth(Math.round(e.contentRect.width)));
@@ -311,6 +342,7 @@ function WaveLane({ wave, ghost, duration, time, playing, changes, notes, agentN
     if (!duration) return;
     const css = getComputedStyle(c);
     const color = (v: string) => css.getPropertyValue(v).trim() || "#888";
+    const ink = color("--foreground"), unplayed = color("--muted-foreground"), ghostInk = color("--line");
     const step = 3, bar = 2, mid = h / 2, n = Math.floor(width / step);
     const draw = (w: Wave, fill: (x: number) => string, scale = 1) => {
       for (let i = 0; i < n; i++) {
@@ -324,9 +356,9 @@ function WaveLane({ wave, ghost, duration, time, playing, changes, notes, agentN
         g.fillRect(i * step, mid - y, bar, y * 2);
       }
     };
-    if (ghost) draw(ghost, () => color("--line"), 1);
+    if (ghost) draw(ghost, () => ghostInk, 1);
     const played = (time / duration) * width;
-    if (wave) draw(wave, (x) => (x + bar <= played ? color("--foreground") : color("--line-strong")), ghost ? 0.82 : 1);
+    if (wave) draw(wave, (x) => (x + bar <= played ? ink : unplayed), ghost ? 0.82 : 1);
     else {
       g.fillStyle = color("--line-strong");
       g.fillRect(0, mid - 0.5, width, 1);
@@ -350,7 +382,7 @@ function WaveLane({ wave, ghost, duration, time, playing, changes, notes, agentN
         {changes.map((c, i) => (
           <button key={i} type="button" className="wave-change" style={{ left: pct(c.start) + "%", width: Math.max(0.4, pct(c.end) - pct(c.start)) + "%" }}
             aria-label={`Changed section ${clock(c.start)} to ${clock(c.end)}`} {...hint(`Changed ${clock(c.start)}–${clock(c.end)}`, undefined, "top")}
-            onClick={() => onSeek(c.start)} />
+            onClick={() => { setHeld(undefined); onSeek(c.start); }} />
         ))}
       </div>
       <div className="wave-body">
@@ -377,7 +409,7 @@ function WaveLane({ wave, ghost, duration, time, playing, changes, notes, agentN
               onSeek(Math.max(0, Math.min(duration, time + d)));
             }
           }}
-          onChange={(e) => onSeek(e.target.valueAsNumber)}
+          onChange={(e) => { setHeld(undefined); onSeek(e.target.valueAsNumber); }}
         />
       </div>
       <div className="wave-marks">

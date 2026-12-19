@@ -141,7 +141,7 @@ export function signalCommand(env = process.env) {
   return null;
 }
 
-/** Signal's answer, checked. Extra fields are allowed and passed through under `signal`. Throws on anything else. */
+/** Signal's answer, checked. Only the fields needed by the player are kept. */
 export function parseSignal(stdout) {
   let j;
   try { j = JSON.parse(stdout); } catch { throw new Error("Signal did not print JSON."); }
@@ -374,7 +374,7 @@ export function reviewState(board) {
 export async function boardReviewRoute(req, board, body) {
   const actions = { approve: 1, revoke: 1, address: 1 };
   if (req.method === "GET") return fullReview(board.id);
-  if (!actions[body.action]) {
+  if (!Object.hasOwn(actions, body.action)) {
     await reviewRoute(req, board, body);
     return fullReview(board.id);
   }
