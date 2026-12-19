@@ -20,6 +20,8 @@ export type Note = {
   fetchedWith?: string | null; watched?: boolean;
   /** a comment he spoke: the text is what was said, and the recording is at /voice/<id> */
   voice?: { seconds: number };
+  /** set only on an agent's review note drawn among comments (a timeline mark): the agent's name */
+  agent?: string;
 };
 export type AgentLinkData = { thread: string; title: string; provider: string; error: string | null; url?: string | null };
 export const useComments = create<{
@@ -155,9 +157,11 @@ type Props = {
   onAt?: (at: number | undefined) => void;
   onDismiss?: () => void;
   onPosted?: () => void;
+  /** More to say after a comment's time and receipt, such as the take that addresses it. */
+  extra?: (note: Note) => ReactNode;
 };
 
-export function Comments({ board, ids = [], version, player, autoFocus, about, linked, limit, actions, onAt, onDismiss, onPosted }: Props) {
+export function Comments({ board, ids = [], version, player, autoFocus, about, linked, limit, actions, onAt, onDismiss, onPosted, extra }: Props) {
   const { text, at, busy, error, write, post } = useDraft(ids, board, version);
   const [now, setNow] = useState<number>(); // the playhead in whole seconds, for "Comment at 0:14"
   const [all, setAll] = useState(false);
@@ -350,6 +354,7 @@ export function Comments({ board, ids = [], version, player, autoFocus, about, l
                 {ago(n.time)} ago
                 {n.tracked ? <> · <Receipt note={n} /></> : null}
                 {n.ids.length > 1 && " · On " + n.ids.length + " items"}
+                {extra?.(n) ? <> · {extra(n)}</> : null}
               </span>
             </p>
           </li>

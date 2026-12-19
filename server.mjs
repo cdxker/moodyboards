@@ -3,7 +3,8 @@
 // reMarkable (/print) and an MCP endpoint for agents (/mcp). Node standard library only.
 // The page is the React app in web/, built to web/dist (cd web && npm run build).
 import { startCapture } from "./capture.mjs";
-import { journal, commentsRoute, reviewRoute, voicePath, watchBoard } from "./review.mjs";
+import { journal, commentsRoute, voicePath, watchBoard } from "./review.mjs";
+import { boardReviewRoute, compare, waveform } from "./audio-review.mjs";
 import http from "node:http";
 import { createReadStream, existsSync, statSync, readFileSync } from "node:fs";
 import { join, extname, resolve, basename } from "node:path";
@@ -135,6 +136,9 @@ async function api(req, res, url) {
     if (req.method === "POST") commented(body.ids);
     return json(res, 200, out);
   }
+  // Audio review: a file's waveform, and how two takes differ (Signal when installed, else an estimate).
+  if (a === "items" && b && c === "waveform" && req.method === "GET") return json(res, 200, await waveform(b));
+  if (a === "compare" && !b && req.method === "GET") return json(res, 200, await compare(String(q.a || ""), String(q.b || "")));
   if (a === "items" && b && req.method === "GET") { const it = D.getItem(b); return it ? json(res, 200, it) : json(res, 404, { error: "not found" }); }
   if (a === "items" && b && req.method === "PATCH") return json(res, 200, D.updateItem(b, body));
   if (a === "facets") return json(res, 200, D.facets());
@@ -152,7 +156,7 @@ async function api(req, res, url) {
     const board = D.findBoard(decodeURIComponent(b));
     if (!board) return json(res, 404, { error: "no such board" });
     if (c === "comments" && req.method === "GET") return json(res, 200, await watchBoard(board.id, { after: Number(q.after ?? 0), waitSeconds: Number(q.waitSeconds ?? 0) }));
-    if (c === "review") return json(res, 200, await reviewRoute(req, board, body));
+    if (c === "review") return json(res, 200, await boardReviewRoute(req, board, body));
     if (!c && req.method === "GET") { // ?deep=1: also the items on every board inside it
       const meta = D.listBoards().find((x) => x.id === board.id);
       return json(res, 200, { ...meta, items: q.deep ? D.deepItems(board.id) : D.boardItems(board.id), storyboard: D.storyboardInfo(board.id) });

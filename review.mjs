@@ -73,6 +73,13 @@ function checkMedia(item) {
     throw invalid("Unsupported media format.");
 }
 export async function freeze(item) {
+  // A song can have artwork in path and a separate local audio file.
+  // Keep the library entry intact and publish only its playable recording.
+  if (item?.kind === "song") {
+    const path = [item.audio, item.path].find((p) => p && /\.(wav|mp3|m4a|flac)$/i.test(p));
+    if (!path) throw invalid("Choose a song with a local audio file.");
+    item = { ...item, path, kind: "audio" };
+  }
   checkMedia(item);
   if (item.source === "review") return item;
   const id = D.hid(randomUUID());
@@ -276,6 +283,7 @@ export async function watchBoard(board, { after = 0, waitSeconds = 0, thread } =
         : db.prepare("SELECT item,take,stage FROM results WHERE board=? AND version=?").get(board, version);
     return {
       seq,
+      id,
       time,
       text,
       at,
