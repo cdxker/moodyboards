@@ -2,13 +2,15 @@
 // Open a row for the clip, where it held him second by second, and each viewing.
 import { useEffect, useRef, useState } from "react";
 import { ChevronRight, Heart, MessageSquare } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
 import { loadItemNotes, useComments } from "@/components/Comments";
 import { VideoPlayer } from "@/components/VideoPlayer";
 import { SoundArt } from "@/components/media";
 import { api, fileUrl, thumbUrl } from "@/lib/api";
 import { ago, playbackClock, plural } from "@/lib/format";
 import { hint } from "@/lib/shortcuts";
-import type { Exit, ShortReport } from "@/lib/shorts";
+import { downloadName, requeue, type Exit, type ShortReport } from "@/lib/shorts";
 import { cn } from "@/lib/utils";
 
 const median = (xs: number[]) => {
@@ -20,8 +22,11 @@ const pct = (x: number | null) => (x == null ? "–" : Math.round(x * 100) + "%"
 const secs = (x: number | null) => (x == null ? "–" : x < 60 ? (x < 10 ? x.toFixed(1) : Math.round(x)) + "s" : playbackClock(x));
 const EXIT: Record<Exit, string> = { next: "Scrolled on", prev: "Scrolled back", auto: "Moved on by itself", slop: "SLOP", left: "Closed the page" };
 
+/** He has been through it, whether or not it is back in the feed. */
+const finished = (r: ShortReport) => r.status === "reviewed" || r.again;
+
 function stats(rows: ShortReport[]) {
-  const done = rows.filter((r) => r.status === "reviewed" && !r.verdict.startsWith("It would not"));
+  const done = rows.filter((r) => finished(r) && !r.verdict.startsWith("It would not"));
   const share = (n: number) => (done.length ? n / done.length : null);
   return {
     done, reviewed: done.length, waiting: rows.filter((r) => r.status === "waiting").length,
@@ -126,6 +131,7 @@ function Detail({ r, all }: { r: ShortReport; all: ShortReport[] }) {
         )}
         {takes.map((t) => <p key={t.id} className="text-muted-foreground">Take {t.take}: {t.verdict}</p>)}
         <p className="flex gap-4"><a className="underline underline-offset-4" href={`#item/${r.item}`}>Open in library</a>
+          {r.ext && <a className="underline underline-offset-4" href={fileUrl(r.media)} download={downloadName(r)}>Download</a>}
           {r.thread && /^https?:/.test(r.thread) && <a className="underline underline-offset-4" href={r.thread} target="_blank" rel="noreferrer">Open thread</a>}</p>
       </div>
     </div>
@@ -142,8 +148,21 @@ export function ShortsAnalytics() {
   const [rows, setRows] = useState<ShortReport[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [open, setOpen] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  const load = () => api<ShortReport[]>("/shorts/analytics").then((r) => { setRows(r); setFailed(false); }, () => setFailed(true));
+  const requeueAll = async (undo?: number[]) => {
+    setBusy(true);
+    try {
+      const ids = await requeue(undo);
+      if (!undo) toast.success(`${plural(ids.length, "short")} back in the feed`, { duration: 10000, action: { label: "Undo", onClick: () => void requeueAll(ids) } });
+      await load();
+    } catch {
+      toast.error("That didn’t save. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
   useEffect(() => {
-    const load = () => api<ShortReport[]>("/shorts/analytics").then((r) => { setRows(r); setFailed(false); }, () => setFailed(true));
     void load();
     window.addEventListener("focus", load);
     return () => window.removeEventListener("focus", load);
@@ -151,6 +170,7 @@ export function ShortsAnalytics() {
   if (!rows) return <p role="status" className="text-sm text-muted-foreground">{failed ? "Couldn’t load the analytics." : "Loading…"}</p>;
   if (!rows.length) return <p className="text-sm text-muted-foreground">Nothing has been submitted yet.</p>;
   const s = stats(rows);
+  const retaken = new Set(rows.map((r) => r.revises)); // only a piece's latest take comes back
   const tiles: [string, string, string][] = [
     ["Reviewed", s.reviewed.toLocaleString(), `${s.waiting} waiting`],
     ["Liked", pct(s.liked), plural(s.done.filter((r) => r.reaction === 1).length, "clip")],
@@ -160,11 +180,14 @@ export function ShortsAnalytics() {
   ];
   return (
     <div className="mx-auto max-w-[1080px] pb-16">
-      <dl className="mb-12 grid grid-cols-2 gap-x-6 gap-y-7 sm:grid-cols-3 lg:grid-cols-5">
+      <div className="mb-12 flex items-start gap-6 max-sm:flex-col-reverse">
+      <dl className="grid flex-1 grid-cols-2 gap-x-6 gap-y-7 sm:grid-cols-3 lg:grid-cols-5">
         {tiles.map(([label, value, sub]) => (
           <div key={label}><dt className="text-sm text-muted-foreground">{label}</dt><dd className="mt-1 text-2xl text-ink">{value}</dd><dd className="text-xs text-muted-foreground">{sub}</dd></div>
         ))}
       </dl>
+      <Button disabled={busy || !rows.some((r) => r.status === "reviewed" && !retaken.has(r.id))} {...hint("Put every short you have finished back in the feed")} onClick={() => void requeueAll()}>Requeue all</Button>
+      </div>
       {s.reviewed > 0 && <LeavingChart rows={s.done} />}
       <Groups title="Agents" rows={rows} by={(r) => r.agent} />
       <Groups title="Projects" rows={rows} by={(r) => r.project || "No project"} />
@@ -182,7 +205,7 @@ export function ShortsAnalytics() {
                 {r.comments.length > 0 && <span aria-label={plural(r.comments.length, "comment")} className="flex flex-none items-center gap-1 text-xs text-muted-foreground tabular-nums"><MessageSquare className="size-3" />{r.comments.length}</span>}
                 {r.reaction === 1 && <Heart aria-label="Liked" className="size-4 flex-none fill-[#f33722] text-[#f33722]" />}
                 {r.reaction === -1 && <span className="flex-none rounded-xs bg-ink px-1.5 py-0.5 text-xs font-semibold text-background">SLOP</span>}
-                <span className="w-12 flex-none text-right text-sm tabular-nums max-sm:hidden">{r.status === "reviewed" ? pct(r.seen) : ""}</span>
+                <span className="w-12 flex-none text-right text-sm tabular-nums max-sm:hidden">{finished(r) ? pct(r.seen) : ""}</span>
                 <span className="w-24 flex-none truncate text-right text-xs text-muted-foreground max-sm:hidden">{r.agent}</span>
                 <span className="w-9 flex-none text-right text-xs text-faint tabular-nums">{ago(r.submitted_at)}</span>
               </button>

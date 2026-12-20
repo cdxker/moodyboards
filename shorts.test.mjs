@@ -137,6 +137,25 @@ test("a voice note is a comment, each sentence with the second it was said over,
   }
 });
 
+test("requeue brings back the latest take of everything he finished, keeps what he did, and can be undone", async () => {
+  const p = clip(), old = await submit(p);
+  S.recordView(old.short, view());
+  const last = await submit(p), seen = await submit(clip());
+  S.react(last.short, 1, 2);
+  S.recordView(seen.short, view());
+  const ids = S.requeue(), waiting = () => new Set(S.queue().map((s) => s.id));
+  assert.ok(ids.includes(last.short) && ids.includes(seen.short) && !ids.includes(old.short));
+  assert.ok(waiting().has(last.short) && waiting().has(seen.short));
+  assert.equal(S.queue().find((s) => s.id === last.short).ext, ".mp4");
+  const r = S.analytics().find((x) => x.id === seen.short);
+  assert.deepEqual([r.again, r.verdict], [true, "Left at 0:03 of 0:10. Waiting again"]);
+  assert.equal(S.analytics().find((x) => x.id === last.short).reaction, 1);
+  S.requeue([seen.short]);
+  assert.ok(!waiting().has(seen.short) && waiting().has(last.short));
+  S.recordView(last.short, view());
+  assert.ok(!waiting().has(last.short), "scrolling past it finishes it again");
+  await assert.rejects(S.shortsRoute({ method: "POST", headers: { host: "moody.localhost" } }, ["requeue"], {}, {}), /locally/);
+});
 test("moving a spoken comment moves each of its sentences, and the agent hears of it", async () => {
   const { short } = await submit(clip()), item = S.analytics().find((x) => x.id === short).item, id = randomUUID().replaceAll("-", "");
   comment(null, { id, ids: [item], at: 5, text: "One. Two." }, { seconds: 4, said: [{ at: 5, text: "One." }, { at: 1, text: "Two." }] });
