@@ -156,6 +156,16 @@ test("requeue brings back the latest take of everything he finished, keeps what 
   assert.ok(!waiting().has(last.short), "scrolling past it finishes it again");
   await assert.rejects(S.shortsRoute({ method: "POST", headers: { host: "moody.localhost" } }, ["requeue"], {}, {}), /locally/);
 });
+test("a new take of a requeued short he already finished keeps what he did", async () => {
+  const first = await submit(clip());
+  S.react(first.short, 1, 2);
+  S.recordView(first.short, view());
+  S.requeue();
+  await submit(clip(), { revises: first.short });
+  const f = await feedback(first.short);
+  assert.deepEqual([f.status, f.verdict, f.reaction], ["reviewed", "Liked, left at 0:03 of 0:10", "like"]);
+  assert.ok(!S.queue().some((s) => s.id === first.short), "only the new take waits");
+});
 test("moving a spoken comment moves each of its sentences, and the agent hears of it", async () => {
   const { short } = await submit(clip()), item = S.analytics().find((x) => x.id === short).item, id = randomUUID().replaceAll("-", "");
   comment(null, { id, ids: [item], at: 5, text: "One. Two." }, { seconds: 4, said: [{ at: 5, text: "One." }, { at: 1, text: "Two." }] });

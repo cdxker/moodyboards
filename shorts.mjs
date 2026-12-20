@@ -69,7 +69,10 @@ export async function submitShort(itemId, { title, agent, project, thread, descr
   const id = Number(db.prepare(`INSERT INTO shorts(item,media,title,agent,project,thread,note,revises,take,submitted_at)
     VALUES (?,?,?,?,?,?,?,?,?,?)`).run(item.id, media.id, title || item.title || "Untitled", agent.trim(), project || item.project || null,
     thread || null, note.trim(), prev?.id ?? null, (prev?.take ?? 0) + 1, Date.now()).lastInsertRowid);
-  if (prev) db.prepare("UPDATE shorts SET status='replaced' WHERE id=? AND status='waiting'").run(prev.id);
+  // Only a take he never got to is replaced. One he had finished and requeued goes back to finished, keeping its verdict.
+  if (prev) db.prepare(`UPDATE shorts SET status=CASE WHEN reaction!=0 OR EXISTS (SELECT 1 FROM short_views v
+    WHERE v.short=shorts.id AND v.failed=0 AND v.exit IN ('next','auto','slop')) THEN 'reviewed' ELSE 'replaced' END
+    WHERE id=? AND status='waiting'`).run(prev.id);
   return { short: id, take: row(id).take, revises: prev?.id, waiting_ahead: waitingCount() - 1 };
 }
 
