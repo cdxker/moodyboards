@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import * as D from "./db.mjs";
 import { invalid } from "./capture.mjs";
-import { comment, commentCounts, itemNotes, local, voicePath } from "./review.mjs";
+import { comment, commentCounts, itemNotes, local, review, voicePath } from "./review.mjs";
 
 const run = promisify(execFile);
 const MAX = 30e6; // ten minutes of speech is about 10 MB
@@ -41,7 +41,7 @@ async function form(req) {
 const clipAt = (track, t) => track.findLast(([r]) => r <= t)?.[1] ?? track[0]?.[1];
 
 const working = new Map(); // a retry of a note still being written down waits for the same one
-async function save(id, item, at, track, sound) {
+async function save(id, { item, board, version }, at, track, sound) {
   if (D.db.prepare("SELECT 1 FROM comments WHERE id=?").get(id)) return; // a retry of one that did arrive
   const file = voicePath(id), raw = file + ".part";
   await writeFile(raw, sound);
@@ -56,19 +56,23 @@ async function save(id, item, at, track, sound) {
   }
   const { stdout } = await run("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", file]);
   const seconds = Math.round(Number(stdout) * 10) / 10;
-  let said;
-  try { said = await transcribe(file); } catch (e) { console.error("voice note not written down:", e.message); }
-  if (said && !said.length) {
-    await unlink(file);
-    throw invalid("No words came through. Check that the right microphone is on.");
-  }
-  // He has said it, so it is kept even if it could not be written down: the agent can still listen.
-  const text = said ? said.map(([, words]) => words).join(" ") : "A voice note that could not be written down. Listen to the recording.";
-  const moments = said && track.length ? said.map(([t, words]) => ({ at: clipAt(track, t), text: words })) : undefined;
-  comment(null, { id, ids: [item], at, text }, { seconds, said: moments });
+  // The audio is the comment. Silence, a bad transcript or a failed transcription
+  // must never delete it or keep it out of the feed.
+  let text = "A voice note that could not be written down. Listen to the recording.";
+  let moments;
+  try {
+    const said = await transcribe(file);
+    const transcript = said?.map(([, words]) => words.trim()).join(" ").trim();
+    if (transcript && transcript.length <= 20000) {
+      text = transcript;
+      if (track.length) moments = said.map(([t, words]) => ({ at: clipAt(track, t), text: words }));
+    }
+  } catch (e) { console.error("voice note not written down:", e.message); }
+  comment(board, { id, ids: board ? [] : [item], version, at, text }, { seconds, said: moments });
 }
 
-/** POST /api/comments/voice, a form with the sound, the item, and where the clip was. Answers once it is written down. */
+/** POST /api/comments/voice, a form with the sound, the item, and where the clip was. With a board and version it is on
+ *  that board's draft, as a typed comment is. Answers once it is written down. */
 export async function voiceRoute(req) {
   local(req);
   const f = await form(req);
@@ -76,11 +80,13 @@ export async function voiceRoute(req) {
   let track;
   try { track = JSON.parse(f.get("track") || "[]"); } catch {}
   const at = f.has("at") ? Number(f.get("at")) : undefined;
+  const board = f.get("board"), version = board ? Number(f.get("version")) : undefined;
+  if (board && D.db.prepare("SELECT item FROM results WHERE board=? AND version=?").get(board, version)?.item !== item) throw invalid("Unknown draft.");
   if (!/^[0-9a-f]{32}$/.test(id) || !D.getItem(item) || typeof sound?.arrayBuffer !== "function" || !sound.size || (at != null && !(at >= 0))
     || !Array.isArray(track) || track.length > 2000 || !track.every((p) => Array.isArray(p) && p.length === 2 && p.every((x) => Number.isFinite(x) && x >= 0)))
     throw invalid("That is not a voice note.");
   const bytes = Buffer.from(await sound.arrayBuffer()); // before the check, so two at once cannot both pass it
-  if (!working.has(id)) working.set(id, save(id, item, at, track, bytes).finally(() => working.delete(id)));
+  if (!working.has(id)) working.set(id, save(id, { item, board, version }, at, track, bytes).finally(() => working.delete(id)));
   await working.get(id);
-  return { item, answer: { counts: commentCounts(), notes: itemNotes(item) } };
+  return { item, answer: { counts: commentCounts(), notes: board ? review(board).notes : itemNotes(item) } };
 }

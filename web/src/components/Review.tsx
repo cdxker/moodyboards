@@ -7,7 +7,7 @@ import { AddressedBadge, AgentNotes, ApprovalStrip, Critiques, type ReviewState 
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
 import { Textarea } from "./ui/textarea";
-import { Comments, LinkedThread, useComments, type AgentLinkData, type Note } from "./Comments";
+import { Comments, LinkedThread, useComments, withPending, type AgentLinkData, type Note } from "./Comments";
 import { ago } from "@/lib/format";
 import { hint } from "@/lib/shortcuts";
 import { api, fileUrl, thumbUrl } from "@/lib/api";
@@ -179,7 +179,8 @@ function Player({ board, current, prior, data, onData }: {
   const [pin, setPin] = useState<number>(); // where the comment being written sits on the timeline
   const [hearing, setHearing] = useState<Version>(); // in A/B, the other take while it is the one heard
   const detail = useMoody((s) => s.detail?.id);
-  const notes = useComments((s) => s.notes).filter((n) => n.version === current.version);
+  const pending = useComments((s) => s.pending);
+  const notes = withPending(pending, useComments((s) => s.notes).filter((n) => n.version === current.version), undefined, current.version);
   const agentNotes = data.agentNotes.filter((n) => n.version === current.version);
   const key = positionKey(board, current.version);
   const onSide = useCallback((side: "A" | "B", v?: Version) => setHearing(side === "B" ? v : undefined), []);
@@ -271,7 +272,7 @@ function Player({ board, current, prior, data, onData }: {
       )}
       {/* Comments sit right under the work. Comparing two takes, the line says which one it is on. */}
       <div className={prior ? "min-w-0 md:col-span-2" : "mt-2"}>
-        <Comments key={current.version} board={board} version={current.version} player={() => player.current} onAt={setPin}
+        <Comments key={current.version} title={label(current)} item={current.id} board={board} version={current.version} player={() => player.current} onAt={setPin}
           about={prior || hearing ? label(current) : undefined} limit={3}
           extra={(n) => data.links[n.id] ? <AddressedBadge link={data.links[n.id]} versions={data.versions} /> : null}
           actions={!prior && (

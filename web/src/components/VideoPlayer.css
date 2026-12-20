@@ -113,6 +113,7 @@
   height: 14px;
   transform: translateX(-50%);
   cursor: pointer;
+  touch-action: none; /* it can be dragged along the track */
 }
 .video-mark::before {
   content: "";

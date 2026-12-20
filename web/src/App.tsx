@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { Toaster } from "@/components/ui/sonner";
 import { AppSidebar } from "@/components/AppSidebar";
+import { useVoiceOutbox } from "@/components/Voice";
 import { loadCounts } from "@/components/Comments";
 import { Review } from "@/components/Review";
 import { Journal } from "@/components/Journal";
@@ -31,6 +32,7 @@ export function App() {
   const sideOpen = useMoody((s) => s.sideOpen);
   const [main, setMain] = useState<HTMLElement | null>(null);
   useKeyboard();
+  useVoiceOutbox();
 
   useEffect(() => {
     Promise.all([loadFacets(), loadBoards()]).then(syncRoute);

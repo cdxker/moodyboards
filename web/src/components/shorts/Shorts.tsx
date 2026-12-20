@@ -9,7 +9,7 @@ import { ChevronDown, ChevronUp, Ellipsis, Heart, MessageCircle, Mic, Play, Volu
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { loadItemNotes, useComments, type Note } from "@/components/Comments";
+import { loadItemNotes, requestId, useComments, withPending, type Note } from "@/components/Comments";
 import { Timeline } from "@/components/Timeline";
 import { paper } from "@/components/gallery/Tile";
 import { TileComment } from "@/components/gallery/TileComment";
@@ -290,12 +290,15 @@ export function Shorts() {
   const counts = useComments((s) => s.counts);
   const notes = useComments((s) => (s.item === itemId ? s.itemNotes : NO_NOTES));
   const pending = useComments((s) => s.pending);
-  const marks = useMemo(() => [...pending.filter((p) => p.ids[0] === itemId && !notes.some((n) => n.id === p.id)), ...notes].filter((n) => n.at != null), [notes, pending, itemId]);
+  const marks = useMemo(() => withPending(pending, notes, itemId).filter((n) => n.at != null), [notes, pending, itemId]);
   useEffect(() => { if (itemId) void loadItemNotes(itemId); }, [itemId]);
   const comment = () => { if (!speaking) setCommenting(writing ? null : id ?? null); };
-  // The open card takes the keys, so V and the microphone both reach it: pressed again, they send.
+  // V and the microphone share a toggle. A second press while permission is pending cancels the request.
   const voice = () => {
-    if (speaking) return document.querySelector<HTMLButtonElement>("[data-voice-send]")?.click();
+    if (speaking) {
+      const send = document.querySelector<HTMLButtonElement>("[data-voice-send]:enabled");
+      return send ? send.click() : setTalking(null);
+    }
     setCommenting(null);
     setTalking(id ?? null);
   };
@@ -310,13 +313,13 @@ export function Shorts() {
   };
   // A voice note says it is being written down, and then what was heard, long enough to read it.
   const onSaid = async (item: string, r: Recording) => {
-    const sent = sendVoice(item, r), id = useComments.getState().pending.at(-1)!.id;
+    const id = requestId();
+    const sent = sendVoice({ ...r, item, id, time: Date.now() });
     const here = () => current.current?.item === item;
     if (here()) setPosted(id);
     const done = await sent;
     if (!here()) return;
-    if (!done) return setPosted(undefined);
-    if (r.at == null) toast("Voice note sent");
+    if (!done) return setPosted(p => p === id ? undefined : p);
     window.setTimeout(() => setPosted((p) => (p === id ? undefined : p)), 5000);
   };
 

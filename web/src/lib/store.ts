@@ -421,6 +421,14 @@ let pageReady = false;
 export async function route() {
   const seq = ++routeSeq;
   const { page, item, version } = readLocation(location);
+  // Some browsers trust loopback but not *.localhost. Switch before the first
+  // viewing so asking for the mic never reloads a clip or advances the queue.
+  if (page.name === "shorts" && page.arg !== "analytics" && location.origin === "http://moody.localhost" &&
+      !window.isSecureContext && !navigator.mediaDevices?.getUserMedia) {
+    const local = new URL(location.href);
+    local.host = "127.0.0.1:5230";
+    return location.replace(local.href);
+  }
   if (page.name !== "selection" && location.pathname.startsWith("/s/")) {
     history.replaceState(null, "", "/" + location.hash);
   }

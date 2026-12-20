@@ -3,7 +3,7 @@
 // reMarkable (/print) and an MCP endpoint for agents (/mcp). Node standard library only.
 // The page is the React app in web/, built to web/dist (cd web && npm run build).
 import { startCapture } from "./capture.mjs";
-import { journal, commentsRoute, voicePath, watchBoard } from "./review.mjs";
+import { journal, commentsRoute, local, moveComment, voicePath, watchBoard } from "./review.mjs";
 import { boardReviewRoute, compare, waveform } from "./audio-review.mjs";
 import http from "node:http";
 import { createReadStream, existsSync, statSync, readFileSync } from "node:fs";
@@ -131,6 +131,11 @@ async function api(req, res, url) {
   }
   // Comments belong to the asset: /api/items/<id>/comments lists one asset's, /api/comments counts them all and takes new ones.
   if (a === "items" && b && c === "comments" && req.method === "GET") return json(res, 200, commentsRoute(req, b, body));
+  if (a === "comments" && b === "move" && req.method === "POST") {
+    local(req);
+    commented(moveComment(body.id, body.at));
+    return json(res, 200, { ok: true });
+  }
   if (a === "comments" && !b && ["GET", "POST"].includes(req.method)) {
     const out = commentsRoute(req, null, body);
     if (req.method === "POST") commented(body.ids);
