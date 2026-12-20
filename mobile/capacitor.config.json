@@ -1,0 +1,6 @@
+{
+  "appId": "com.cdxker.moodyboards",
+  "appName": "MoodyBoards",
+  "webDir": "www",
+  "ios": { "contentInset": "never", "allowsLinkPreview": false }
+}

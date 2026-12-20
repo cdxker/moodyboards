@@ -1,0 +1,8 @@
+node_modules/
+
+Simulator-guide-*.mp4
+Simulator-guide-*-final.png
+
+# Personal demo images and local Xcode metadata
+recording/*.jpg
+.DS_Store
