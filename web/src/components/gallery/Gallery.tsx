@@ -7,7 +7,7 @@ import { layout, type Entry } from "@/lib/layout";
 import { hint } from "@/lib/shortcuts";
 import { useIsMobile } from "@/hooks/use-mobile";
 import {
-  boardById, toggleSection, clearSel, copySelection, hasSections, keyOf, loadMore, openPicker, patch, removeFromBoard,
+  currentBoard, boardById, toggleSection, clearSel, copySelection, hasSections, keyOf, loadMore, openPicker, patch, removeFromBoard,
   reorder, selIds, selectAll, useMoody, natural,
 } from "@/lib/store";
 import { Comments } from "../Comments";
@@ -20,7 +20,7 @@ export function SelectionBar() {
   const n = useMoody((s) => selIds(s).length);
   const onBoard = useMoody((s) => s.route.name === "board");
   const history = useMoody(s=>s.historyItems !== null);
-  const board = useMoody(s=>s.board);
+  const board = useMoody(currentBoard);
   const [commenting, setCommenting] = useState(false);
   useEffect(()=>setCommenting(false),[board,history,n===0]);
   if (!n) return null;
@@ -65,7 +65,7 @@ function emptyText(s: ReturnType<typeof useMoody.getState>) {
 /** A section header on a project, spanning every column: its path below the project, and its count. */
 function SectionHead({ section, count, style }: { section: string; count: number; style: React.CSSProperties }) {
   const bd = useMoody((s) => s.boardData);
-  const board = useMoody((s) => s.board);
+  const board = useMoody(currentBoard);
   const b = boardById(section);
   const rel = b && bd ? b.path.slice(bd.path.length + 1).concat(section === board ? [] : [b.name]) : [];
   const name = rel.at(-1) ?? `On ${bd?.name}`;
@@ -116,7 +116,7 @@ function Canvas() {
   const size = useMoody((s) => s.size);
   const naturalVersion = useMoody((s) => s.naturalVersion);
   const routeName = useMoody((s) => s.route.name);
-  const board = useMoody((s) => s.board);
+  const board = useMoody(currentBoard);
   const bsort = useMoody((s) => s.bsort);
   const folded = useMoody((s) => s.folded);
   const grouped = useMoody((s) => hasSections(s) && s.bsort === "board");

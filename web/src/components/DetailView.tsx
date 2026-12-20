@@ -11,10 +11,11 @@ import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { api, fileUrl, thumbUrl } from "@/lib/api";
 import { ago, kindName } from "@/lib/format";
+import { itemHref } from "@/lib/routes";
 import type { ItemDetail } from "@/lib/types";
 import { hint } from "@/lib/shortcuts";
 import {
-  addTag, boardName, closeDetail, goProject, isStoryboard, keyOf, loadBoards, openDetail, openPicker, positionKey, quickSave, refreshDetail, removeTag, setFlag, useMoody, useRating, visibleItems,
+  currentBoard, addTag, boardName, closeDetail, goProject, isStoryboard, keyOf, loadBoards, openDetail, openPicker, positionKey, quickSave, refreshDetail, removeTag, setFlag, useMoody, useRating, visibleItems,
 } from "@/lib/store";
 import { PanelBar } from "./storyboard/Storyboard";
 import { ZoomImage } from "./ZoomImage";
@@ -164,6 +165,7 @@ function Panel({ it, title }: { it: ItemDetail; title: string }) {
 }
 
 function Filmstrip() {
+  const page = useMoody((s) => s.route);
   const items = useMoody(useShallow(visibleItems));
   const key = useMoody((s) => s.detail?.key);
   const ref = useRef<HTMLDivElement>(null);
@@ -175,10 +177,16 @@ function Filmstrip() {
       {near.map((n) => {
         const on = keyOf(n) === key;
         return (
-          <button key={keyOf(n)} type="button" data-on={on} onClick={() => openDetail(n.id, keyOf(n))}
+          <a key={keyOf(n)} href={itemHref(page, n.id, keyOf(n))} data-on={on}
+            aria-label={n.title || "Open item"} aria-current={on ? "true" : undefined}
+            onClick={(e) => {
+              if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+              e.preventDefault();
+              if (!on) openDetail(n.id, keyOf(n));
+            }}
             className={cn("size-16 flex-none overflow-hidden bg-surface opacity-55 transition-opacity hover:opacity-100", on && "opacity-100 outline-1 outline-offset-2 outline-ink")}>
             <MiniThumb item={n} chars={90} textClassName="p-1 text-[6px]" />
-          </button>
+          </a>
         );
       })}
     </div>
@@ -189,7 +197,12 @@ export function DetailView() {
   const detail = useMoody((s) => s.detail);
   const it = useMoody((s) => s.detailItem);
   const media = useRef<HTMLAudioElement & HTMLVideoElement>(null);
-  const board = useMoody((s) => s.route.name === "board" ? s.board : null);
+  const board = useMoody(currentBoard);
+  const viewer = useRef<HTMLDivElement>(null);
+  // Keep Space and Enter on the viewer instead of activating the link underneath it.
+  useLayoutEffect(() => {
+    viewer.current?.focus({ preventScroll: true });
+  }, [detail?.key]);
   const [pin, setPin] = useState<number>(); // where the comment being written sits on the video's timeline
   // A draft's comments belong to its board. Anything else carries its own, wherever it is opened from.
   const version = detail?.version, asset = detail && version == null ? detail.id : null;
@@ -198,15 +211,15 @@ export function DetailView() {
   useEffect(() => {
     if (asset) void loadItemNotes(asset);
   }, [asset]);
-  const name = useMoody((s) => s.boards.find((b) => b.id === s.board)?.name ?? s.boardData?.name);
+  const name = useMoody((s) => s.boards.find((b) => b.id === board)?.name ?? s.boardData?.name);
   const storyboard = useMoody((s) => isStoryboard(s) && s.detail?.version == null);
   if (!detail) return null;
   const draft = detail.version != null;
   const title = draft ? name || "Board" : it?.title || "Untitled";
   const position = board && detail.version != null ? positionKey(board, detail.version) : undefined;
   return (
-    <div role="dialog" aria-modal="true" aria-label={title}
-      className={cn("fixed inset-0 z-40 grid bg-background max-md:grid-cols-1 max-md:grid-rows-[auto_auto] max-md:overflow-y-auto",
+    <div ref={viewer} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title}
+      className={cn("fixed inset-0 z-40 grid bg-background outline-none max-md:grid-cols-1 max-md:grid-rows-[auto_auto] max-md:overflow-y-auto",
         draft ? "md:grid-cols-[minmax(0,1fr)_340px]" : "md:grid-cols-[minmax(0,1fr)_340px_80px]")}>
       <div className="flex min-w-0 flex-col md:min-h-0 md:overflow-y-auto">
         {it ? <Stage it={it} media={media} position={position} lower={storyboard}
@@ -215,7 +228,7 @@ export function DetailView() {
           // The comment line and the comments, under the work they are about. A video's line up with its timeline.
           <div className={cn("px-8 pb-8", it.kind !== "video" && "mx-auto w-full max-w-3xl")}>
             {storyboard && <PanelBar />}
-            <Comments key={version ?? it.id} board={board ?? undefined} version={version} autoFocus={detail.focusComment}
+            <Comments key={version ?? it.id} board={board ?? undefined} version={version}
               linked={draft} onAt={setPin}
               ids={draft ? undefined : [it.id]} player={() => media.current} />
           </div>
