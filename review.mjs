@@ -189,6 +189,18 @@ export function comment(board, { id, ids = [], version, at, text }, voice) {
   return seq;
 }
 
+/** Pin a comment to another moment of its clip. On a spoken one, the second of each sentence moves along with it. */
+export function moveComment(id, at) {
+  const row = db.prepare("SELECT seq,board,payload FROM comments WHERE id=?").get(String(id));
+  const note = row && JSON.parse(row.payload);
+  if (note?.at == null || !Number.isFinite(at) || at < 0) throw invalid("That comment cannot move there.");
+  const item = note.ids[0] ?? db.prepare("SELECT item FROM results WHERE board=? AND version=?").get(row.board, note.version)?.item;
+  const by = at - note.at, end = D.getItem(item)?.duration || Infinity;
+  for (const s of note.voice?.said ?? []) s.at = Math.max(0, Math.min(end, s.at + by));
+  db.prepare("UPDATE comments SET payload=? WHERE seq=?").run(JSON.stringify({ ...note, at }), row.seq);
+  return note.ids;
+}
+
 /** Every comment on one asset, newest first, wherever it was written. */
 export function itemNotes(item) {
   // Whether any agent will hear it: a linked board holds the asset, on itself, inside it, or in its history.

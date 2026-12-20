@@ -51,6 +51,7 @@ const LIST = {
   save: { keys: "B", label: "Save to the last board you used, again to remove", group: "Rate, save and comment" },
   pick: { keys: "S", label: "Choose a board to save to", group: "Rate, save and comment" },
   comment: { keys: "C", label: "Comment", group: "Rate, save and comment" },
+  voice: { keys: "V", label: "Say it instead, V again to send", group: "Rate, save and comment" },
   post: { keys: "Enter", label: "Post the comment you are writing", group: "Rate, save and comment" },
   copyLink: { keys: "Shift+C", label: "Copy a link for an agent", group: "Rate, save and comment" },
   moveTo: { keys: "M", label: "Move the selection to another board", group: "Rate, save and comment" },

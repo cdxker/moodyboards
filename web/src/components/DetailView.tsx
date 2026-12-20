@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { ArrowUpRight, ChevronDown, Download, ExternalLink, Heart, ThumbsDown, X } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
-import { Comments, loadItemNotes, useComments, type Note } from "./Comments";
+import { Comments, loadItemNotes, useComments, withPending, type Note } from "./Comments";
 import { Badge } from "@/components/ui/badge";
 import { VideoPlayer } from "./VideoPlayer";
 import { Button } from "@/components/ui/button";
@@ -211,6 +211,7 @@ export function DetailView() {
   useEffect(() => {
     if (asset) void loadItemNotes(asset);
   }, [asset]);
+  const pending = useComments((s) => s.pending);
   const name = useMoody((s) => s.boards.find((b) => b.id === board)?.name ?? s.boardData?.name);
   const storyboard = useMoody((s) => isStoryboard(s) && s.detail?.version == null);
   if (!detail) return null;
@@ -223,12 +224,12 @@ export function DetailView() {
         draft ? "md:grid-cols-[minmax(0,1fr)_340px]" : "md:grid-cols-[minmax(0,1fr)_340px_80px]")}>
       <div className="flex min-w-0 flex-col md:min-h-0 md:overflow-y-auto">
         {it ? <Stage it={it} media={media} position={position} lower={storyboard}
-          marks={notes.filter((n) => n.version === version)} draftAt={pin} /> : <div />}
+          marks={withPending(pending, notes.filter((n) => n.version === version), it.id, version)} draftAt={pin} /> : <div />}
         {it && (
           // The comment line and the comments, under the work they are about. A video's line up with its timeline.
           <div className={cn("px-8 pb-8", it.kind !== "video" && "mx-auto w-full max-w-3xl")}>
             {storyboard && <PanelBar />}
-            <Comments key={version ?? it.id} board={board ?? undefined} version={version}
+            <Comments key={version ?? it.id} title={title} item={it.id} board={board ?? undefined} version={version}
               linked={draft} onAt={setPin}
               ids={draft ? undefined : [it.id]} player={() => media.current} />
           </div>
