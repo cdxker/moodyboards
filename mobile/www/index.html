@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover"
+    />
+    <title>MoodyBoards</title>
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="icon.png" />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header>
+      <div class="row">
+        <button id="back" aria-label="Back" hidden></button>
+        <h1>Library</h1>
+        <button id="settings" aria-label="Connection"></button>
+      </div>
+      <label class="search"
+        ><span id="glass"></span
+        ><input
+          type="search"
+          placeholder="Search your library"
+          aria-label="Search"
+      /></label>
+      <div id="filters"></div>
+    </header>
+    <main></main>
+    <nav></nav>
+    <dialog id="detail"></dialog>
+    <dialog id="sheet"></dialog>
+    <script type="module" src="app.js"></script>
+  </body>
+</html>

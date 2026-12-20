@@ -4,6 +4,8 @@ http://moody.localhost is one place to see, like and gather everything made in m
 
 The server is Node's standard library only. The page is a React app in `web/` (Vite, Tailwind, shadcn/ui), built once into `web/dist`. The design system is live at http://moody.localhost/design.html, with a public snapshot at https://moodyboards-design.pages.dev (rebuilt by `design-site.sh`).
 
+For iPhone setup, the simulator and mobile browser tests, see [MoodyBoards for iPhone](mobile/README.md).
+
 ## Using it
 
 **Journal** is the homepage. It shows the latest published draft or final for each board and groups saves by project and day, up to 100 entries. Mark as seen applies to that draft in this browser. **Organize** opens the library and **Moodboards** shows every board as a card. **Shorts** plays what agents have submitted, one clip at a time (see below). Use `G` then `J`, `S`, `O` or `M` to switch between them. The sidebar lists Organize, Journal, Shorts and Moodboards above the top-level boards. `[` toggles the sidebar and `T` switches light and dark. Organize and every board use the same gallery, top strip (search, Liked, Filter, Sort, layout) and selection bar. A board has no header of its own: it opens straight into the work.
