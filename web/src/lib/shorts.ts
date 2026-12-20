@@ -18,6 +18,8 @@ export interface Short {
   take: number;
   reaction: number;
   body: string | null;
+  /** the file's extension, null for a poem */
+  ext: string | null;
   w?: number | null;
   h?: number | null;
 }
@@ -28,6 +30,8 @@ export interface ShortReport extends Short {
   revises: number | null;
   submitted_at: number;
   status: "waiting" | "reviewed" | "replaced";
+  /** waiting once more, after he had finished it */
+  again: boolean;
   reaction_at: number | null;
   duration: number | null;
   /** seconds */
@@ -56,6 +60,14 @@ export const loadQueue = async () => {
   useShorts.setState({ waiting: list.length });
   return list;
 };
+/** What a downloaded clip is called. */
+export const downloadName = (s: Short) => s.title + (s.take > 1 ? ` (take ${s.take})` : "") + s.ext;
+/** Put everything he has finished back in the feed. Given the ids that came back, take those out again. */
+export async function requeue(undo?: number[]) {
+  const { ids, waiting } = await api<{ ids: number[]; waiting: number }>("/shorts/requeue", { method: "POST", body: { undo } });
+  useShorts.setState({ waiting });
+  return ids;
+}
 export const loadWaiting = () => void loadQueue().catch(() => {});
 
 /** The open feed's actions, for the keyboard. */

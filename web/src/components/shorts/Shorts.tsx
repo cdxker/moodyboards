@@ -16,13 +16,15 @@ import { TileComment } from "@/components/gallery/TileComment";
 import { sendVoice, VoiceCard, type Recording } from "@/components/Voice";
 import { SoundArt } from "@/components/media";
 import { cn } from "@/lib/utils";
-import { fileUrl } from "@/lib/api";
+import { fileUrl, thumbUrl } from "@/lib/api";
 import { hint } from "@/lib/shortcuts";
-import { loadQueue, sendReaction, shortsKeys, toggleAuto, useShorts, Viewing, type Exit, type Short } from "@/lib/shorts";
+import { downloadName, loadQueue, sendReaction, shortsKeys, toggleAuto, useShorts, Viewing, type Exit, type Short } from "@/lib/shorts";
 import { prefs } from "@/lib/store";
 
 const NO_NOTES: Note[] = [];
 const playable = (s: Short) => s.kind === "video" || s.kind === "audio";
+/** Clips after this one that are got ready while it plays. */
+const AHEAD = 3;
 /** How long a still or a poem stays up when the feed moves by itself. */
 const readingTime = (s: Short) => (s.kind === "poem" ? Math.max(8, (s.body || "").split(/\s+/).length / 3) : 6) * 1000;
 
@@ -33,7 +35,11 @@ interface MediaProps {
   short: Short;
   active: boolean;
   muted: boolean;
+  /** load it now, rather than wait for the ones before it */
+  load: boolean;
   player: React.RefObject<HTMLMediaElement | null>;
+  /** it has enough to play through, so the next one may load */
+  onReady: () => void;
   onShape: (ratio: number) => void;
   onBlocked: () => void;
   onPaused: (paused: boolean) => void;
@@ -41,7 +47,7 @@ interface MediaProps {
   onFailed: () => void;
 }
 
-function Media({ short, active, muted, player, onShape, onBlocked, onPaused, onEnded, onFailed }: MediaProps) {
+function Media({ short, active, muted, load, player, onReady, onShape, onBlocked, onPaused, onEnded, onFailed }: MediaProps) {
   const own = useRef<HTMLMediaElement | null>(null);
   const [failed, setFailed] = useState(false);
 
@@ -50,7 +56,7 @@ function Media({ short, active, muted, player, onShape, onBlocked, onPaused, onE
     const el = own.current;
     if (!el || !active) return;
     player.current = el;
-    el.currentTime = 0;
+    if (el.currentTime) el.currentTime = 0; // seeking one that is already there would drop the frame it has ready
     const play = () => el.play().catch((e: DOMException) => {
       // The browser wants a tap before it will play sound: start silent, and the first tap turns it on.
       if (e.name !== "NotAllowedError" || el.muted) return;
@@ -72,10 +78,10 @@ function Media({ short, active, muted, player, onShape, onBlocked, onPaused, onE
     };
   }, [active]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const fail = () => { setFailed(true); if (active) onFailed(); };
+  const fail = () => { setFailed(true); onReady(); if (active) onFailed(); };
   useEffect(() => { if (active && failed) onFailed(); }, [active]); // eslint-disable-line react-hooks/exhaustive-deps
   const events = {
-    src: fileUrl(short.media), preload: "auto", onEnded, onError: fail,
+    src: fileUrl(short.media), preload: load ? "auto" : "metadata", onEnded, onError: fail, onCanPlayThrough: onReady,
     onPlay: () => active && onPaused(false), onPause: (e: React.SyntheticEvent<HTMLMediaElement>) => active && onPaused(!e.currentTarget.ended),
     ref: (el: HTMLMediaElement | null) => { own.current = el; if (el) el.muted = muted; },
   };
@@ -85,7 +91,9 @@ function Media({ short, active, muted, player, onShape, onBlocked, onPaused, onE
   if (short.kind === "image")
     return <img src={fileUrl(short.media)} alt={short.title} onError={fail} onLoad={(e) => onShape(e.currentTarget.naturalWidth / e.currentTarget.naturalHeight)} className="size-full object-contain" />;
   if (short.kind === "audio") return <><SoundArt /><audio {...events} /></>;
-  return <video {...events} playsInline onLoadedMetadata={(e) => e.currentTarget.videoWidth && onShape(e.currentTarget.videoWidth / e.currentTarget.videoHeight)} className="size-full object-contain" />;
+  return <video {...events} playsInline onLoadedMetadata={(e) => e.currentTarget.videoWidth && onShape(e.currentTarget.videoWidth / e.currentTarget.videoHeight)}
+    // Its picture, until the clip has a frame to draw over it.
+    style={{ background: `url(${thumbUrl(short.media)}) center / contain no-repeat` }} className="size-full object-contain" />;
 }
 
 /** The clip's place and the comments on it, along the foot of the clip. */
@@ -161,6 +169,7 @@ export function Shorts() {
   const [draftAt, setDraftAt] = useState<number>();
   const [shapes, setShapes] = useState<Record<number, number>>({});
   const [burst, setBurst] = useState(0);
+  const [ready, setReady] = useState<ReadonlySet<number>>(new Set());
   const scroller = useRef<HTMLDivElement>(null);
   const player = useRef<HTMLMediaElement | null>(null);
   const viewing = useRef<Viewing | null>(null);
@@ -356,12 +365,17 @@ export function Shorts() {
       )}
     </div>
   );
+  // Clips load in the order he will reach them: each waits until the ones before it can play through, so the one on
+  // screen never shares the connection. What he has passed stops loading.
+  const unready = list ? list.findIndex((s, i) => i >= at && playable(s) && !ready.has(s.id)) : -1;
+  const loads = (i: number) => i >= at && (unready < 0 || i <= unready);
   const more = (s: Short) => (
     <div onMouseDown={(e) => e.preventDefault()} onClick={(e) => e.stopPropagation()} className="absolute top-1.5 right-1.5">
       <DropdownMenu>
         <DropdownMenuTrigger asChild><button type="button" aria-label="More" className={cn(action, "outline-none")}><Ellipsis /></button></DropdownMenuTrigger>
         <DropdownMenuContent align="end" onCloseAutoFocus={(e) => e.preventDefault()}>
           <DropdownMenuCheckboxItem checked={auto} onCheckedChange={toggleAuto}>Move on when a clip ends</DropdownMenuCheckboxItem>
+          {s.ext && <DropdownMenuItem inset asChild><a href={fileUrl(s.media)} download={downloadName(s)}>Download</a></DropdownMenuItem>}
           <DropdownMenuItem inset onSelect={() => { location.hash = "item/" + s.item; }}>Open in the library</DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
@@ -375,12 +389,13 @@ export function Shorts() {
           const active = i === at, ratio = Math.min(2.4, Math.max(0.4, shapes[s.id] ?? shape(s)));
           return (
             <section key={s.id} aria-label={s.title} className="grid h-full snap-start snap-always place-items-center overflow-hidden [container-type:size]">
-              {Math.abs(i - at) <= 1 && (
+              {i >= at - 1 && i <= at + AHEAD && (
                 // On a phone this is the page, with the clip in the middle of it. Beside a pointer it is the clip, with room at the sides for previous and next.
                 <div data-active={active || undefined} data-comment-stage onClick={active && playable(s) ? onTap : undefined} style={{ "--ratio": ratio } as React.CSSProperties}
                   className={cn("relative touch-manipulation outline-1 outline-offset-4 outline-transparent transition-[outline-color] max-md:size-full md:aspect-(--ratio) md:w-[min(100cqw-9rem,(100cqh-2rem)*var(--ratio))]",
                     s.kind === "video" || s.kind === "image" ? "bg-black" : "bg-surface", active && writing && "md:outline-line-strong")}>
-                  <Media short={s} active={active} muted={silent || speaking} player={player}
+                  <Media short={s} active={active} muted={silent || speaking} load={loads(i)} player={player}
+                    onReady={() => setReady((r) => (r.has(s.id) ? r : new Set(r).add(s.id)))}
                     onShape={(r) => setShapes((m) => (m[s.id] === r ? m : { ...m, [s.id]: r }))} onEnded={onEnded}
                     onBlocked={() => setBlocked(true)} onPaused={setPaused} onFailed={() => { if (viewing.current) viewing.current.failed = true; }} />
                   {active && burst > 0 && <span key={burst} aria-hidden onAnimationEnd={() => setBurst(0)} className={cn(paper, "like-burst pointer-events-none absolute top-1/2 left-1/2 size-14")}><Heart className="size-6 fill-current" /></span>}
