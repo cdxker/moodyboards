@@ -137,7 +137,7 @@ function FilterChips() {
 function SearchBox() {
   const query = useMoody((s) => s.f.query);
   // The placeholder says where you are, so the page needs no title of its own.
-  const place = useMoody((s) => (s.route.name === "board" && s.board ? boardPath(s.board) : s.route.name === "selection" ? "this shared selection" : ""));
+  const place = useMoody((s) => (s.route.name === "board" && s.route.arg ? boardPath(s.route.arg) : s.route.name === "selection" ? "this shared selection" : ""));
   const [value, setValue] = useState(query);
   const t = useRef<number>(0);
   useEffect(() => setValue(query), [query]);
