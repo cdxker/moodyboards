@@ -6,6 +6,7 @@
 //
 // A short waits until he scrolls past it, likes it or calls it slop. Closing the tab halfway says nothing about the
 // clip, so it keeps waiting. Each submission plays its own frozen copy, so feedback always matches what he saw.
+import { extname } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import * as D from "./db.mjs";
 import { invalid } from "./capture.mjs";
@@ -68,14 +69,30 @@ export async function submitShort(itemId, { title, agent, project, thread, descr
   const id = Number(db.prepare(`INSERT INTO shorts(item,media,title,agent,project,thread,note,revises,take,submitted_at)
     VALUES (?,?,?,?,?,?,?,?,?,?)`).run(item.id, media.id, title || item.title || "Untitled", agent.trim(), project || item.project || null,
     thread || null, note.trim(), prev?.id ?? null, (prev?.take ?? 0) + 1, Date.now()).lastInsertRowid);
-  if (prev) db.prepare("UPDATE shorts SET status='replaced' WHERE id=? AND status='waiting'").run(prev.id);
+  // Only a take he never got to is replaced. One he had finished and requeued goes back to finished, keeping its verdict.
+  if (prev) db.prepare(`UPDATE shorts SET status=CASE WHEN reaction!=0 OR EXISTS (SELECT 1 FROM short_views v
+    WHERE v.short=shorts.id AND v.failed=0 AND v.exit IN ('next','auto','slop')) THEN 'reviewed' ELSE 'replaced' END
+    WHERE id=? AND status='waiting'`).run(prev.id);
   return { short: id, take: row(id).take, revises: prev?.id, waiting_ahead: waitingCount() - 1 };
 }
 
 /** What is left to watch, oldest first. */
 export const queue = () => db.prepare(`SELECT s.id,s.item,s.media,s.title,s.agent,s.project,s.note,s.take,s.reaction,i.kind,
-  CASE WHEN i.kind='poem' THEN i.body END AS body, lib.w, lib.h
-  FROM shorts s JOIN items i ON i.id=s.media LEFT JOIN items lib ON lib.id=s.item WHERE s.status='waiting' ORDER BY s.id`).all();
+  CASE WHEN i.kind='poem' THEN i.body END AS body, i.path, lib.w, lib.h
+  FROM shorts s JOIN items i ON i.id=s.media LEFT JOIN items lib ON lib.id=s.item WHERE s.status='waiting' ORDER BY s.id`).all()
+  .map(({ path, ...s }) => ({ ...s, ext: path && extname(path) })); // ext: what a download is called
+
+/** Put everything he has finished back in line, keeping his reactions, comments and viewings. Only a piece's latest take
+ *  comes back. Answers with the ids. Given those ids, it takes the ones still waiting out again. */
+export function requeue(undo) {
+  if (undo) {
+    if (!Array.isArray(undo) || !undo.every(Number.isSafeInteger)) throw invalid("Those are not shorts.");
+    db.prepare("UPDATE shorts SET status='reviewed' WHERE status='waiting' AND id IN (SELECT value FROM json_each(?))").run(JSON.stringify(undo));
+    return [];
+  }
+  return db.prepare(`UPDATE shorts SET status='waiting' WHERE status='reviewed'
+    AND NOT EXISTS (SELECT 1 FROM shorts n WHERE n.revises=shorts.id) RETURNING id`).all().map((s) => s.id);
+}
 
 export function react(id, reaction, at) {
   const s = get(id);
@@ -125,7 +142,7 @@ export function commented(items) {
 function report(s) {
   const views = db.prepare("SELECT * FROM short_views WHERE short=? ORDER BY started_at").all(s.id)
     .map(({ seconds, ...v }) => ({ ...v, seconds: JSON.parse(seconds) }));
-  const kind = D.getItem(s.media)?.kind;
+  const media = D.getItem(s.media), kind = media?.kind;
   const ok = views.filter((v) => !v.failed);
   const duration = ok.find((v) => v.duration)?.duration ?? null;
   const n = duration ? Math.max(1, Math.ceil(duration)) : 0;
@@ -136,6 +153,8 @@ function report(s) {
   const seen = !duration ? null : loops ? 1 : Math.min(1, seconds.filter((ms) => ms >= 200).length / n);
   // The first time he moved on is the verdict. Coming back later is recorded, but he already knew the clip.
   const left = ok.find((v) => SETTLES.has(v.exit));
+  // Waiting once more after he had finished it: what he did then still counts.
+  const again = s.status === "waiting" && (s.reaction !== 0 || views.some((v) => SETTLES.has(v.exit)));
   const exitAt = left && duration && !loops ? Math.min(left.exit_at ?? 0, duration) : null;
   let verdict;
   if (s.status === "replaced") verdict = "Replaced by a newer take before he saw it";
@@ -146,9 +165,9 @@ function report(s) {
       : loops > 1 ? `played it through ${loops} times` : loops ? "watched to the end"
       : exitAt != null ? `left at ${clock(exitAt)} of ${clock(duration)}` : `watched ${watch.toFixed(1)}s of ${clock(duration)}`;
     const say = [s.reaction === 1 ? "Liked" : s.reaction === -1 ? "SLOP" : "", how].filter(Boolean).join(", ");
-    verdict = say[0].toUpperCase() + say.slice(1) + (s.status === "waiting" ? ", then closed the page. Still waiting" : "");
+    verdict = say[0].toUpperCase() + say.slice(1) + (again ? ". Waiting again" : s.status === "waiting" ? ", then closed the page. Still waiting" : "");
   }
-  return { ...s, kind, duration, watch, seen, loops, exitAt, seconds, verdict, comments: takeComments(s), views: views.map(({ seconds: _, ...v }) => v) };
+  return { ...s, kind, ext: media?.path && extname(media.path), again, duration, watch, seen, loops, exitAt, seconds, verdict, comments: takeComments(s), views: views.map(({ seconds: _, ...v }) => v) };
 }
 export const analytics = () => db.prepare("SELECT * FROM shorts ORDER BY id DESC LIMIT 1000").all().map(report);
 
@@ -196,6 +215,10 @@ export async function shortsRoute(req, [id, action], q, body, file) {
     if (!id) return queue();
     if (id === "analytics") return analytics();
     if (id === "feedback") return shortsFeedback({ ...q, short: q.short && Number(q.short), after: Number(q.after ?? 0), waitSeconds: Number(q.waitSeconds ?? 0) });
+  }
+  if (req.method === "POST" && id === "requeue") {
+    local(req);
+    return { ids: requeue(body.undo), waiting: waitingCount() };
   }
   if (req.method === "POST" && !id) return submitShort(body.id || file({ ...body, description: undefined, note: undefined }).id, body);
   if (action === "reaction" || action === "view") {

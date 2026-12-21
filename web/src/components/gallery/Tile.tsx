@@ -11,6 +11,7 @@ import { kindName, playbackClock } from "@/lib/format";
 import { CAP_H, type Box } from "@/lib/layout";
 import type { Item } from "@/lib/types";
 import { hint } from "@/lib/shortcuts";
+import { itemHref } from "@/lib/routes";
 import { learnRatio, openDetail, seenPics, setCaption, toggleLike, toggleSel, useMoody, useRating } from "@/lib/store";
 import { SoundArt } from "@/components/media";
 import { TileComment } from "./TileComment";
@@ -43,6 +44,7 @@ const mark = paper + " absolute top-2 size-6 opacity-0 transition-opacity group-
 
 function TileImpl(p: TileProps) {
   const { item: it, tileKey, box } = p;
+  const href = useMoody((s) => itemHref(s.route, it.id, tileKey));
   const { flag, failed } = useRating(it);
   const count = useComments((s) => s.counts[it.id] || 0); // comments on this asset, from anywhere
   const [loaded, setLoaded] = useState(() => seenPics.has(it.id));
@@ -66,9 +68,9 @@ function TileImpl(p: TileProps) {
 
   const onClick = (e: React.MouseEvent) => {
     if ((e.target as HTMLElement).closest("input,button,video[controls],audio")) return;
+    e.preventDefault();
     // Shift, Ctrl or Cmd picks a tile from anywhere. Once anything is picked, a plain click picks too.
     if (p.selecting || e.shiftKey || e.ctrlKey || e.metaKey) return toggleSel(tileKey, e.shiftKey);
-    useMoody.setState({ focus: tileKey });
     videoRef.current?.pause();
     openDetail(it.id, tileKey);
   };
@@ -162,12 +164,12 @@ function TileImpl(p: TileProps) {
           p.dragOver && "outline-2 outline-dashed outline-ink",
         )}
       >
-        <div
+        <a href={href} aria-label={it.title || "Open item"} draggable={false}
           style={{ backgroundImage: hasPreview ? `url(${it.lqip})` : undefined, transform: p.selected ? `scale(${inset})` : undefined }}
-          className={cn("absolute inset-0 overflow-hidden bg-surface bg-cover bg-center bg-no-repeat transition-transform duration-200 ease-moody", hasPreview && "blur-preview")}
+          className={cn("absolute inset-0 cursor-inherit overflow-hidden bg-surface bg-cover bg-center bg-no-repeat transition-transform duration-200 ease-moody", hasPreview && "blur-preview")}
         >
           {media}
-        </div>
+        </a>
         <button
           type="button"
           onClick={(e) => { e.stopPropagation(); toggleSel(tileKey, e.shiftKey); }}

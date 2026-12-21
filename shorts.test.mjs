@@ -14,7 +14,7 @@ writeFileSync(join(dir, "whisper"), `#!/bin/sh\ncat "${dir}/heard.json"\n`);
 chmodSync(join(dir, "whisper"), 0o755);
 const D = await import("./db.mjs");
 const { addItem } = await import("./mcp.mjs");
-const { comment, itemNotes } = await import("./review.mjs");
+const { comment, itemNotes, moveComment, publish, voicePath } = await import("./review.mjs");
 const S = await import("./shorts.mjs");
 const { voiceRoute } = await import("./voice.mjs");
 after(() => { D.db.close(); rmSync(dir, { force: true, recursive: true }); });
@@ -121,13 +121,77 @@ test("a voice note is a comment, each sentence with the second it was said over,
   assert.ok(existsSync(c.recording));
 
   const next = randomUUID().replaceAll("-", "");
-  writeFileSync(join(dir, "heard.json"), "[]");
-  await assert.rejects(post({ id: next }), /No words/);
   await assert.rejects(post({ id: next, sound: new Blob(["no"]) }), /would not open/);
   await assert.rejects(post({ id: next, sound: "no" }), /not a voice note/);
   await assert.rejects(post({ id: next }, { origin: "http://elsewhere" }), /locally/);
-  writeFileSync(join(dir, "heard.json"), "broken"); // Whisper failed: what he said is still kept
-  await post({ id: next });
-  assert.match(itemNotes(item)[0].text, /Listen to the recording/);
-  assert.equal(itemNotes(item).length, 2);
+  for (const result of ["[]", "null", '[[0,"  "]]', "broken", JSON.stringify([[0, "x".repeat(20001)]])]) {
+    const id = randomUUID().replaceAll("-", "");
+    writeFileSync(join(dir, "heard.json"), result);
+    await post({ id });
+    await post({ id }); // a lost response must not post a second copy
+    const notes = itemNotes(item).filter(n => n.id === id);
+    assert.equal(notes.length, 1);
+    assert.match(notes[0].text, /Listen to the recording/);
+    assert.equal(notes[0].voice.seconds, 4);
+    assert.ok(existsSync(voicePath(id)));
+  }
+});
+
+test("requeue brings back the latest take of everything he finished, keeps what he did, and can be undone", async () => {
+  const p = clip(), old = await submit(p);
+  S.recordView(old.short, view());
+  const last = await submit(p), seen = await submit(clip());
+  S.react(last.short, 1, 2);
+  S.recordView(seen.short, view());
+  const ids = S.requeue(), waiting = () => new Set(S.queue().map((s) => s.id));
+  assert.ok(ids.includes(last.short) && ids.includes(seen.short) && !ids.includes(old.short));
+  assert.ok(waiting().has(last.short) && waiting().has(seen.short));
+  assert.equal(S.queue().find((s) => s.id === last.short).ext, ".mp4");
+  const r = S.analytics().find((x) => x.id === seen.short);
+  assert.deepEqual([r.again, r.verdict], [true, "Left at 0:03 of 0:10. Waiting again"]);
+  assert.equal(S.analytics().find((x) => x.id === last.short).reaction, 1);
+  S.requeue([seen.short]);
+  assert.ok(!waiting().has(seen.short) && waiting().has(last.short));
+  S.recordView(last.short, view());
+  assert.ok(!waiting().has(last.short), "scrolling past it finishes it again");
+  await assert.rejects(S.shortsRoute({ method: "POST", headers: { host: "moody.localhost" } }, ["requeue"], {}, {}), /locally/);
+});
+test("a new take of a requeued short he already finished keeps what he did", async () => {
+  const first = await submit(clip());
+  S.react(first.short, 1, 2);
+  S.recordView(first.short, view());
+  S.requeue();
+  await submit(clip(), { revises: first.short });
+  const f = await feedback(first.short);
+  assert.deepEqual([f.status, f.verdict, f.reaction], ["reviewed", "Liked, left at 0:03 of 0:10", "like"]);
+  assert.ok(!S.queue().some((s) => s.id === first.short), "only the new take waits");
+});
+test("moving a spoken comment moves each of its sentences, and the agent hears of it", async () => {
+  const { short } = await submit(clip()), item = S.analytics().find((x) => x.id === short).item, id = randomUUID().replaceAll("-", "");
+  comment(null, { id, ids: [item], at: 5, text: "One. Two." }, { seconds: 4, said: [{ at: 5, text: "One." }, { at: 1, text: "Two." }] });
+  const { after } = await S.shortsFeedback({});
+  S.commented(moveComment(id, 3));
+  const [f] = (await S.shortsFeedback({ after })).feedback;
+  assert.deepEqual([f.comments[0].at_second, f.comments[0].said.map((s) => s.at_second)], [3, [3, 0]]);
+  assert.equal(itemNotes(item)[0].at, 3);
+  assert.throws(() => moveComment(id, -1), /cannot move/);
+  assert.throws(() => moveComment("nope", 1), /cannot move/);
+});
+test("a voice note on a board's draft belongs to the draft", async () => {
+  const board = D.createBoard("Voice drafts").id, made = addItem({ path: clip() });
+  const { version, item } = await publish(board, made.id);
+  const wav = join(dir, "draft.wav"), id = randomUUID().replaceAll("-", "");
+  execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "sine=d=1", wav]);
+  writeFileSync(join(dir, "heard.json"), '[[0,"Slower."]]');
+  const post = async (fields) => {
+    const form = new FormData();
+    for (const [k, v] of Object.entries({ id, item, board, version, at: "1", track: "[]", sound: new Blob([readFileSync(wav)]), ...fields })) form.set(k, v);
+    const r = new Request("http://moody.localhost", { method: "POST", body: form });
+    return voiceRoute(Object.assign(Readable.from([Buffer.from(await r.arrayBuffer())]), { method: "POST",
+      headers: { host: "moody.localhost", origin: "http://moody.localhost", "x-moody-review": "1", "content-type": r.headers.get("content-type") } }));
+  };
+  await assert.rejects(post({ version: version + 1 }), /Unknown draft/);
+  const { answer } = await post();
+  assert.deepEqual(answer.notes.map((n) => [n.version, n.text, n.at]), [[version, "Slower.", 1]]);
+  assert.equal(itemNotes(item).length, 0);
 });

@@ -88,6 +88,11 @@ const ACTIONS: Record<ShortcutId, Action | null> = {
     box.focus();
     box.scrollIntoView({ block: "nearest" });
   },
+  // The line under the item open large, or under a board's player.
+  voice: ({ s, gallery }) => {
+    const mic = (s.detail || gallery) && document.querySelector<HTMLElement>((s.detail ? "[role=dialog]" : "#main") + " [data-voice-button]");
+    return mic ? mic.click() : false;
+  },
   post: null,
   copyLink: ({ ids }) => (ids.length ? void copySelection(ids) : false),
   moveTo: ({ s, gallery }) => (gallery && s.route.name === "board" && !s.historyItems && s.sel.size ? openPicker(null, targetIds(), "move") : false),
@@ -156,13 +161,16 @@ export function useKeyboard() {
       const s = useMoody.getState();
       const el = e.target as HTMLElement | null;
       if (["Shift", "Control", "Alt", "Meta"].includes(e.key)) return;
+      if (e.defaultPrevented) return; // Esc that just closed a card must not close what is under it too
       if (document.querySelector("[data-slot=dialog-content]") || el?.closest?.("video,audio,input,textarea,select,[contenteditable=true]")) return;
-      // Open menus, popovers and dialogs own their keys.
-      if (s.picker || s.dialog || s.keysOpen || document.querySelector("[data-radix-popper-content-wrapper], [role=menu]")) return;
+      if (s.picker || s.dialog || s.keysOpen || document.querySelector("[role=menu]")) return;
+      const key = pressed(e);
+      // Route both presses through the microphone's shortcut, even when the recording card has focus.
+      if (document.querySelector("[data-radix-popper-content-wrapper]") &&
+          !(key === SHORTCUTS.shortVoice.keys && document.querySelector("[data-voice-card]"))) return;
       // Enter and Space press the button or link that has the focus.
       if ((e.key === "Enter" || e.key === " ") && el?.closest?.("button,a")) return;
 
-      const key = pressed(e);
       const second = first && performance.now() - firstAt < STEP_MS ? first + " " + key : "";
       first = "";
       const press: Press = {

@@ -7,7 +7,7 @@ import { BoardMenu } from "@/components/boards/BoardMenu";
 import { cn } from "@/lib/utils";
 import { useShorts } from "@/lib/shorts";
 import { hint, SHORTCUTS } from "@/lib/shortcuts";
-import { boardPath, createBoard, nestBoard, reindex, subtreeIds, toggleTheme, useMoody } from "@/lib/store";
+import { currentBoard, boardPath, createBoard, nestBoard, reindex, subtreeIds, toggleTheme, useMoody } from "@/lib/store";
 
 /** Where you are: ink, with a small dot in the margin. */
 function Here() {
@@ -16,7 +16,7 @@ function Here() {
 
 function BoardList() {
   const boards = useMoody((s) => s.boards);
-  const current = useMoody((s) => (s.route.name === "board" ? s.board : null));
+  const current = useMoody(currentBoard);
   const target = useMoody((s) => s.target);
   const { setOpenMobile } = useSidebar();
   const drag = useRef<string | null>(null);

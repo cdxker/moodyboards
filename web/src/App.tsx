@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { Toaster } from "@/components/ui/sonner";
 import { AppSidebar } from "@/components/AppSidebar";
+import { useVoiceOutbox } from "@/components/Voice";
 import { loadCounts } from "@/components/Comments";
 import { Review } from "@/components/Review";
 import { Journal } from "@/components/Journal";
@@ -20,17 +21,18 @@ import { Hints } from "@/components/Hints";
 import { DesignPage } from "@/design/DesignPage";
 import { useKeyboard } from "@/hooks/use-keyboard";
 import { loadWaiting } from "@/lib/shorts";
-import { isStoryboard, loadBoards, loadFacets, route as syncRoute, setMainEl, setSideOpen, useMoody } from "@/lib/store";
+import { currentBoard, isStoryboard, loadBoards, loadFacets, route as syncRoute, setMainEl, setSideOpen, useMoody } from "@/lib/store";
 
 export function App() {
   const route = useMoody((s) => s.route.name);
   const feed = useMoody((s) => s.route.name === "shorts" && s.route.arg !== "analytics");
-  const board = useMoody(s => s.board);
+  const board = useMoody(currentBoard);
   // An open storyboard covers the page and draws its own panels, so the gallery under it stays empty.
   const sheet = useMoody(isStoryboard);
   const sideOpen = useMoody((s) => s.sideOpen);
   const [main, setMain] = useState<HTMLElement | null>(null);
   useKeyboard();
+  useVoiceOutbox();
 
   useEffect(() => {
     Promise.all([loadFacets(), loadBoards()]).then(syncRoute);

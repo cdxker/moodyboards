@@ -4,14 +4,15 @@
 // On a video or a sound the line says the moment it will be pinned to, "Comment at 0:14", and each comment leads with
 // its moment. The player draws the same moments as marks on its timeline (VideoPlayer).
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowUpRight, Link2, Send, X } from "lucide-react";
+import { ArrowUpRight, Link2, Mic, Send, X } from "lucide-react";
+import { toast } from "sonner";
 import { create } from "zustand";
 import { Button } from "./ui/button";
 import { api } from "@/lib/api";
 import { ago, playbackClock as clock } from "@/lib/format";
 import { hint } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
-import { Playback } from "./Voice";
+import { Playback, sendVoice, VoiceCard } from "./Voice";
 
 export type Note = {
   id: string; time: number; version?: number; ids: string[]; text: string; at?: number;
@@ -43,6 +44,26 @@ export async function loadItemNotes(id: string) {
   if (useComments.getState().item !== id) useComments.setState({ item: id, itemNotes: [] });
   const { notes } = await api<{ notes: Note[] }>("/items/" + id + "/comments").catch(() => ({ notes: [] as Note[] }));
   if (useComments.getState().item === id) useComments.setState({ itemNotes: notes });
+}
+
+/** The notes on an asset, or on a draft, with the voice notes still being written down in front. */
+export const withPending = (pending: Note[], notes: Note[], item?: string, version?: number) => [
+  ...pending.filter((p) => (version != null ? p.version === version : p.version == null && p.ids[0] === item) && !notes.some((n) => n.id === p.id)),
+  ...notes,
+];
+/** Pin a comment to another moment. It moves at once, and back if that did not save. */
+export async function moveNote(note: Note, at: number) {
+  const put = (at?: number) => useComments.setState((s) => {
+    const move = (list: Note[]) => list.map((n) => (n.id === note.id ? { ...n, at } : n));
+    return { notes: move(s.notes), itemNotes: move(s.itemNotes) };
+  });
+  put(at);
+  try {
+    await api("/comments/move", { method: "POST", body: { id: note.id, at } });
+  } catch {
+    put(note.at);
+    toast.error("That comment didn’t move. Try again.");
+  }
 }
 
 export function LinkedThread({ link }: { link: AgentLinkData }) {
@@ -138,6 +159,9 @@ export function useDraft(ids: string[], board?: string, version?: number) {
 }
 
 type Props = {
+  /** what it is on, by name, and the one asset a voice note is about. Without them there is no microphone. */
+  title?: string;
+  item?: string;
   /** the assets the comment is on */
   ids?: string[];
   /** or a board's draft: the board and the draft's version */
@@ -161,7 +185,7 @@ type Props = {
   extra?: (note: Note) => ReactNode;
 };
 
-export function Comments({ board, ids = [], version, player, autoFocus, about, linked, limit, actions, onAt, onDismiss, onPosted, extra }: Props) {
+export function Comments({ title, item, board, ids = [], version, player, autoFocus, about, linked, limit, actions, onAt, onDismiss, onPosted, extra }: Props) {
   const { text, at, busy, error, write, post } = useDraft(ids, board, version);
   const [now, setNow] = useState<number>(); // the playhead in whole seconds, for "Comment at 0:14"
   const [all, setAll] = useState(false);
@@ -185,6 +209,30 @@ export function Comments({ board, ids = [], version, player, autoFocus, about, l
     onAt?.(at);
     return () => onAt?.(undefined);
   }, [at, onAt]);
+  const mic = useRef<HTMLButtonElement>(null);
+  const [talking, setTalking] = useState(false);
+  // V and the microphone share a toggle: pressed again it sends, or cancels while permission is pending.
+  const voice = () => {
+    if (talking) {
+      const send = document.querySelector<HTMLButtonElement>("[data-voice-send]:enabled");
+      return send ? send.click() : setTalking(false);
+    }
+    if (document.fullscreenElement) void document.exitFullscreen(); // the card is outside a fullscreen player
+    setTalking(true);
+  };
+  // The clip runs on without its sound while he talks, so the recording is only him.
+  useEffect(() => {
+    const el = talking && media.current?.();
+    if (!el) return;
+    const was = el.muted;
+    el.muted = true;
+    return () => { el.muted = was; };
+  }, [talking]);
+  const playPause = () => {
+    const el = player?.();
+    if (el?.paused) void el.play().catch(() => {});
+    else el?.pause();
+  };
   // The line grows with what is written, up to a few lines.
   useLayoutEffect(() => {
     const el = field.current!;
@@ -214,8 +262,8 @@ export function Comments({ board, ids = [], version, player, autoFocus, about, l
   const notes = onPosted
     ? []
     : version != null
-      ? data.board === board ? data.notes.filter((n) => n.version === version) : []
-      : ids.length === 1 && data.item === ids[0] ? data.itemNotes : [];
+      ? withPending(data.pending, data.board === board ? data.notes.filter((n) => n.version === version) : [], undefined, version)
+      : ids.length === 1 ? withPending(data.pending, data.item === ids[0] ? data.itemNotes : [], ids[0]) : [];
   const shown = limit && !all ? notes.slice(0, limit) : notes;
   const moment = (n: Note) => n.at != null && !!player && n.version === version;
   const timed = notes.some(moment);
@@ -290,6 +338,12 @@ export function Comments({ board, ids = [], version, player, autoFocus, about, l
               <X />
             </Button>
           )}
+          {item && (
+            <Button ref={mic} type="button" variant="ghost" size="icon-sm" className={cn(inBar, talking && "text-ink [&>svg]:fill-current")} data-voice-button
+              aria-label="Say it instead" aria-haspopup="dialog" aria-expanded={talking} {...hint(talking ? "Send" : "Voice note", "voice", "top")} onClick={voice}>
+              <Mic />
+            </Button>
+          )}
           <Button
             type="submit"
             variant="ghost"
@@ -304,6 +358,10 @@ export function Comments({ board, ids = [], version, player, autoFocus, about, l
         </form>
         {actions}
       </div>
+      {item && talking && (
+        <VoiceCard title={title || "this"} anchor={mic} player={player} onPlayPause={playPause} onAt={(t) => onAt?.(t ?? at)} onClose={() => setTalking(false)}
+          onDone={(r) => void sendVoice({ ...r, item, ...(version != null ? { board, version } : {}), id: requestId(), time: Date.now() })} />
+      )}
       {error && (
         <p role="alert" className="mt-1.5 text-xs">
           Couldn’t post. {error}

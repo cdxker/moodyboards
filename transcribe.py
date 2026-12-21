@@ -3,7 +3,7 @@
 
   uv run --offline --with faster-whisper python3 transcribe.py <audio file>
 
-Prints JSON, [[second, "a sentence"], ...], empty when nobody spoke. ffmpeg decodes, because faster-whisper's own
+Prints JSON, [[second, "a sentence"], ...], null if no words were recognized. ffmpeg decodes, because faster-whisper's own
 reader breaks against newer versions of its decoder.
 """
 import json, subprocess, sys
@@ -22,4 +22,6 @@ for w in (w for s in said for w in s.words):
     out[-1][1] += w.word
     end = w.end
     fresh = w.word.rstrip().endswith((".", "?", "!"))
-print(json.dumps([[t, text.strip()] for t, text in out]))
+# No transcript is different from no audio. Let the caller keep the recording
+# and show its playback fallback even when speech detection found nothing.
+print(json.dumps([[t, text.strip()] for t, text in out if text.strip()] or None))

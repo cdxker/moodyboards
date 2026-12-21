@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { api } from "./api";
 import { copyText, plural } from "./format";
 import type { Board, BoardWithItems, Facets, Item, ItemDetail, Selection, Size, Sort, Stack, View } from "./types";
+import { itemHref, pageHref, readLocation, type Route } from "./routes";
 import { SIZES } from "./layout";
 
 // ---------- preferences ----------
@@ -41,8 +42,6 @@ function initialSize(): Size {
 export const keyOf = (it: Pick<Item, "id" | "key">) => it.key || it.id;
 export const idOf = (key: string) => String(key).split(":").pop()!;
 
-export type RouteName = "journal" | "shorts" | "organize" | "boards" | "board" | "selection" | "design";
-export interface Route { name: RouteName; arg?: string }
 export interface Filters { /** one kind, or several with commas (see KIND_FILTERS) */ kind: string | null; project: string | null; tag: string | null; query: string }
 export type PickerMode = "save" | "move" | "nest";
 export interface Picker { mode: PickerMode; ids: string[]; rect: DOMRect | null }
@@ -65,7 +64,6 @@ export interface MoodyState {
   historyItems: Item[] | null;
   /** the open board, with every section's items (?deep=1) */
   boardData: BoardWithItems | null;
-  board: string | null;
   /** storyboards inside the open project: each shows as one tile, and its panels stay out of the gallery */
   stacks: Stack[];
   /** how many panels across an open storyboard shows */
@@ -76,7 +74,7 @@ export interface MoodyState {
   sel: Set<string>;
   anchor: string | null;
   focus: string | null;
-  detail: { id: string; key: string; version?: number; focusComment?: boolean } | null;
+  detail: { id: string; key: string; version?: number } | null;
   detailItem: ItemDetail | null;
   picker: Picker | null;
   dialog: Dialog | null;
@@ -115,7 +113,6 @@ export const useMoody = create<MoodyState>(() => ({
   folded: new Set(),
   historyItems: null,
   boardData: null,
-  board: null,
   stacks: [],
   sbCols: prefs.get("sbCols", 0) || (innerWidth < 900 ? 2 : 4),
   sbPlaying: false,
@@ -147,6 +144,7 @@ const get = useMoody.getState;
 const set = useMoody.setState;
 
 // ---------- derived ----------
+export const currentBoard = (s: MoodyState) => s.route.name === "board" ? s.route.arg ?? null : null;
 export const boardById = (id: string | null | undefined) => (id ? get().boards.find((b) => b.id === id) : undefined);
 export const boardName = (id: string | null | undefined) => boardById(id)?.name;
 export const boardPath = (id: string) => {
@@ -222,13 +220,13 @@ export async function loadBoards() {
   const patch: Partial<MoodyState> = { boards };
   if (s.target && !boards.some((b) => b.id === s.target)) { patch.target = null; prefs.set("target", null); }
   // Opening a board shows its sections in the tree, once (you can fold it again).
-  if (s.route.name === "board" && s.board && s.board !== s.openedFor) {
+  if (s.route.name === "board" && s.route.arg && s.route.arg !== s.openedFor) {
     const open = new Set(s.open);
     const byId = new Map(boards.map((b) => [b.id, b]));
-    for (let b = byId.get(s.board); b; b = b.parent_id ? byId.get(b.parent_id) : undefined) if (b.children.length) open.add(b.id);
+    for (let b = byId.get(s.route.arg); b; b = b.parent_id ? byId.get(b.parent_id) : undefined) if (b.children.length) open.add(b.id);
     prefs.set("openBoards", [...open]);
     patch.open = open;
-    patch.openedFor = s.board;
+    patch.openedFor = s.route.arg;
   }
   set(patch);
 }
@@ -243,7 +241,7 @@ async function fetchItems(append: boolean) {
   if (s.sort === "random") p.set("seed", String(s.shuffleSeed));
   if (s.likedOnly) p.set("flag", "1");
   const r = await api<{ items: Item[]; total: number }>("/items?" + p);
-  if (seq !== itemsSeq) return; // a newer query started; drop this one
+  if (seq !== itemsSeq || get().route.name !== "organize") return; // a newer query started; drop this one
   const cur = get();
   set({
     offset: (append ? cur.offset : 0) + r.items.length,
@@ -327,11 +325,11 @@ export function visibleItems(s: MoodyState) {
 
 export function toggleSection(section: string) {
   const s = get();
-  if (!s.board || !hasSections(s) || s.bsort !== "board") return;
+  if (!s.route.arg || !hasSections(s) || s.bsort !== "board") return;
   const folded = new Set(s.folded);
   if (folded.has(section)) folded.delete(section);
   else folded.add(section);
-  prefs.set("folded:" + s.board, [...folded]);
+  prefs.set("folded:" + s.route.arg, [...folded]);
   set({ folded, ...pruneSel(visibleItems({ ...s, folded })) });
 }
 
@@ -366,7 +364,7 @@ function applyBoardView() {
   // Storyboards inside a project show as one tile each. Their panels stay out of the gallery, and the tiles step
   // aside while anything narrows the page, since a storyboard is not one of the things being looked for.
   const kinds = new Map(s.boards.map((b) => [b.id, b]));
-  const inStack = (it: Item) => !!it.section && it.section !== s.board && kinds.get(it.section)?.kind === "storyboard";
+  const inStack = (it: Item) => !!it.section && it.section !== s.route.arg && kinds.get(it.section)?.kind === "storyboard";
   const narrowed = !!(s.f.query || s.f.kind || s.f.project || s.f.tag || s.likedOnly);
   const stacks: Stack[] = [];
   if (!s.historyItems) for (const it of s.boardData.items) {
@@ -385,20 +383,24 @@ function applyBoardView() {
   set({ items, total: new Set(items.map((x) => x.id)).size, ...pruneSel(visibleItems({ ...s, items })) });
 }
 
+let boardSeq = 0;
 export async function renderBoard(id: string) {
+  if (currentBoard(get()) !== id) return;
+  const seq = ++boardSeq;
   const bd = await api<BoardWithItems>(`/boards/${encodeURIComponent(id)}?deep=1`);
   for (const it of bd.items) { it.board_ids = it.in_boards || [it.section!]; it.key = it.section + ":" + it.id; }
   const folded = new Set(prefs.get<string[]>("folded:" + bd.id, []));
-  if (get().route.name !== "board" || get().route.arg !== id) return;
-  set({ folded, boardData: bd, board: bd.id });
+  if (seq !== boardSeq || currentBoard(get()) !== id) return;
+  set({ folded, boardData: bd });
   await loadBoards(); // fresh tree: an agent may have added or moved sections since the last paint
-  applyBoardView();
+  if (seq === boardSeq && currentBoard(get()) === id) applyBoardView();
 }
 
 async function renderSelection(id: string) {
   const s = get();
   if (!s.selData || s.selData.id !== id) {
     const selData = await api<Selection>("/selections/" + id).catch(() => ({ id, items: [] as Item[] }));
+    if (get().route.name !== "selection" || get().route.arg !== id) return;
     set({ selData });
   }
   applyBoardView();
@@ -413,71 +415,114 @@ export async function render() {
 }
 
 // ---------- routing ----------
-// Hash routes, the same as the old page so links keep working: #organize, #boards, #board/<id>, #item/<id>,
-// #board/<id>/section/<id>, #design; a shared selection is the path /s/<id>.
-const ROUTES = new Set<RouteName>(["journal", "shorts", "organize", "boards", "board", "design"]);
-const selPath = () => location.pathname.match(/^\/s\/([0-9a-f]+)/)?.[1];
-
+// Both native links and History API writes arrive here. Only a page change needs a new gallery.
 let routeSeq = 0;
+let pageReady = false;
 export async function route() {
-  const seq = ++routeSeq; // a newer navigation wins; an older one stops after its next await
-  const parts = location.hash.slice(1).split("/");
-  let [head, arg] = parts;
-  const sp = selPath();
-  if (!head && sp) { head = "selection"; arg = sp; }
-  if (!head) head = "journal";
-  if (head === "item" && arg) {
-    if (!get().items.length) { set({ route: sp ? { name: "selection", arg: sp } : { name: "organize" } }); await render(); }
-    if (seq !== routeSeq) return;
-    if (!get().items.some((x) => x.id === arg)) {
-      const it = await api<Item>("/items/" + arg).catch(() => null);
-      if (seq !== routeSeq) return;
-      if (it) set((s) => (s.items.some((x) => x.id === it.id) ? {} : { items: [it, ...s.items] }));
-    }
-    return openDetail(arg);
+  const seq = ++routeSeq;
+  const { page, item, version } = readLocation(location);
+  // Some browsers trust loopback but not *.localhost. Switch before the first
+  // viewing so asking for the mic never reloads a clip or advances the queue.
+  if (page.name === "shorts" && page.arg !== "analytics" && location.origin === "http://moody.localhost" &&
+      !window.isSecureContext && !navigator.mediaDevices?.getUserMedia) {
+    const local = new URL(location.href);
+    local.host = "127.0.0.1:5230";
+    return location.replace(local.href);
   }
-  closeDetail();
-  const name: RouteName = head === "selection" ? "selection" : ROUTES.has(head as RouteName) ? (head as RouteName) : "organize"; // old links (explore, timeline, inbox, picks) land in Organize
+  if (page.name !== "selection" && location.pathname.startsWith("/s/")) {
+    history.replaceState(null, "", "/" + location.hash);
+  }
   const cur = get().route;
-  const next: Route = { name, arg: name === "board" || name === "selection" || name === "shorts" ? arg : undefined };
-  if (next.name !== cur.name || next.arg !== cur.arg) { hovered = null; set({ sel: new Set(), focus: null, historyItems:null }); }
-  if (next.name !== "board") set({ boardData: null, board: null, stacks: [] });
-  set({ sbPlaying: false });
-  // Opening a storyboard remembers the page under it, so closing it puts you back where you were.
-  const from = lastHash, opening = next.name === "board" && boards().find((b) => b.id === next.arg)?.kind === "storyboard";
-  if (opening && from !== location.hash && !sheetBack) sheetBack = { hash: from, sheet: location.hash, top: mainEl?.scrollTop || 0 };
-  const restore = sheetBack && location.hash === sheetBack.hash && from === sheetBack.sheet ? sheetBack.top : null;
-  if (!opening) sheetBack = null;
-  lastHash = location.hash;
-  const anchor = name === "board" && arg && parts[2] === "section" && parts[3];
-  set({ route: next, pendingSection: null });
-  // Section links always open the grouped board, even from History or a different sort.
-  if (anchor) set({ historyItems: null, bsort: "board" });
-  if (name !== "selection" && sp) history.replaceState(null, "", "/" + location.hash); // left the shared page
-  scrollTop();
-  await render();
-  if (restore && seq === routeSeq) requestAnimationFrame(() => requestAnimationFrame(() => mainEl?.scrollTo({ top: restore })));
-  if (!anchor || seq !== routeSeq) return;
-  const s = get();
-  if (!hasSections(s) || !s.boardData?.items.some((it) => it.section === anchor && it.flag >= 0)) {
-    toast("This section is empty or no longer on this board.");
+  const changed = page.name !== cur.name || page.arg !== cur.arg;
+  if (!pageReady || changed) {
+    pageReady = false;
+    const restore = storyboardTransition(page);
+    hovered = null;
+    ++itemsSeq; // A late Organize response must not replace this board's tiles.
+    set({
+      route: page, sel: new Set(), focus: null, anchor: null, historyItems: null,
+      boardData: null, stacks: [], items: [], offset: 0, total: 0, pendingSection: null,
+      detail: null, detailItem: null, sbPlaying: false,
+      ...(page.section ? { bsort: "board" } : {}),
+    });
+    scrollTop();
+    await render();
+    if (seq !== routeSeq) return;
+    pageReady = true;
+    if (restore) requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (seq === routeSeq) mainEl?.scrollTo({ top: restore });
+    }));
+    if (page.section || item) revealDestination(page.section, item, version);
+  } else if (page.section !== cur.section) {
+    set({ route: page, pendingSection: null });
+    if (!item && !get().detail && page.section) {
+      set({ historyItems: null, bsort: "board" });
+      applyBoardView();
+      revealDestination(page.section);
+    }
+  }
+
+  if (!item) {
+    set({ detail: null, detailItem: null, sbPlaying: false });
     return;
   }
-  // Clear filters only if they hide the destination. Leave saved sort and fold preferences alone.
-  if (!s.items.some((it) => it.section === anchor)) {
+  const items = get().items;
+  const tile = items.find((it) => it.id === item && (!page.section || it.section === page.section))
+    ?? items.find((it) => it.id === item);
+  return loadDetail(item, tile?.key ?? item, version);
+}
+
+function revealDestination(anchor?: string, item?: string, version?: number) {
+  const s = get();
+  if (!s.boardData) return;
+  const tiles = s.boardData.items;
+  const matches = item && version == null ? tiles.filter((it) => it.id === item) : [];
+  const tile = matches.find((it) => it.section === anchor) ?? matches[0];
+  const section = anchor && hasSections(s) && tiles.some((it) => it.section === anchor && it.flag >= 0) ? anchor : null;
+  if (anchor && !section) toast("This section is empty or no longer on this board.");
+  // Reveal a linked tile or section without changing saved filter and fold preferences.
+  const hiddenTile = tile && tile.flag >= 0 && !s.items.some((it) => it.id === item);
+  const hiddenSection = section && !s.items.some((it) => it.section === section);
+  if (hiddenTile || hiddenSection) {
     set({ likedOnly: false, f: { kind: null, project: null, tag: null, query: "" } });
     applyBoardView();
   }
   const folded = new Set(s.folded);
-  folded.delete(anchor);
-  set({ folded, pendingSection: anchor });
+  if (section) folded.delete(section);
+  if (tile?.section) folded.delete(tile.section);
+  set({ folded, pendingSection: section });
 }
 
 export const go = (hash: string) => { location.hash = hash; };
 
+// Opening creates one entry over the gallery. Stepping replaces it, so Back always returns in one click.
+export function openDetail(id: string, key?: string, version?: number) {
+  const s = get();
+  const href = itemHref(s.route, id, key, version);
+  if (s.detail) history.replaceState(history.state, "", href);
+  else history.pushState({ viewer: true }, "", href);
+  return route();
+}
+
+export function closeDetail() {
+  if (!get().detail) return;
+  if (history.state?.viewer) return history.back();
+  // A pasted link has no gallery entry underneath it.
+  history.replaceState(null, "", pageHref(readLocation(location).page));
+  void route();
+}
+
 // ---------- storyboards ----------
-const boards = () => get().boards;
-let lastHash = location.hash;
+function storyboardTransition(page: Route) {
+  const base = pageHref(page);
+  const opening = page.name === "board" && boardById(page.arg)?.kind === "storyboard";
+  if (opening && lastHash !== base && !sheetBack) sheetBack = { hash: lastHash, sheet: base, top: mainEl?.scrollTop || 0 };
+  const restore = sheetBack && base === sheetBack.hash && lastHash === sheetBack.sheet ? sheetBack.top : null;
+  if (!opening) sheetBack = null;
+  lastHash = base;
+  return restore;
+}
+let lastHash = pageHref(readLocation(location).page);
 /** Where an open storyboard was opened from, and how far down that page was. */
 let sheetBack: { hash: string; sheet: string; top: number } | null = null;
 export const SB_STEPS = [1, 2, 3, 4, 6, 8];
@@ -510,11 +555,9 @@ export async function setBoardKind(id: string, kind: "storyboard" | "") {
 // ---------- detail ----------
 export const positionKey = (board: string, version: number) => "position:" + board + ":" + version;
 
-export async function openDetail(id: string, key?: string, version?: number, focusComment = false) {
-  const s = get();
-  key = key || (s.detail?.id === id ? s.detail.key : keyOf(s.items.find((x) => x.id === id) || { id }));
-  const detail = { id, key, version, focusComment };
-  set({ detail, focus: version == null ? key : s.focus });
+async function loadDetail(id: string, key: string, version?: number) {
+  const detail = { id, key, version };
+  set({ detail, detailItem: null, focus: version == null ? key : get().focus });
   let it: ItemDetail;
   try {
     it = await api<ItemDetail>("/items/" + id);
@@ -526,26 +569,19 @@ export async function openDetail(id: string, key?: string, version?: number, foc
     return;
   }
   if (get().detail !== detail) return;
+  // A standalone item link can point beyond the first page of Organize.
+  const s = get();
+  if (s.route.name === "organize" && !s.items.some((x) => x.id === id)) set({ items: [it, ...s.items] });
   set({ detailItem: it });
   if (!it.seen) {
     api("/items/" + id, { method: "PATCH", body: { seen: 1 } }).then(loadFacets).catch(() => {});
   }
-  if (location.hash !== "#item/" + id && location.hash.startsWith("#item/")) history.replaceState(null, "", "#item/" + id);
 }
 export async function refreshDetail() {
   const d = get().detail;
   if (!d) return;
   const it = await api<ItemDetail>("/items/" + d.id);
   if (get().detail?.id === d.id) set({ detailItem: it });
-}
-export function closeDetail() {
-  const s = get();
-  if (!s.detail) return;
-  set({ detail: null, detailItem: null, sbPlaying: false });
-  if (location.hash.startsWith("#item/")) {
-    const r = s.route;
-    history.replaceState(null, "", r.name === "selection" ? location.pathname : "#" + r.name + (r.name === "board" && s.board ? "/" + s.board : ""));
-  }
 }
 export function stepDetail(d: number) {
   const s = get();
@@ -710,7 +746,7 @@ export const closePicker = () => set({ picker: null });
 async function removeSelected() {
   const s = get(), bySec = new Map<string, string[]>();
   for (const k of s.sel) {
-    const sec = k.includes(":") ? k.split(":")[0] : s.board!;
+    const sec = k.includes(":") ? k.split(":")[0] : s.route.arg!;
     if (!bySec.has(sec)) bySec.set(sec, []);
     bySec.get(sec)!.push(idOf(k));
   }
@@ -721,14 +757,14 @@ export async function removeFromBoard() {
   const n = selIds().length, from = await removeSelected();
   set({ sel: new Set() });
   toast(`Removed ${n} from ${from.length === 1 ? boardName(from[0]) : from.length + " sections"}`);
-  return renderBoard(get().board!);
+  return refreshBoards();
 }
 export async function moveItems(target: string, ids: string[]) {
   const from = await removeSelected();
   await api(`/boards/${target}/items`, { method: "POST", body: { ids } });
   set({ sel: new Set() });
   toast(`Moved ${ids.length} from ${from.length === 1 ? boardName(from[0]) : from.length + " sections"} to ${boardPath(target)}`);
-  return renderBoard(get().board!);
+  return refreshBoards();
 }
 export async function nestBoard(id: string, parent: string | null) {
   try {
@@ -744,7 +780,7 @@ export async function nestBoard(id: string, parent: string | null) {
   await loadBoards();
   toast(parent ? `Moved into ${boardPath(parent)}` : "Moved to the top level");
   const r = get().route;
-  if (r.name === "board") renderBoard(get().board!);
+  if (r.name === "board" && r.arg) renderBoard(r.arg);
   else if (r.name === "boards") set((s) => ({ boardsVersion: s.boardsVersion + 1 }));
 }
 export async function pickBoard(boardId: string) {
@@ -787,7 +823,7 @@ export async function createBoard() {
 /** After a board changed: redraw the open board, or the Moodboards page's covers. */
 async function refreshBoards() {
   const r = get().route;
-  if (r.name === "board") return renderBoard(get().board!);
+  if (r.name === "board" && r.arg) return renderBoard(r.arg);
   await loadBoards();
   if (r.name === "boards") set((s) => ({ boardsVersion: s.boardsVersion + 1 }));
 }
@@ -808,9 +844,9 @@ export async function deleteBoard(id: string) {
   const ok = await askConfirm(`Delete “${b.name}”?`, `The work stays in your library${b.children.length ? ", and its sections move up a level" : ""}.`);
   if (!ok) return;
   await api("/boards/" + id, { method: "DELETE" });
-  const wasOpen = get().route.name === "board" && get().board === id;
+  const wasOpen = get().route.name === "board" && get().route.arg === id;
   // Drop it locally first so the Moodboards page never asks for the deleted board.
-  set((st) => ({ boards: st.boards.filter((x) => x.id !== id), ...(wasOpen ? { board: null, boardData: null } : {}) }));
+  set((st) => ({ boards: st.boards.filter((x) => x.id !== id), ...(wasOpen ? { boardData: null } : {}) }));
   if (!wasOpen) return refreshBoards();
   await loadBoards();
   go("boards");
@@ -838,11 +874,12 @@ export async function setCaption(itemId: string, boardId: string, caption: strin
 export async function reorder(dragId: string, overId: string) {
   const s = get();
   if (!s.boardData || dragId === overId) return;
-  const all = s.boardData.items.filter((i) => i.section === s.board).map((i) => i.id), from = all.indexOf(dragId);
+  const board = s.boardData.id;
+  const all = s.boardData.items.filter((i) => i.section === board).map((i) => i.id), from = all.indexOf(dragId);
   const ids = all.filter((i) => i !== dragId), to = ids.indexOf(overId);
   ids.splice(from < all.indexOf(overId) ? to + 1 : to, 0, dragId);
-  await api(`/boards/${s.board}/order`, { method: "PUT", body: { ids } });
-  return renderBoard(s.board!);
+  await api(`/boards/${board}/order`, { method: "PUT", body: { ids } });
+  return renderBoard(board);
 }
 /** Make a board's PDF, and send it to the reMarkable if asked. The toast stays until closed, with the link to open it. */
 export async function exportBoard(id: string, send: boolean) {
@@ -862,7 +899,7 @@ export async function exportBoard(id: string, send: boolean) {
 // ---------- selections (/s/<id>): one link to many items, for agents ----------
 // From a storyboard the link comes with its panel numbers in front, so the agent knows which panels are meant.
 export async function copySelection(ids: string[]) {
-  const s = get(), sb = isStoryboard(s) && s.boardData?.id === s.board ? s.boardData : null;
+  const s = get(), sb = isStoryboard(s) && s.boardData?.id === s.route.arg ? s.boardData : null;
   const nums = sb ? sb.items.map((it, i) => (ids.includes(it.id) ? i + 1 : 0)).filter(Boolean) : [];
   if (sb) ids = sb.items.filter((it) => ids.includes(it.id)).map((it) => it.id); // in panel order
   const r = await api<{ id: string; count: number }>("/selections", { method: "POST", body: { ids } });
@@ -908,9 +945,9 @@ export function reshuffle() {
   refresh();
 }
 export function goProject(p: string) {
-  closeDetail();
   set((s) => ({ f: { ...s.f, project: p } }));
-  if (get().route.name === "organize") refresh(); else go("organize");
+  if (get().route.name === "organize") refresh();
+  go("organize");
 }
 export function setView(view: View) { set({ view }); prefs.set("view", view); }
 export function setSize(size: Size) { set({ size }); prefs.set("cellSize", size); }
