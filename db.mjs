@@ -371,6 +371,12 @@ export function saveStoryboard(ref, panels, { description, parent } = {}) {
   if (new Set(ids).size !== ids.length) throw bad("a frame can be only one panel of a storyboard");
   const b = findBoard(ref) || (parent ? createBoard(ref, description || "", parent) : ensureBoard(ref, description || ""));
   const had = new Map(db.prepare("SELECT item_id, added_at FROM board_items WHERE board_id = ?").all(b.id).map((r) => [r.item_id, r.added_at]));
+  // Saving replaces the whole list, so it only does that to a storyboard (or an empty board). A gallery that already
+  // holds items ("Out of This Skin / Storyboard" filled by add_to_board, or a board a bare name happened to match)
+  // would lose its membership and captions; it has to be shown as a storyboard first.
+  if (b.kind !== "storyboard" && had.size) {
+    throw bad(`"${b.name}" is a gallery with ${had.size} item${had.size === 1 ? "" : "s"}, and saving a storyboard would replace them. Use a new name (e.g. "Storyboard 03"), or turn it into a storyboard first with "Show as a storyboard"`);
+  }
   const now = Date.now(), text = (v) => String(v ?? "").replace(/\s+/g, " ").trim();
   db.exec("BEGIN");
   try {
