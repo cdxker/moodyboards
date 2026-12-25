@@ -6,6 +6,7 @@ import { mkdirSync, mkdtempSync, openSync, ftruncateSync, closeSync, rmSync, wri
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import http from "node:http";
+import net from "node:net";
 
 const root = mkdtempSync(join(tmpdir(), "moody-startup-"));
 after(() => rmSync(root, { recursive: true, force: true }));
@@ -30,31 +31,41 @@ const request = (port, path, method = "GET") => new Promise((ok, bad) => {
   }).on("error", bad).end();
 });
 const get = (port, path) => request(port, path);
+// A port the OS says is free right now. Another process can still take it before the server binds it, so start()
+// retries on a new port when that happens.
+const freePort = () => new Promise((ok, bad) => {
+  const srv = net.createServer().on("error", bad);
+  srv.listen(0, "127.0.0.1", () => { const { port } = srv.address(); srv.close(() => ok(port)); });
+});
 // Start the server in its own HOME and data folder, with waiters for log lines and for the process to end.
-function start(dir) {
-  const port = 47000 + Math.floor(Math.random() * 2000), home = join(dir, "home");
+// Resolves once it listens, or once it has stopped for any reason other than its port being taken.
+async function start(dir, attempts = 5) {
+  const home = join(dir, "home");
   mkdirSync(home, { recursive: true });
-  const child = spawn(process.execPath, ["--no-warnings", "server.mjs"], {
-    cwd: import.meta.dirname, stdio: ["ignore", "pipe", "pipe"],
-    env: { PATH: process.env.PATH, HOME: home, MOODY_DATA: join(dir, "data"), MUSIC_LAB: join(dir, "lab"), PORT: String(port),
-      MOODY_T3_DATA: join(home, "t3"), CODEX_HOME: join(home, "codex"), CLAUDE_CONFIG_DIR: join(home, "claude"), MOODY_WEB: join(dir, "web") },
-  });
-  const s = { port, out: "", err: "" };
-  const waiters = [];
-  const check = () => { for (const w of waiters) if (s[w.stream].includes(w.text)) w.ok(Date.now()); };
-  child.stdout.on("data", (d) => { s.out += d; check(); });
-  child.stderr.on("data", (d) => { s.err += d; check(); });
-  const exited = new Promise((r) => child.on("exit", (code) => r(code)));
-  s.line = (text, stream = "out") => new Promise((ok) => { if (s[stream].includes(text)) ok(Date.now()); else waiters.push({ text, stream, ok }); });
-  s.exited = exited;
-  s.stop = () => { child.kill("SIGKILL"); return exited; };
-  after(() => child.kill("SIGKILL"));
-  return s;
+  for (let attempt = 1; ; attempt++) {
+    const port = await freePort();
+    const child = spawn(process.execPath, ["--no-warnings", "server.mjs"], {
+      cwd: import.meta.dirname, stdio: ["ignore", "pipe", "pipe"],
+      env: { PATH: process.env.PATH, HOME: home, MOODY_DATA: join(dir, "data"), MUSIC_LAB: join(dir, "lab"), PORT: String(port),
+        MOODY_T3_DATA: join(home, "t3"), CODEX_HOME: join(home, "codex"), CLAUDE_CONFIG_DIR: join(home, "claude"), MOODY_WEB: join(dir, "web") },
+    });
+    after(() => child.kill("SIGKILL"));
+    const s = { port, out: "", err: "" };
+    const waiters = [];
+    const check = () => { for (const w of waiters) if (s[w.stream].includes(w.text)) w.ok(Date.now()); };
+    child.stdout.on("data", (d) => { s.out += d; check(); });
+    child.stderr.on("data", (d) => { s.err += d; check(); });
+    s.exited = new Promise((r) => child.on("close", (code) => r(code))); // after its output has been read
+    s.line = (text, stream = "out") => new Promise((ok) => { if (s[stream].includes(text)) ok(Date.now()); else waiters.push({ text, stream, ok }); });
+    s.stop = () => { child.kill("SIGKILL"); return s.exited; };
+    const listening = await Promise.race([s.line("MoodyBoards on").then(() => true), s.exited.then(() => false)]);
+    if (listening || !s.err.includes("EADDRINUSE")) return s;
+    assert.ok(attempt < attempts, `port taken on ${attempts} tries: ${s.err}`);
+  }
 }
 
 test("a first install is scanned before it answers, so the first page already has the library", { timeout: 30000 }, async () => {
-  const s = start(lab("fresh"));
-  await s.line("MoodyBoards on");
+  const s = await start(lab("fresh"));
   let scanned = 0;
   s.line("reindex:").then((t) => (scanned = t));
   const first = await get(s.port, "/api/items?limit=10"); // sent the moment it listens
@@ -66,7 +77,7 @@ test("a first install is scanned before it answers, so the first page already ha
 test("a first install whose scan fails stops the server, as before", { timeout: 30000 }, async () => {
   const dir = lab("broken-first");
   breakPoetry(dir);
-  const s = start(dir);
+  const s = await start(dir);
   const code = await s.exited;
   assert.notEqual(code, 0);
   assert.match(s.err, /not a database/);
@@ -74,7 +85,7 @@ test("a first install whose scan fails stops the server, as before", { timeout: 
 });
 
 test("after a restart the page is served from the database and the rescan waits until requests stop", { timeout: 30000 }, async () => {
-  const s = start(join(root, "fresh")); // the library the first test scanned
+  const s = await start(join(root, "fresh")); // the library the first test scanned
   const listening = await s.line("MoodyBoards on");
   let scanned = 0;
   s.line("reindex:").then((t) => (scanned = t));
@@ -95,12 +106,11 @@ test("after a restart the page is served from the database and the rescan waits 
 
 test("a failed startup rescan on a stored library is logged and the library is still served", { timeout: 30000 }, async () => {
   const dir = lab("populated");
-  let s = start(dir); // first install: scanned at once
+  let s = await start(dir); // first install: scanned at once
   await s.line("reindex:");
   await s.stop();
   breakPoetry(dir);
-  s = start(dir);
-  await s.line("MoodyBoards on");
+  s = await start(dir);
   assert.equal((await get(s.port, "/api/items?limit=10")).body.total, 1);
   await s.line("startup rescan failed", "err");
   assert.match(s.err, /not a database/);
@@ -111,8 +121,7 @@ test("a failed startup rescan on a stored library is logged and the library is s
 });
 
 test("a rescan asked for right after a restart replaces the delayed startup rescan", { timeout: 30000 }, async () => {
-  const s = start(join(root, "fresh"));
-  await s.line("MoodyBoards on");
+  const s = await start(join(root, "fresh"));
   const r = await request(s.port, "/api/reindex", "POST");
   assert.equal(r.status, 200);
   assert.equal(r.body.found, 1);
