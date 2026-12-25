@@ -234,11 +234,24 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+// The library is already in the database, so the first page is served from it straight away. The startup rescan only
+// picks up what changed while the server was down, and nothing answers while it runs, so it waits until no request
+// has come in for 3 s (at most 60 s) rather than holding up the page a browser or the phone is loading. An empty
+// database (a first install) has nothing to show yet, so it is scanned at once.
+const QUIET_MS = 3000, BOOT_SCAN_MAX_MS = 60000;
+let lastRequest = performance.now();
+server.on("request", () => { lastRequest = performance.now(); });
+function whenQuiet(fn, start = performance.now()) {
+  const now = performance.now(), wait = Math.min(lastRequest + QUIET_MS, start + BOOT_SCAN_MAX_MS) - now;
+  if (wait <= 0) return fn();
+  setTimeout(() => whenQuiet(fn, start), wait);
+}
 server.listen(PORT, "127.0.0.1", () => {
   console.log(`MoodyBoards on http://127.0.0.1:${PORT}`);
   startCapture();
   if (process.env.MOODY_SKIP_INDEX === "1") return;
-  reindex();
-  backfillShapes();
+  const bootScan = () => { try { reindex(); backfillShapes(); } catch (e) { console.error(e); } };
+  if (D.db.prepare("SELECT 1 FROM items LIMIT 1").get()) { lastRequest = performance.now(); whenQuiet(bootScan); }
+  else bootScan();
   setInterval(() => { try { reindex(() => {}); backfillShapes(); } catch (e) { console.error(e); } }, 15 * 60 * 1000);
 });
