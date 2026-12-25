@@ -13,6 +13,7 @@ import {
 import { Comments } from "../Comments";
 import { Tile } from "./Tile";
 import { StackTile } from "../storyboard/Storyboard";
+import { flushSync } from "react-dom";
 
 /** What to do with the selection: a bar floating over the bottom of the page, so picking never moves the gallery.
     Actions an icon says plainly are icons; the rest stay words. */
@@ -109,27 +110,39 @@ function SectionHead({ section, count, style }: { section: string; count: number
 }
 
 /** The part of the canvas (its own y coordinates) worth drawing: a screen above the view and two below, in half-screen
-    steps so a scroll redraws only when it crosses one. Null until it is known, or without a scrolling root: draw all. */
+    steps so a scroll redraws only when it crosses one. Null until it is known, or without a scrolling root: draw all.
+    An ordinary scroll stays inside what is drawn and moves the band on the next frame. A long jump (the scrollbar, End,
+    a section link) that lands outside it draws the new tiles before that frame paints, so the view is never empty. */
 function useBand(canvas: React.RefObject<HTMLDivElement | null>, root: HTMLElement | null) {
   const [band, setBand] = useState<readonly [number, number] | null>(null);
+  const drawn = useRef(band); // the band on the page now, not one still waiting to be drawn
+  useLayoutEffect(() => { drawn.current = band; }, [band]);
   useEffect(() => {
     const el = canvas.current;
     if (!el || !root) return;
     let raf = 0;
-    const update = () => {
-      raf = 0;
+    const measure = () => {
       const top = root.getBoundingClientRect().top - el.getBoundingClientRect().top, h = Math.max(1, root.clientHeight);
       const step = Math.max(100, Math.round(h / 2));
-      const from = Math.floor((top - h) / step) * step, to = Math.ceil((top + 3 * h) / step) * step;
+      return { top, h, from: Math.floor((top - h) / step) * step, to: Math.ceil((top + 3 * h) / step) * step };
+    };
+    const update = () => {
+      const { from, to } = measure();
       setBand((b) => (b && b[0] === from && b[1] === to ? b : [from, to]));
     };
-    const later = () => { if (!raf) raf = requestAnimationFrame(update); };
+    // Only the frame it schedules clears the handle, so cleanup can always cancel a pending one.
+    const later = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; update(); }); };
+    const scrolled = () => {
+      const { top, h, from, to } = measure(), d = drawn.current;
+      if (d && (top < d[0] || top + h > d[1])) flushSync(() => setBand([from, to]));
+      else later();
+    };
     update();
-    root.addEventListener("scroll", later, { passive: true });
+    root.addEventListener("scroll", scrolled, { passive: true });
     const ro = new ResizeObserver(later);
     ro.observe(root);
     ro.observe(el);
-    return () => { root.removeEventListener("scroll", later); ro.disconnect(); cancelAnimationFrame(raf); };
+    return () => { root.removeEventListener("scroll", scrolled); ro.disconnect(); cancelAnimationFrame(raf); };
   }, [canvas, root]);
   return band;
 }
