@@ -54,8 +54,9 @@ const RMAPI = [join(homedir(), "go/bin/rmapi"), "/usr/bin/rmapi", join(homedir()
 export async function exportBoard(boardId, { send = false, port }) {
   const b = D.findBoard(boardId);
   const items = D.deepItems(b.id, { unique: true }); // a project prints everything in its sections
-  // Warm thumbnails so Chrome doesn't print before ffmpeg finishes.
-  await Promise.all(items.filter((i) => i.kind !== "poem" && i.kind !== "email").map((i) => fetch(`http://127.0.0.1:${port}/thumb/${i.id}`).then((r) => r.arrayBuffer()).catch(() => {})));
+  // Warm thumbnails so Chrome doesn't print before ffmpeg finishes. A song's cover is a redirect to Suno's CDN with no
+  // ffmpeg behind it: don't follow it, or every cover is downloaded once here for nothing and again by Chrome.
+  await Promise.all(items.filter((i) => i.kind !== "poem" && i.kind !== "email").map((i) => fetch(`http://127.0.0.1:${port}/thumb/${i.id}`, { redirect: "manual" }).then((r) => r.arrayBuffer()).catch(() => {})));
   const meta = D.listBoards().find((x) => x.id === b.id);
   const file = [...(meta?.path || []), b.name].join(" - ").replace(/[^\w .-]+/g, "").trim() + ".pdf"; // sections named Theme in two projects get two files
   const out = join(D.EXPORT_DIR, file);
