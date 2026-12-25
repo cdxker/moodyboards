@@ -38,7 +38,7 @@ export function StackTile({ board, panels, box }: { board: Board; panels: Item[]
     setAt(Math.max(0, Math.min(panels.length - 1, Math.floor(((e.clientX - r.left) / r.width) * panels.length))));
   };
   return (
-    <a href={`#board/${board.id}`} aria-label={`${board.name}, a storyboard of ${plural(panels.length, "panel")}`}
+    <a href={`#board/${board.id}`} data-entry={"stack:" + board.id} aria-label={`${board.name}, a storyboard of ${plural(panels.length, "panel")}`}
       style={{ width: box.w, height: box.h, transform: `translate(${box.x}px,${box.y}px)` }}
       className="group/tile absolute top-0 left-0 block cursor-pointer">
       <div onPointerMove={onMove} onPointerLeave={() => setAt(-1)} style={{ height: box.h - CAP_H }}
