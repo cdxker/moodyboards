@@ -2,25 +2,22 @@
 // empty mid-render, so a range past its end must get an answer (clamped, or 416), never a response that hangs.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { startServer } from "./start-server.mjs";
 const dir = mkdtempSync(join(tmpdir(), "moody-range-")), web = join(dir, "web");
-const port = 20000 + Math.floor(Math.random() * 20000);
 let server;
 before(async () => {
   mkdirSync(web);
   writeFileSync(join(web, "clip.mp4"), Buffer.alloc(100, 7));
   writeFileSync(join(web, "empty.mp4"), "");
-  server = spawn(process.execPath, [join(import.meta.dirname, "server.mjs")],
-    { env: { ...process.env, MOODY_DATA: join(dir, "data"), MOODY_WEB: web, MOODY_SKIP_INDEX: "1", PORT: String(port) }, stdio: ["ignore", "pipe", "inherit"] });
-  await new Promise((ok) => server.stdout.on("data", (d) => String(d).includes("MoodyBoards on") && ok()));
+  server = await startServer({ MOODY_DATA: join(dir, "data"), MOODY_WEB: web, MOODY_SKIP_INDEX: "1" });
 });
-after(() => { server.kill(); rmSync(dir, { force: true, recursive: true }); });
+after(async () => { await server?.stop(); rmSync(dir, { force: true, recursive: true }); });
 
 const get = async (file, range) => {
-  const res = await fetch(`http://127.0.0.1:${port}/${file}`, { headers: { range }, signal: AbortSignal.timeout(3000) });
+  const res = await fetch(`${server.url}/${file}`, { headers: { range }, signal: AbortSignal.timeout(3000) });
   return { status: res.status, range: res.headers.get("content-range"), bytes: (await res.arrayBuffer()).byteLength };
 };
 

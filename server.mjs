@@ -235,7 +235,7 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, "127.0.0.1", () => {
-  console.log(`MoodyBoards on http://127.0.0.1:${PORT}`);
+  console.log(`MoodyBoards on http://127.0.0.1:${server.address().port}`);
   startCapture();
   if (process.env.MOODY_SKIP_INDEX === "1") return;
   reindex();
