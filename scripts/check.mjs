@@ -21,12 +21,18 @@ if (!existsSync(bin("tsc")) || !existsSync(bin("vite"))) {
 }
 
 // Every test file in the checkout, tracked or new, so a new folder of tests is never skipped.
+// -z prints paths as they are: without it git quotes names like café.test.mjs and they'd be lost.
 let tests = [];
 try {
-  const listed = execFileSync("git", ["ls-files", "-co", "--exclude-standard", "--", "*.test.mjs"], { cwd: root, encoding: "utf8" });
-  tests = listed.split("\n").filter((f) => f && existsSync(join(root, f)));
-} catch {
-  // Not a git checkout: `node --test` with no files finds **/*.test.mjs itself.
+  const listed = execFileSync("git", ["ls-files", "-z", "-co", "--exclude-standard", "--", "*.test.mjs"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, LC_ALL: "C" } });
+  tests = listed.split("\0").filter((f) => f && existsSync(join(root, f)));
+} catch (e) {
+  // Not a git checkout, or no git at all: `node --test` with no files finds **/*.test.mjs itself.
+  // Any other git failure stops here rather than quietly testing a different set of files.
+  if (e.code !== "ENOENT" && !/not a git repository/.test(String(e.stderr))) {
+    process.stderr.write(e.stderr || `${e.message}\n`);
+    process.exit(2);
+  }
 }
 
 const sandbox = mkdtempSync(join(tmpdir(), "moody-check-"));
