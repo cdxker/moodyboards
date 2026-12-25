@@ -10,6 +10,8 @@ const D = await import("./db.mjs");
 after(() => { D.db.close(); rmSync(dir, { recursive: true, force: true }); });
 for (const id of ["a", "b", "c", "bad"]) D.upsertItem({ id, kind: "image", source: "manual", title: id, path: `/${id}.png` });
 const onBoard = (b) => D.boardItems(b).map((i) => i.id);
+// No transaction is left open: BEGIN only succeeds outside one. Works where node:sqlite has no isTransaction.
+const noOpenTransaction = () => { D.db.exec("BEGIN"); D.db.exec("ROLLBACK"); return true; };
 
 test("board writes land as before", () => {
   const b = D.createBoard("Batch").id;
@@ -22,7 +24,7 @@ test("board writes land as before", () => {
   D.addToBoard(s, ["b"]);
   D.removeFromSubtree(b, ["b"]);
   assert.deepEqual([onBoard(b), onBoard(s)], [["c"], []]);
-  assert.equal(D.db.isTransaction, false);
+  assert.ok(noOpenTransaction());
 });
 
 test("a save that fails part way saves nothing", () => {
@@ -30,7 +32,7 @@ test("a save that fails part way saves nothing", () => {
   D.db.exec("CREATE TEMP TRIGGER no_bad BEFORE INSERT ON board_items WHEN NEW.item_id = 'bad' BEGIN SELECT RAISE(ABORT, 'boom'); END");
   try { assert.throws(() => D.addToBoard(b, ["a", "b", "bad"]), /boom/); } finally { D.db.exec("DROP TRIGGER no_bad"); }
   assert.deepEqual(onBoard(b), []);
-  assert.equal(D.db.isTransaction, false);
+  assert.ok(noOpenTransaction());
 });
 
 test("inTransaction joins one that is already open", () => {
@@ -45,7 +47,7 @@ test("a write SQLite rolls back by itself still fails cleanly", () => {
   const b = D.createBoard("Self rollback").id;
   D.db.exec("CREATE TEMP TRIGGER undo_bad BEFORE INSERT ON board_items WHEN NEW.item_id = 'bad' BEGIN SELECT RAISE(ROLLBACK, 'gone'); END");
   try { assert.throws(() => D.addToBoard(b, ["a", "bad"]), /gone/); } finally { D.db.exec("DROP TRIGGER undo_bad"); }
-  assert.equal(D.db.isTransaction, false);
+  assert.ok(noOpenTransaction());
   D.addToBoard(b, ["a", "b"]); // and the next write commits as usual
   assert.deepEqual(onBoard(b), ["a", "b"]);
 });
@@ -60,5 +62,5 @@ test("deleting a board moves its sections up, or does nothing at all", () => {
   D.deleteBoard(top);
   assert.equal(D.findBoard(top), null);
   assert.equal(D.findBoard(kid).parent_id, null);
-  assert.equal(D.db.isTransaction, false);
+  assert.ok(noOpenTransaction());
 });
