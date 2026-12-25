@@ -81,7 +81,7 @@ function SectionHead({ section, count, style }: { section: string; count: number
   }, [jump]);
   const folded = useMoody((s) => s.folded.has(section));
   return (
-    <h2 style={style} className="absolute top-0 left-0 flex items-end pb-2 text-xl text-ink">
+    <h2 data-entry={"head:" + section} style={style} className="absolute top-0 left-0 flex items-end pb-2 text-xl text-ink">
       {/* Native link copying and new tabs, with disclosure behavior for ordinary activation. */}
       <a ref={heading} id={anchor} href={`#${anchor}`} role="button" aria-expanded={!folded} title={path}
         onClick={(e) => {
@@ -215,16 +215,32 @@ function Canvas({ root }: { root: HTMLElement | null }) {
   // are on, one being dragged, and one with a caption being written or its comment card open are always drawn.
   const band = useBand(ref, root);
   const near = (box: { y: number; h: number }) => !band || (box.y + box.h >= band[0] && box.y <= band[1]);
+  // The keyboard: the tile with the page's focus in it stays drawn wherever the view goes, and so do the entries
+  // either side of it, so Tab and Shift+Tab go on to the next and previous tile as they did with every tile drawn.
+  // Read once focus has settled: a Tab is a blur and a focus, and only where it ends counts. Nothing is read after the
+  // gallery has gone.
+  const [focusedEntry, setFocusedEntry] = useState<string | null>(null);
+  const focusTimer = useRef(0);
+  useEffect(() => () => clearTimeout(focusTimer.current), []);
+  const followFocus = () => {
+    clearTimeout(focusTimer.current);
+    focusTimer.current = window.setTimeout(() => {
+      const at = ref.current?.contains(document.activeElement) ? document.activeElement!.closest("[data-key],[data-entry]") : null;
+      setFocusedEntry(at?.getAttribute("data-key") ?? at?.getAttribute("data-entry") ?? null);
+    });
+  };
+  const focusedAt = focusedEntry ? entries.findIndex((e) => e.key === focusedEntry) : -1;
+  const besideFocus = new Set(focusedAt < 0 ? [] : [entries[focusedAt - 1]?.key, focusedEntry, entries[focusedAt + 1]?.key]);
 
   const selecting = sel.size > 0;
   return (
-    <div ref={ref} className="relative" style={{ height }}>
+    <div ref={ref} className="relative" style={{ height }} onFocus={followFocus} onBlur={followFocus}>
       {width > 0 && entries.map((e) => {
         const box = boxes.get(e.key);
         if (!box) return null;
         if (e.type === "head") return <SectionHead key={e.key} section={e.section} count={e.count} style={{ width: box.w, height: box.h, transform: `translate(0,${box.y}px)` }} />;
         if (e.type === "stack") return <StackTile key={e.key} board={e.board} panels={e.panels} box={box} />;
-        if (!near(box) && e.key !== focus && !held.has(e.key) && e.item.id !== dragging) return null;
+        if (!near(box) && e.key !== focus && !held.has(e.key) && e.item.id !== dragging && !besideFocus.has(e.key)) return null;
         const it = e.item;
         return (
           <Tile
