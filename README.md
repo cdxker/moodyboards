@@ -70,6 +70,12 @@ npm run typecheck
 npm run build        # tsc -b && vite build → web/dist (index.html, design.html, hashed assets)
 ```
 
+Before opening a pull request, run every check at once from the repo root. It runs each `*.test.mjs` file in the checkout, the type check and the production build side by side, all against a throwaway `HOME`, `MOODY_DATA` and `MUSIC_LAB`. It needs `web/node_modules`, so run `npm ci` in `web/` first:
+
+```sh
+node scripts/check.mjs   # prints each check's time, and the full log of any that fail
+```
+
 To try changes without touching the real library, run a second server on a copy of the data (`MOODY_DATA=<copy> PORT=5232 node server.mjs`) and start the dev server with `MOODY_API=http://127.0.0.1:5232`.
 
 - `src/index.css` is the design system: black, white and neutral grays for light and dark, mapped onto shadcn's variables (`--primary` is ink, `--accent` the hover surface), with Space Grotesk for the interface, Newsreader for poems and JetBrains Mono for values, plus the type scale, radii, shadows and easing. Components take their look only from these tokens, never a one-off colour, size or radius.
