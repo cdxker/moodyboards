@@ -46,8 +46,11 @@ function sendFile(req, res, p, cache = "max-age=3600") {
   if (!p || !existsSync(p)) { res.writeHead(404); return res.end(); }
   const size = statSync(p).size, type = MIME[extname(p).toLowerCase()] || "application/octet-stream";
   const m = /bytes=(\d*)-(\d*)/.exec(req.headers.range || "");
-  if (m) {
-    const start = m[1] ? Number(m[1]) : size - Number(m[2]), end = m[1] && m[2] ? Number(m[2]) : size - 1;
+  if (m && (m[1] || m[2])) {
+    // A file rendered over in place can be shorter (or empty) than the player last saw, so clamp the end and answer
+    // a range that starts past it with 416; otherwise the stream throws after the headers and the player hangs.
+    const start = m[1] ? Number(m[1]) : Math.max(0, size - Number(m[2])), end = m[1] && m[2] ? Math.min(Number(m[2]), size - 1) : size - 1;
+    if (start > end || (!m[1] && !Number(m[2]))) { res.writeHead(416, { "content-range": `bytes */${size}`, "accept-ranges": "bytes" }); return res.end(); }
     res.writeHead(206, { "content-type": type, "content-range": `bytes ${start}-${end}/${size}`, "accept-ranges": "bytes", "content-length": end - start + 1 });
     return stream(res, p, { start, end });
   }
