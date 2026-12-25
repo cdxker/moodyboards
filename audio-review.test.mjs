@@ -105,7 +105,7 @@ process.stdout.write(JSON.stringify({ version: 1, durationA: 4, durationB: 4, ga
 });
 
 test("waveforms come from ffmpeg and are kept; comparisons use Signal when it works and the estimate otherwise", { skip: !hasFfmpeg && "ffmpeg is not installed" }, async () => {
-  const { board, v1, v2 } = await takes();
+  const { v1, v2 } = await takes();
   const wave = await A.waveform(v1.item);
   assert.ok(Math.abs(wave.duration - 4) < 0.05);
   assert.ok(wave.peaks.length > 100 && wave.peaks.every((p) => p >= 0 && p <= 1));
@@ -135,7 +135,6 @@ test("waveforms come from ffmpeg and are kept; comparisons use Signal when it wo
   const loose = D.upsertItem({ id: "loose-audio", kind: "audio", source: "manual", title: "Loose", path: D.getItem(v1.item).path });
   await assert.rejects(A.compare(loose, v2.item), /published versions/);
   await assert.rejects(A.waveform("no-such-item"), /audio or video/);
-  assert.ok(board);
 });
 
 test("agent notes are attributed to the agent and kept apart from Denzell's comments", async () => {

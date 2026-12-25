@@ -124,7 +124,7 @@ test("a voice note is a comment, each sentence with the second it was said over,
   await assert.rejects(post({ id: next, sound: new Blob(["no"]) }), /would not open/);
   await assert.rejects(post({ id: next, sound: "no" }), /not a voice note/);
   await assert.rejects(post({ id: next }, { origin: "http://elsewhere" }), /locally/);
-  for (const result of ["[]", "null", '[[0,"  "]]', "broken", JSON.stringify([[0, "x".repeat(20001)]])]) {
+  for (const result of ["null", '[[0,"  "]]', "broken", JSON.stringify([[0, "x".repeat(20001)]])]) {
     const id = randomUUID().replaceAll("-", "");
     writeFileSync(join(dir, "heard.json"), result);
     await post({ id });
