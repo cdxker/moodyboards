@@ -38,6 +38,11 @@ function* walk(dir, depth = 0) {
   }
 }
 
+// During reindex() the scanners only read the disk: what they find is kept here and written in one go at the end. A
+// scanner called on its own writes each row as it goes.
+let pending = null;
+const put = (it) => { if (!pending) return upsertItem(it); pending.push(it); return it.id; };
+
 const mjTitle = (s) => s.replace(/^https?s?\.mj\.run[\w-]{6,12}_/, "").replace(/_[0-9a-f]{8}-[0-9a-f-]{27}_\d$/, "");
 const pretty = (s) => mjTitle(s).replace(/[-_]+/g, " ").replace(/\s+/g, " ").trim();
 const projectOf = (p, root) => relative(root, p).split("/")[0];
@@ -97,15 +102,15 @@ export function scanMusicLab(log = console.log) {
       if (vidKeys.has(key)) continue; // same render copied into email/ and delivery/
       vidKeys.add(key);
       if (ext === ".webm" && !hasVideoStream(p, st.mtimeMs)) { // voice recording: index as audio
-        const id = upsertItem({ id: hid("file:" + p), kind: "audio", title: pretty(basename(p, ext)), path: p, audio: p, project, source: "music-lab",
+        const id = put({ id: hid("file:" + p), kind: "audio", title: pretty(basename(p, ext)), path: p, audio: p, project, source: "music-lab",
           created_at: st.mtimeMs, meta: { bytes: st.size, dir: relative(MUSIC_LAB, dirname(p)) } });
         seen.add(id); webmAudio++; continue;
       }
-      const id = upsertItem({ id: hid("file:" + p), kind: "video", title: pretty(basename(p, ext)), path: p, project, source: "music-lab",
+      const id = put({ id: hid("file:" + p), kind: "video", title: pretty(basename(p, ext)), path: p, project, source: "music-lab",
         created_at: st.mtimeMs, meta: { bytes: st.size, dir: relative(MUSIC_LAB, dirname(p)) } });
       seen.add(id); videos++;
     } else if (maybeImage && st.size > 40_000) {
-      const id = upsertItem({ id: hid("file:" + p), kind: "image", title: pretty(basename(p, ext)), path: p, project, source: "music-lab",
+      const id = put({ id: hid("file:" + p), kind: "image", title: pretty(basename(p, ext)), path: p, project, source: "music-lab",
         created_at: st.mtimeMs, meta: { bytes: st.size, dir: relative(MUSIC_LAB, dirname(p)) } });
       seen.add(id); images++;
     }
@@ -121,7 +126,7 @@ export function scanMusicLab(log = console.log) {
       if (g.draft) { try { lyrics = readFileSync(join(MUSIC_LAB, project, g.draft), "utf8"); } catch {} }
       const draftV = g.draft ? (basename(g.draft).match(/v\d+[a-z]?/i) || [""])[0] : "";
       (g.clips || []).forEach((clip, i) => {
-        const id = upsertItem({
+        const id = put({
           id: hid("suno:" + clip), kind: "song",
           title: `${pretty(g.song || project)}${draftV ? " · " + draftV : ""}${(g.clips.length > 1) ? " · " + String.fromCharCode(97 + i) : ""}`,
           url: `https://suno.com/song/${clip}`, thumb_url: `https://cdn2.suno.ai/image_${clip}.jpeg`,
@@ -148,7 +153,7 @@ export function scanMusicLab(log = console.log) {
   for (const { p, st } of byName.values()) {
     const project = projectOf(p, MUSIC_LAB);
     if (skipProject(project)) continue;
-    const id = upsertItem({ id: hid("file:" + p), kind: "audio", title: pretty(basename(p, extname(p))), path: p, audio: p, project, source: "music-lab",
+    const id = put({ id: hid("file:" + p), kind: "audio", title: pretty(basename(p, extname(p))), path: p, audio: p, project, source: "music-lab",
       created_at: st.mtimeMs, meta: { bytes: st.size, dir: relative(MUSIC_LAB, dirname(p)) } });
     seen.add(id); audio++;
   }
@@ -163,7 +168,7 @@ export function scanPictures(log = console.log) {
       const ext = extname(p).toLowerCase();
       if (!IMAGE_EXT.has(ext) && !VIDEO_EXT.has(ext)) continue;
       const st = statSync(p);
-      const id = upsertItem({ id: hid("file:" + p), kind: VIDEO_EXT.has(ext) ? "video" : "image", title: pretty(basename(p, ext)), path: p,
+      const id = put({ id: hid("file:" + p), kind: VIDEO_EXT.has(ext) ? "video" : "image", title: pretty(basename(p, ext)), path: p,
         project: basename(root), source: "pictures", created_at: st.mtimeMs, meta: { bytes: st.size } });
       seen.add(id); n++;
     }
@@ -198,7 +203,7 @@ export function scanPoetry(log = console.log) {
       kept++; log(`poetry: kept ${r.is_version ? "version" : "duplicate"} ${r.id} (${itemId}) because it has ratings, notes, tags or boards`);
     }
     const firstLine = r.body.split("\n").find((l) => l.trim()) || "";
-    const id = upsertItem({ id: itemId, kind: "poem", title: r.title || firstLine.slice(0, 60), body: r.body,
+    const id = put({ id: itemId, kind: "poem", title: r.title || firstLine.slice(0, 60), body: r.body,
       url: `http://poetry.localhost/?open=${r.id}`, project: titles.get(r.parent_id) || "Poetry Studio", source: "poetry",
       created_at: r.created_at, meta: { entry: r.id, kind: r.kind, updated_at: r.updated_at } });
     seen.add(id);
@@ -231,15 +236,27 @@ export async function measureVideos() {
 
 export function reindex(log = console.log) {
   const t = Date.now();
-  // One transaction for the whole scan: thousands of unchanged rows are refreshed each time, and committing each on
-  // its own cost a disk sync apiece (seconds per rescan). Everything up to COMMIT is synchronous, so nothing else in
-  // the process can write in between; mail and video lengths start only after it. A scan that fails part way still
-  // keeps what it found before the failure, as it did when every row committed on its own. Called inside a
+  const first = db.prepare("SELECT count(*) n FROM items").get().n === 0;
+  // The walk, stats and ffprobe run first, holding no lock; then everything found is written in one transaction.
+  // Committing each refreshed row on its own cost a disk sync apiece (seconds per rescan), and writing at the end keeps
+  // the database locked only for the writes (tens of ms), so another process opening the library (`node indexer.mjs`
+  // while the service runs) does not shut out the service's own writes for the whole scan. A scan that fails part way
+  // still writes what it found before the failure, as it did when every row committed on its own. Called inside a
   // transaction that is already open, the scan joins it and leaves the commit to its caller.
-  const own = !db.isTransaction;
-  if (own) db.exec("BEGIN IMMEDIATE");
-  let res, failed = null;
-  try { res = scanAll(log); } catch (e) { failed = e; }
+  pending = [];
+  let seen, failed = null;
+  try { seen = new Set([...scanMusicLab(log), ...scanPictures(log), ...scanPoetry(log)]); } catch (e) { failed = e; }
+  const found = pending;
+  pending = null;
+  // Manual items and saved email attachments: check their file still exists.
+  const saved = failed ? [] : db.prepare("SELECT id, path FROM items WHERE source IN ('manual', 'email', 'review', 'saved-review') AND path IS NOT NULL")
+    .all().map((r) => [r.id, existsSync(r.path) ? 0 : 1]);
+  const own = begin();
+  let res;
+  try {
+    for (const it of found) upsertItem(it);
+    if (!failed) res = sweep(seen, saved, first);
+  } catch (e) { failed ??= e; }
   if (own) commit(failed);
   if (failed) throw failed;
   res.ms = Date.now() - t;
@@ -250,28 +267,31 @@ export function reindex(log = console.log) {
   return res;
 }
 
-// SQLite may already have rolled back on its own (disk full, I/O error); then there is nothing to commit, and the
-// scan's own error is the one worth reporting. Either way no transaction is left open.
+// Whether a transaction is open is read from SQLite itself rather than db.isTransaction, which node:sqlite lacks
+// before 22.16. begin() is false when the caller already has one open, and the scan then joins it.
+function begin() {
+  try { db.exec("BEGIN IMMEDIATE"); return true; }
+  catch (e) { if (/within a transaction/i.test(e.message)) return false; throw e; }
+}
+// SQLite may already have rolled back on its own (disk full, I/O error, a ROLLBACK from a trigger); then there is
+// nothing to commit, and the scan's own error is the one worth reporting. Either way no transaction is left open.
 function commit(failed) {
-  if (!db.isTransaction) return;
-  try { db.exec("COMMIT"); } catch (e) { try { db.exec("ROLLBACK"); } catch {} if (!failed) throw e; }
+  try { db.exec("COMMIT"); } catch (e) {
+    if (/no transaction is active/i.test(e.message)) return;
+    try { db.exec("ROLLBACK"); } catch {}
+    if (!failed) throw e;
+  }
 }
 
-function scanAll(log) {
-  const first = db.prepare("SELECT count(*) n FROM items").get().n === 0;
-  const seen = new Set([...scanMusicLab(log), ...scanPictures(log), ...scanPoetry(log)]);
+function sweep(seen, saved, first) {
   // Anything a scanner used to find but no longer does is marked missing (moved or deleted), never dropped.
   // Email items are synced incrementally (only new mail is fetched), so they are never swept here.
   const scanned = db.prepare("SELECT id FROM items WHERE source NOT IN ('manual', 'email', 'review', 'saved-review') AND missing = 0").all();
   const mark = db.prepare("UPDATE items SET missing = 1 WHERE id = ?");
   let missing = 0;
   for (const { id } of scanned) if (!seen.has(id)) { mark.run(id); missing++; }
-  // Manual items and saved email attachments: check their file still exists.
   const setMissing = db.prepare("UPDATE items SET missing = ? WHERE id = ? AND missing != ?");
-  for (const r of db.prepare("SELECT id, path FROM items WHERE source IN ('manual', 'email', 'review', 'saved-review') AND path IS NOT NULL").all()) {
-    const m = existsSync(r.path) ? 0 : 1;
-    setMissing.run(m, r.id, m);
-  }
+  for (const [id, m] of saved) setMissing.run(m, id, m);
   if (first) {
     // On the very first import, only the last two weeks land in the Inbox; the rest is the archive to rediscover.
     db.prepare("UPDATE items SET seen = 1 WHERE created_at < ?").run(Date.now() - 14 * 864e5);
@@ -279,4 +299,9 @@ function scanAll(log) {
   return { found: seen.size, missing, ms: 0, mail: "syncing in the background" };
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) reindex();
+if (import.meta.url === `file://${process.argv[1]}`) {
+  // Run by hand beside the service: wait for its brief writes rather than fail on them. This connection only; the
+  // service's own connection is unchanged.
+  db.exec("PRAGMA busy_timeout = 5000");
+  reindex();
+}
