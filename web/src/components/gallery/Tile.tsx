@@ -2,7 +2,7 @@
 // on boards), and small controls for selection, commenting (a card on the tile, TileComment) and liking. Its box comes from lib/layout.ts, so it is placed at its final size before its picture loads. The picture
 // fades in over a blurred 16px preview; a picture seen once shows at once on any redraw. A selected tile's picture
 // steps back inside its own frame, so the frame shows around it as a gray mat.
-import { memo, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { useComments } from "../Comments";
 import { Check, Heart, MessageSquare, Play } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -36,6 +36,8 @@ export interface TileProps {
   bare?: boolean;
   /** drawn larger than its thumbnail: lay the full picture over it once that has loaded */
   full?: boolean;
+  /** told while the tile holds something that would be lost if it left the page: a caption being written, an open comment card */
+  onHold?: (key: string, held: boolean) => void;
 }
 
 /** A small paper square on top of a picture: select on the left, comment and like on the right. */
@@ -53,6 +55,13 @@ function TileImpl(p: TileProps) {
   const [learned, setLearned] = useState<number>(); // a video's length, from the video itself
   const [cap, setCap] = useState(it.caption || "");
   const [commenting, setCommenting] = useState(false);
+  const [writing, setWriting] = useState(false); // in the caption
+  const hold = p.onHold;
+  useEffect(() => {
+    if (!hold || !(commenting || writing)) return;
+    hold(tileKey, true);
+    return () => hold(tileKey, false);
+  }, [hold, tileKey, commenting, writing]);
   const bubble = useRef<HTMLButtonElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const previewBar = useRef<HTMLSpanElement>(null);
@@ -215,7 +224,8 @@ function TileImpl(p: TileProps) {
             value={cap}
             aria-label="Caption"
             onChange={(e) => setCap(e.target.value)}
-            onBlur={commitCaption}
+            onFocus={() => setWriting(true)}
+            onBlur={() => { commitCaption(); setWriting(false); }}
             onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
             placeholder={it.title || "Untitled"}
             className="min-w-0 flex-1 truncate border-0 bg-transparent p-0 outline-none placeholder:text-inherit focus:text-ink focus:underline focus:decoration-1 focus:underline-offset-4 focus-visible:outline-none"
