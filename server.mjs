@@ -59,19 +59,32 @@ function sendFile(req, res, p, cache = "max-age=3600") {
 }
 
 // Thumbnails are made on first request with ffmpeg and cached by item id.
+// Left to itself, ffmpeg decodes with a thread per core, each holding its own frames: about 500 MB for one 4K frame.
+// Two decoder threads give the same picture, byte for byte, in about the same time with a third of the memory. At most
+// FRAMES run at once, shared by the gallery and the background backfill, so a batch of new 4K renders cannot stack up.
+// A tile on screen goes ahead of the backfill, and of tiles asked for before it (likely scrolled past by now).
+const FRAMES = 4;
+let framing = 0;
+const queue = []; // waiting jobs' starters, each marked with its item id
+async function framed(id, work, background) {
+  if (framing < FRAMES) framing++;
+  else await new Promise((go) => { go.id = id; background ? queue.push(go) : queue.unshift(go); }); // a finishing job hands its place straight over
+  try { return await work(); } finally { const next = queue.shift(); if (next) next(); else framing--; }
+}
+const hurry = (id) => { const i = queue.findIndex((go) => go.id === id); if (i > 0) queue.unshift(...queue.splice(i, 1)); };
 const pending = new Map();
-async function thumb(item) {
+async function thumb(item, background = false) {
   const out = join(D.THUMB_DIR, item.id + ".jpg");
   if (existsSync(out)) return out;
   if (!item.path || !existsSync(item.path)) return null;
   if (!pending.has(item.id)) {
     const args = item.kind === "video"
-      ? ["-y", "-loglevel", "error", "-ss", "1.5", "-i", item.path, "-frames:v", "1", "-vf", "scale=640:-2", "-q:v", "4", out]
-      : ["-y", "-loglevel", "error", "-i", item.path, "-frames:v", "1", "-vf", "scale='min(640,iw)':-2", "-q:v", "4", out];
-    pending.set(item.id, run("ffmpeg", args, { timeout: 30000 }).catch(() =>
-      item.kind === "video" ? run("ffmpeg", ["-y", "-loglevel", "error", "-i", item.path, "-frames:v", "1", "-vf", "scale=640:-2", "-q:v", "4", out]) : null
-    ).catch(() => null).finally(() => pending.delete(item.id)));
-  }
+      ? ["-y", "-loglevel", "error", "-threads", "2", "-ss", "1.5", "-i", item.path, "-frames:v", "1", "-vf", "scale=640:-2", "-q:v", "4", out]
+      : ["-y", "-loglevel", "error", "-threads", "2", "-i", item.path, "-frames:v", "1", "-vf", "scale='min(640,iw)':-2", "-q:v", "4", out];
+    pending.set(item.id, framed(item.id, () => run("ffmpeg", args, { timeout: 30000 }).catch(() =>
+      item.kind === "video" ? run("ffmpeg", ["-y", "-loglevel", "error", "-threads", "2", "-i", item.path, "-frames:v", "1", "-vf", "scale=640:-2", "-q:v", "4", out], { timeout: 30000 }) : null
+    ), background).catch(() => null).finally(() => pending.delete(item.id)));
+  } else if (!background) hurry(item.id); // the backfill had it in line; a tile wants it now
   await pending.get(item.id);
   return existsSync(out) ? out : null;
 }
@@ -100,7 +113,7 @@ async function backfillShapes() {
   let n = 0;
   try {
     for (let batch; (batch = D.itemsMissingShape(24)).length;) {
-      await Promise.all(batch.map(async (it) => { const f = await thumb(it); f ? await shape(it, f) : null; if (it.w == null) D.setThumbMeta(it.id, 0, 0, null); })); // 0 = no picture, don't retry
+      await Promise.all(batch.map(async (it) => { const f = await thumb(it, true); f ? await shape(it, f) : null; if (it.w == null) D.setThumbMeta(it.id, 0, 0, null); })); // 0 = no picture, don't retry
       n += batch.length;
     }
   } finally { shaping = false; if (n) console.log(`shapes: ${n} thumbnails measured`); }
