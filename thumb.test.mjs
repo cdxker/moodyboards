@@ -29,16 +29,31 @@ const clip = join(dir, "clip.mp4"), still = join(dir, "still.png");
 execFileSync(ffmpeg, ["-v", "error", "-f", "lavfi", "-i", "testsrc=s=128x72:r=10:d=2", clip]);
 execFileSync(ffmpeg, ["-v", "error", "-f", "lavfi", "-i", "testsrc=s=128x72", "-frames:v", "1", still]);
 
-const port = 20000 + Math.floor(Math.random() * 20000);
 let server;
 after(() => { server?.kill(); rmSync(dir, { force: true, recursive: true }); });
 
-test("twelve tiles asking at once get twelve thumbnails, made at most four at a time with two decoder threads each", async () => {
-  server = spawn(process.execPath, ["--no-warnings", join(import.meta.dirname, "server.mjs")], {
-    env: { PATH: `${bin}:${process.env.PATH}`, HOME: dir, MOODY_DATA: data, MUSIC_LAB: join(dir, "lab"), PORT: String(port), MOODY_SKIP_INDEX: "1" },
-    stdio: ["ignore", "pipe", "inherit"],
+/** Starts server.mjs on a port the system picks (PORT=0) and answers the port its ready line names. Fails, with what it
+ *  printed, if it exits first or is not ready within 15 seconds. */
+function start(env) {
+  server = spawn(process.execPath, ["--no-warnings", join(import.meta.dirname, "server.mjs")], { env, stdio: ["ignore", "pipe", "pipe"] });
+  let out = "";
+  return new Promise((ok, fail) => {
+    const timer = setTimeout(() => fail(new Error("server.mjs was not ready within 15 s. It printed:\n" + out)), 15000);
+    const done = (f) => (v) => { clearTimeout(timer); f(v); };
+    const read = (chunk) => {
+      out += chunk;
+      const ready = /^MoodyBoards on http:\/\/127\.0\.0\.1:(\d+)/m.exec(out);
+      if (ready && Number(ready[1]) > 0) done(ok)(Number(ready[1]));
+    };
+    server.stdout.setEncoding("utf8").on("data", read);
+    server.stderr.setEncoding("utf8").on("data", (c) => { out += c; });
+    server.on("error", (e) => done(fail)(e));
+    server.on("exit", (code, signal) => done(fail)(new Error(`server.mjs exited (${signal || code}) before it was ready. It printed:\n${out}`)));
   });
-  await new Promise((ok) => server.stdout.on("data", (c) => String(c).includes("MoodyBoards on") && ok()));
+}
+
+test("twelve tiles asking at once get twelve thumbnails, made at most four at a time with two decoder threads each", async () => {
+  const port = await start({ PATH: `${bin}:${process.env.PATH}`, HOME: dir, MOODY_DATA: data, MUSIC_LAB: join(dir, "lab"), PORT: "0", MOODY_SKIP_INDEX: "1" });
   const db = new DatabaseSync(join(data, "moody.db"));
   const ids = Array.from({ length: 12 }, (_, i) => (i % 3 ? `clip${i}` : `still${i}`));
   for (const id of ids)
