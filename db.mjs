@@ -218,9 +218,10 @@ function descendantCover(id) {
   return db.prepare(`WITH RECURSIVE t(id) AS (SELECT id FROM boards WHERE parent_id = ? UNION ALL SELECT b.id FROM boards b JOIN t ON b.parent_id = t.id)
     SELECT bi.item_id FROM board_items bi JOIN t ON t.id = bi.board_id ORDER BY bi.position LIMIT 1`).get(id)?.item_id || null;
 }
-// The board and every board inside it, in tree order.
-export function subtree(id) {
-  const all = listBoards(), out = [];
+// The board and every board inside it, in tree order. Pass all (listBoards()) when you already have it: building
+// the tree reads every board and board_items row, so one request should build it once.
+export function subtree(id, all = listBoards()) {
+  const out = [];
   const walk = (bid) => { const b = all.find((x) => x.id === bid); if (!b) return; out.push(b); b.children.forEach(walk); };
   walk(id);
   return out;
@@ -349,10 +350,10 @@ export function boardItems(boardId) {
 }
 // Items on the board and on every board inside it, in tree order. section = the board it was found on.
 // An item saved in two sections appears once per section (a project reads like its sections); every copy lists
-// all the boards in this subtree that hold it (in_boards). With unique=true, each item appears once.
-export function deepItems(boardId, { unique = false } = {}) {
+// all the boards in this subtree that hold it (in_boards). With unique=true, each item appears once. boards = listBoards(), if the caller has it.
+export function deepItems(boardId, { unique = false, boards } = {}) {
   const out = [], where = new Map();
-  for (const b of subtree(boardId)) for (const it of boardItems(b.id)) {
+  for (const b of subtree(boardId, boards)) for (const it of boardItems(b.id)) {
     if (!where.has(it.id)) where.set(it.id, []);
     if (unique && where.get(it.id).length) { where.get(it.id).push(b.id); continue; }
     where.get(it.id).push(b.id); out.push(it);

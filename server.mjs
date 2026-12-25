@@ -166,8 +166,8 @@ async function api(req, res, url) {
     if (c === "comments" && req.method === "GET") return json(res, 200, await watchBoard(board.id, { after: Number(q.after ?? 0), waitSeconds: Number(q.waitSeconds ?? 0) }));
     if (c === "review") return json(res, 200, await boardReviewRoute(req, board, body));
     if (!c && req.method === "GET") { // ?deep=1: also the items on every board inside it
-      const meta = D.listBoards().find((x) => x.id === board.id);
-      return json(res, 200, { ...meta, items: q.deep ? D.deepItems(board.id) : D.boardItems(board.id), storyboard: D.storyboardInfo(board.id) });
+      const boards = D.listBoards(), meta = boards.find((x) => x.id === board.id);
+      return json(res, 200, { ...meta, items: q.deep ? D.deepItems(board.id, { boards }) : D.boardItems(board.id), storyboard: D.storyboardInfo(board.id) });
     }
     if (!c && req.method === "PATCH") {
       if ("parent" in body || "position" in body) D.moveBoard(board.id, "parent" in body ? body.parent : board.parent_id, body.position);

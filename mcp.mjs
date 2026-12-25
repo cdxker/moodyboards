@@ -193,10 +193,10 @@ async function callTool(name, a = {}, ctx) {
     }
     case "get_board": {
       const b = D.findBoard(a.board); if (!b) throw new Error("no such board");
-      const meta = D.listBoards().find((x) => x.id === b.id), names = new Map(D.listBoards().map((x) => [x.id, x.name]));
+      const boards = D.listBoards(), meta = boards.find((x) => x.id === b.id), names = new Map(boards.map((x) => [x.id, x.name]));
       return { id: b.id, name: b.name, ...(b.kind ? { kind: b.kind } : {}), description: b.description, path: [...meta.path, b.name].join(" / "), parent: b.parent_id || null,
         sections: meta.children.map((id) => ({ id, name: names.get(id) })), view: `http://moody.localhost/#board/${b.id}`,
-        items: (a.deep ? D.deepItems(b.id, { unique: true }) : D.boardItems(b.id)).map((i) => ({ ...slim(i, port), caption: i.caption, ...(i.panel ? { panel: i.panel } : {}), ...(i.act ? { act: i.act } : {}), ...(i.seconds ? { seconds: i.seconds } : {}), ...(a.deep ? { section: names.get(i.section) } : {}) })) };
+        items: (a.deep ? D.deepItems(b.id, { unique: true, boards }) : D.boardItems(b.id)).map((i) => ({ ...slim(i, port), caption: i.caption, ...(i.panel ? { panel: i.panel } : {}), ...(i.act ? { act: i.act } : {}), ...(i.seconds ? { seconds: i.seconds } : {}), ...(a.deep ? { section: names.get(i.section) } : {}) })) };
     }
     case "create_board": return D.createBoard(a.name, a.description || "", a.parent || null);
     case "move_board": return D.moveBoard(a.board, a.parent || null, a.position);
