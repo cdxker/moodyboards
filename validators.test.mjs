@@ -6,26 +6,37 @@ import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { createServer } from "node:net";
 const dir = mkdtempSync(join(tmpdir(), "moody-validators-")), web = join(dir, "web");
-const port = 20000 + Math.floor(Math.random() * 20000);
 const past = Math.floor(Date.now() / 1000) - 60; // whole seconds, so utimes puts back exactly the same mtime
 const write = (name, data, when = past) => { writeFileSync(join(web, name), data); utimesSync(join(web, name), when, when); };
 /** A file gets validators once it has not changed for a second. */
 const settle = () => new Promise((ok) => setTimeout(ok, 1100));
-let server;
+let server, port;
+const freePort = () => new Promise((ok, bad) => {
+  const probe = createServer().once("error", bad).listen(0, "127.0.0.1", () => { const { port } = probe.address(); probe.close(() => ok(port)); });
+});
 before(async () => {
   mkdirSync(join(web, "assets"), { recursive: true });
   write("clip.mp4", Buffer.alloc(100, 7));
   write("assets/main-abc.js", "export {};\n");
   write("take.mp4", Buffer.alloc(100, 1));
   write("resume.mp4", Buffer.alloc(100, 1));
-  server = spawn(process.execPath, [join(import.meta.dirname, "server.mjs")],
-    { env: { ...process.env, MOODY_DATA: join(dir, "data"), MOODY_WEB: web, MOODY_SKIP_INDEX: "1", PORT: String(port) }, stdio: ["ignore", "pipe", "inherit"] });
-  await new Promise((ok, bad) => {
-    server.stdout.on("data", (d) => String(d).includes("MoodyBoards on") && ok());
-    server.on("exit", (code) => bad(new Error("server exited " + code)));
-    setTimeout(() => bad(new Error("server did not start")), 10000).unref();
-  });
+  // A port the system just handed out, and another one if something takes it before the server binds it.
+  for (let attempt = 1; ; attempt++) {
+    port = await freePort();
+    server = spawn(process.execPath, [join(import.meta.dirname, "server.mjs")],
+      { env: { ...process.env, MOODY_DATA: join(dir, "data"), MOODY_WEB: web, MOODY_SKIP_INDEX: "1", PORT: String(port) }, stdio: ["ignore", "pipe", "pipe"] });
+    let log = "";
+    server.stderr.on("data", (d) => { log += d; process.stderr.write(d); });
+    const up = await new Promise((ok, bad) => {
+      server.stdout.on("data", (d) => String(d).includes("MoodyBoards on") && ok(true));
+      server.once("close", (code) => (log.includes("EADDRINUSE") ? ok(false) : bad(new Error("server exited " + code))));
+      setTimeout(() => bad(new Error("server did not start")), 10000).unref();
+    });
+    if (up) break;
+    if (attempt === 5) throw new Error("no free port after 5 tries");
+  }
   await settle();
 });
 after(() => { server.kill(); rmSync(dir, { force: true, recursive: true }); });
