@@ -41,6 +41,15 @@ test("inTransaction joins one that is already open", () => {
   assert.deepEqual(onBoard(b), ["a", "b"]);
 });
 
+test("a write SQLite rolls back by itself still fails cleanly", () => {
+  const b = D.createBoard("Self rollback").id;
+  D.db.exec("CREATE TEMP TRIGGER undo_bad BEFORE INSERT ON board_items WHEN NEW.item_id = 'bad' BEGIN SELECT RAISE(ROLLBACK, 'gone'); END");
+  try { assert.throws(() => D.addToBoard(b, ["a", "bad"]), /gone/); } finally { D.db.exec("DROP TRIGGER undo_bad"); }
+  assert.equal(D.db.isTransaction, false);
+  D.addToBoard(b, ["a", "b"]); // and the next write commits as usual
+  assert.deepEqual(onBoard(b), ["a", "b"]);
+});
+
 test("deleting a board moves its sections up, or does nothing at all", () => {
   const top = D.createBoard("Doomed").id, kid = D.createBoard("Kept", "", top).id;
   D.addToBoard(top, ["a"]);

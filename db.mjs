@@ -90,12 +90,16 @@ const panelCols = db.prepare("PRAGMA table_info(board_items)").all().map((c) => 
 for (const [c, t] of [["panel", "TEXT NOT NULL DEFAULT ''"], ["act", "TEXT NOT NULL DEFAULT ''"], ["seconds", "REAL"]]) if (!panelCols.includes(c)) db.exec(`ALTER TABLE board_items ADD COLUMN ${c} ${t}`);
 
 // Run fn as one transaction: a single commit (one disk sync) instead of one per row, and all or nothing.
-// Called inside an open transaction, fn simply joins it.
+// Called inside an open transaction, fn simply joins it. depth also covers Node versions whose node:sqlite has no
+// isTransaction (before 22.16).
+let depth = 0;
 export function inTransaction(fn) {
-  if (db.isTransaction) return fn();
+  if (depth || db.isTransaction) return fn();
   db.exec("BEGIN");
+  depth++;
   try { const out = fn(); db.exec("COMMIT"); return out; }
-  catch (e) { if (db.isTransaction) db.exec("ROLLBACK"); throw e; }
+  catch (e) { try { db.exec("ROLLBACK"); } catch {} throw e; } // SQLite may have rolled it back already
+  finally { depth--; }
 }
 
 // A mistake in the request (400), not a server fault.
