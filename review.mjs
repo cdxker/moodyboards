@@ -311,14 +311,22 @@ export async function watchBoard(board, { after = 0, waitSeconds = 0, thread } =
   return { board, comments, after: comments.at(-1)?.seq ?? after };
 }
 
-// Only the page itself, opened on this machine, the tailnet or moody.cdxker.com (a tunnel behind a Cloudflare login), may post.
+// The names MoodyBoards answers to: this machine, the tailnet, and moody.cdxker.com (a tunnel behind a Cloudflare login).
+const HOSTS = /^(localhost|127\.0\.0\.1|moody\.(localhost|nightbrew|cdxker\.com))(:\d+)?$/;
+const sameOrigin = (req) => ["http://" + req.headers.host, "https://" + req.headers.host].includes(req.headers.origin);
+
+// Every request: addressed to one of our names (so a rebound DNS name can't reach 127.0.0.1), and, when a browser
+// says which page sent it, sent by our own page. Agents and scripts send no Origin and are let through.
+export function trusted(req) {
+  return HOSTS.test(req.headers.host || "") && (req.headers.origin === undefined || sameOrigin(req));
+}
+
+// Only the page itself, opened on this machine, the tailnet or moody.cdxker.com, may post.
 export function local(req) {
-  const host = req.headers.host;
-  const origin = req.headers.origin;
   if (
     req.method !== "POST" ||
-    !/^(localhost|127\.0\.0\.1|moody\.(localhost|nightbrew|cdxker\.com))(:\d+)?$/.test(host) ||
-    !["http://" + host, "https://" + host].includes(origin) ||
+    !HOSTS.test(req.headers.host || "") ||
+    !sameOrigin(req) ||
     req.headers["x-moody-review"] !== "1"
   )
     throw Object.assign(new Error("Open MoodyBoards locally to make changes."), { status: 403 });

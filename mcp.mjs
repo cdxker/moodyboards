@@ -99,6 +99,7 @@ export function addItem(a) {
   const ext = path ? extname(path).toLowerCase() : "";
   const kind = a.kind || KIND_BY_EXT[ext] || (a.url?.includes("suno.com") ? "song" : a.body ? "poem" : null);
   if (!kind) throw new Error("could not tell the kind; pass kind");
+  if (!["song", "video", "image", "poem", "audio"].includes(kind)) throw new Error("kind must be song, video, image, poem or audio");
   let body = a.body;
   if (path && kind === "poem" && !body) body = readFileSync(path, "utf8");
   if (kind === "poem" && path && [".txt", ".md"].includes(ext)) path = null; // poem text lives in body

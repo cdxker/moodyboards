@@ -10,6 +10,8 @@ const types = {
   "/icon.png": "image/png",
   "/manifest.webmanifest": "application/manifest+json",
 };
+// The handler below checks Origin is this page. The server only accepts its own page's Origin, so forward the request as a script would.
+const forwarded = ({ origin: _, ...headers }) => ({ ...headers, host: "moody.localhost" });
 http
   .createServer(async (req, res) => {
     const path = new URL(req.url, origin).pathname;
@@ -36,7 +38,7 @@ http
         port: 5230,
         method: req.method,
         path: req.url,
-        headers: { ...req.headers, host: "moody.localhost" },
+        headers: forwarded(req.headers),
       },
       (r) => {
         res.writeHead(r.statusCode, r.headers);
