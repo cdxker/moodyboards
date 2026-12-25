@@ -157,7 +157,7 @@ async function api(req, res, url) {
       FROM items WHERE missing = 0 AND source != 'review' AND flag >= 0 GROUP BY wk, kind ORDER BY wk DESC`).all();
     return json(res, 200, rows);
   }
-  if (a === "reindex" && req.method === "POST") { const r = reindex(() => {}); backfillShapes(); return json(res, 200, r); }
+  if (a === "reindex" && req.method === "POST") { const r = reindex(() => {}); rescanned = true; backfillShapes(); return json(res, 200, r); }
   if (a === "boards" && !b && req.method === "GET") return json(res, 200, D.listBoards());
   if (a === "boards" && !b && req.method === "POST") return json(res, 201, D.createBoard(body.name, body.description, body.parent || null));
   if (a === "boards" && b) {
@@ -234,24 +234,29 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-// The library is already in the database, so the first page is served from it straight away. The startup rescan only
-// picks up what changed while the server was down, and nothing answers while it runs, so it waits until no request
-// has come in for 3 s (at most 60 s) rather than holding up the page a browser or the phone is loading. An empty
-// database (a first install) has nothing to show yet, so it is scanned at once.
+// The library is already in the database, so after a restart the first page is served from it straight away. The
+// startup rescan only picks up what changed while the server was down, and nothing answers while it runs, so it waits
+// until no request has come in for 3 s (at most 60 s) rather than holding up the page a browser or the phone is
+// loading. It is skipped if a rescan was asked for in the meantime (/api/reindex), and a failure is logged while the
+// stored library keeps being served. A first install has nothing to show yet: it is scanned before anything is
+// answered, and a failure there stops the server, as it always has.
 const QUIET_MS = 3000, BOOT_SCAN_MAX_MS = 60000;
-let lastRequest = performance.now();
+let lastRequest = performance.now(), rescanned = false;
 server.on("request", () => { lastRequest = performance.now(); });
 function whenQuiet(fn, start = performance.now()) {
   const now = performance.now(), wait = Math.min(lastRequest + QUIET_MS, start + BOOT_SCAN_MAX_MS) - now;
   if (wait <= 0) return fn();
   setTimeout(() => whenQuiet(fn, start), wait);
 }
+function startupRescan() {
+  if (rescanned) return;
+  try { reindex(); backfillShapes(); } catch (e) { console.error("startup rescan failed:", e); }
+}
 server.listen(PORT, "127.0.0.1", () => {
   console.log(`MoodyBoards on http://127.0.0.1:${PORT}`);
   startCapture();
   if (process.env.MOODY_SKIP_INDEX === "1") return;
-  const bootScan = () => { try { reindex(); backfillShapes(); } catch (e) { console.error(e); } };
-  if (D.db.prepare("SELECT 1 FROM items LIMIT 1").get()) { lastRequest = performance.now(); whenQuiet(bootScan); }
-  else bootScan();
+  if (D.db.prepare("SELECT 1 FROM items LIMIT 1").get()) { lastRequest = performance.now(); whenQuiet(startupRescan); }
+  else { reindex(); backfillShapes(); }
   setInterval(() => { try { reindex(() => {}); backfillShapes(); } catch (e) { console.error(e); } }, 15 * 60 * 1000);
 });
