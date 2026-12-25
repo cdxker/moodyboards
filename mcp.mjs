@@ -223,7 +223,8 @@ export async function handleMcp(req, res, ctx) {
     if (m.method === "tools/call") {
       try {
         const out = await callTool(m.params.name, m.params.arguments, ctx);
-        return ok({ content: [{ type: "text", text: JSON.stringify(out, null, 1) }] });
+        // Compact: an agent pays for every newline and indent in its context, and the value is the same.
+        return ok({ content: [{ type: "text", text: JSON.stringify(out) }] });
       } catch (e) { return ok({ isError: true, content: [{ type: "text", text: String(e.message || e) }] }); }
     }
     return { jsonrpc: "2.0", id: m.id, error: { code: -32601, message: "method not found" } };
