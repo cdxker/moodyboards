@@ -281,3 +281,16 @@ test("journal groups nested saves by day and shows only the playable latest resu
     [[latest.version, latest.item, "Final", "Rain"]]);
   assert.ok(!journal().some(r => r.board === child.id));
 });
+
+test("Deleting a board keeps the comments about its assets, on the assets and on other boards", async () => {
+  const b = setup(),
+    other = setup();
+  const pic = D.upsertItem({ id: "del-pic", kind: "image", source: "manual", title: "Plate", path: "/plate.jpg" });
+  D.addToBoard(b.id, [pic]);
+  D.addToBoard(other.id, [pic]);
+  comment(b.id, { id: randomUUID().replaceAll("-", ""), ids: [pic], text: "Keep this plate" });
+  D.deleteBoard(b.id);
+  assert.deepEqual(itemNotes(pic).map((n) => n.text), ["Keep this plate"]);
+  assert.equal(commentCounts()[pic], 1);
+  assert.deepEqual((await watchBoard(other.id)).comments.map((c) => c.text), ["Keep this plate"]);
+});
