@@ -3,19 +3,22 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 const dir = mkdtempSync(join(tmpdir(), "moody-validators-")), web = join(dir, "web");
 const port = 20000 + Math.floor(Math.random() * 20000);
-const past = new Date(Date.now() - 60000);
-/** A file last changed a minute ago, as most media is. */
+const past = Math.floor(Date.now() / 1000) - 60; // whole seconds, so utimes puts back exactly the same mtime
 const write = (name, data, when = past) => { writeFileSync(join(web, name), data); utimesSync(join(web, name), when, when); };
+/** A file gets validators once it has not changed for a second. */
+const settle = () => new Promise((ok) => setTimeout(ok, 1100));
 let server;
 before(async () => {
   mkdirSync(join(web, "assets"), { recursive: true });
   write("clip.mp4", Buffer.alloc(100, 7));
   write("assets/main-abc.js", "export {};\n");
+  write("take.mp4", Buffer.alloc(100, 1));
+  write("resume.mp4", Buffer.alloc(100, 1));
   server = spawn(process.execPath, [join(import.meta.dirname, "server.mjs")],
     { env: { ...process.env, MOODY_DATA: join(dir, "data"), MOODY_WEB: web, MOODY_SKIP_INDEX: "1", PORT: String(port) }, stdio: ["ignore", "pipe", "inherit"] });
   await new Promise((ok, bad) => {
@@ -23,24 +26,27 @@ before(async () => {
     server.on("exit", (code) => bad(new Error("server exited " + code)));
     setTimeout(() => bad(new Error("server did not start")), 10000).unref();
   });
+  await settle();
 });
 after(() => { server.kill(); rmSync(dir, { force: true, recursive: true }); });
 
 const get = async (file, headers = {}, method = "GET") => {
   const res = await fetch(`http://127.0.0.1:${port}/${file}`, { method, headers, signal: AbortSignal.timeout(3000) });
+  const body = Buffer.from(await res.arrayBuffer());
   return { status: res.status, etag: res.headers.get("etag"), modified: res.headers.get("last-modified"),
-    cache: res.headers.get("cache-control"), range: res.headers.get("content-range"), bytes: (await res.arrayBuffer()).byteLength };
+    cache: res.headers.get("cache-control"), range: res.headers.get("content-range"), bytes: body.length, first: body[0] };
 };
 
 test("a file says which version it is", async () => {
   const r = await get("clip.mp4");
-  assert.deepEqual([r.status, r.bytes, r.modified], [200, 100, past.toUTCString()]);
-  assert.match(r.etag, /^"[0-9a-z]+-[0-9a-z]+-[0-9a-z]+"$/);
+  assert.deepEqual([r.status, r.bytes], [200, 100]);
+  assert.match(r.etag, /^"[0-9a-z]+-[0-9a-z]+-[0-9a-z]+-[0-9a-z]+"$/);
+  assert.ok(Date.parse(r.modified) >= past * 1000 && Date.parse(r.modified) <= Date.now() - 1000);
 });
 
 test("asking again with its ETag gets a 304 with no body, and the same caching", async () => {
   const first = await get("clip.mp4");
-  assert.deepEqual(await get("clip.mp4", { "if-none-match": first.etag }), { ...first, status: 304, bytes: 0 });
+  assert.deepEqual(await get("clip.mp4", { "if-none-match": first.etag }), { ...first, status: 304, bytes: 0, first: undefined });
   assert.equal((await get("clip.mp4", { "if-none-match": `W/${first.etag}` })).status, 304); // Cloudflare may weaken it
   assert.equal((await get("clip.mp4", { "if-none-match": `"other", ${first.etag}` })).status, 304);
   assert.equal((await get("clip.mp4", { "if-none-match": first.etag }, "HEAD")).status, 304);
@@ -51,43 +57,52 @@ test("asking again with its ETag gets a 304 with no body, and the same caching",
 test("If-Modified-Since works without an ETag, and If-None-Match wins when both are sent", async () => {
   const { modified } = await get("clip.mp4");
   assert.equal((await get("clip.mp4", { "if-modified-since": modified })).status, 304);
-  assert.equal((await get("clip.mp4", { "if-modified-since": new Date(past - 60000).toUTCString() })).status, 200);
+  assert.equal((await get("clip.mp4", { "if-modified-since": new Date(Date.parse(modified) - 60000).toUTCString() })).status, 200);
   assert.equal((await get("clip.mp4", { "if-modified-since": "not a date" })).status, 200);
   assert.equal((await get("clip.mp4", { "if-modified-since": modified, "if-none-match": '"other"' })).status, 200);
 });
 
-test("a file still being written has no date to revalidate against", async () => {
-  write("rendering.mp4", Buffer.alloc(10, 1), new Date());
-  const r = await get("rendering.mp4");
-  assert.equal(r.modified, null);
-  assert.equal((await get("rendering.mp4", { "if-modified-since": new Date(Date.now() + 5000).toUTCString() })).status, 200);
-  assert.equal((await get("rendering.mp4", { "if-none-match": r.etag })).status, 304);
+test("a file changed in the last second has no validators to match", async () => {
+  write("rendering.mp4", Buffer.alloc(10, 1), Date.now() / 1000);
+  const r = await get("rendering.mp4", { "if-none-match": "*", "if-modified-since": new Date(Date.now() + 5000).toUTCString() });
+  assert.deepEqual([r.status, r.etag, r.modified, r.cache], [200, null, null, "no-cache"]);
 });
 
-test("a file rendered over in place is sent whole to an old ETag, even at the same size and time", async () => {
-  write("take.mp4", Buffer.alloc(100, 1));
-  const old = await get("take.mp4");
-  write("take.mp4", Buffer.alloc(120, 2));
-  const grown = await get("take.mp4", { "if-none-match": old.etag });
-  assert.deepEqual([grown.status, grown.bytes], [200, 120]);
-  write("take.mp4", Buffer.alloc(120, 3), new Date(past - 5000));
-  assert.equal((await get("take.mp4", { "if-none-match": grown.etag })).status, 200); // same size, older time
-  write("next.mp4", Buffer.alloc(120, 4), new Date(past - 5000)); // same size and time, written beside it and moved in
+test("an edit in place that keeps the size and puts the mtime back is never a 304 or a stitched range", async () => {
+  const path = join(web, "take.mp4"), old = await get("take.mp4"), before = statSync(path, { bigint: true });
+  write("take.mp4", Buffer.alloc(100, 2)); // same file, same size, mtime restored to the same whole second
+  const now = statSync(path, { bigint: true });
+  assert.deepEqual([now.ino, now.size, now.mtimeNs], [before.ino, before.size, before.mtimeNs]); // the fixture holds
+  const asks = { etag: { "if-none-match": old.etag }, date: { "if-modified-since": old.modified },
+    rangeByTag: { range: "bytes=50-", "if-range": old.etag }, rangeByDate: { range: "bytes=50-", "if-range": old.modified } };
+  for (const wait of [false, true]) {
+    if (wait) await settle();
+    for (const [ask, headers] of Object.entries(asks)) {
+      const r = await get("take.mp4", headers);
+      assert.deepEqual([ask, wait, r.status, r.bytes, r.first, r.range], [ask, wait, 200, 100, 2, null]);
+    }
+  }
+  assert.notEqual((await get("take.mp4")).etag, old.etag);
+});
+
+test("a file moved in at the same size and time is a new version", async () => {
   const same = await get("take.mp4");
+  write("next.mp4", Buffer.alloc(100, 3));
   renameSync(join(web, "next.mp4"), join(web, "take.mp4"));
-  assert.equal((await get("take.mp4", { "if-none-match": same.etag })).status, 200);
+  await settle();
+  const r = await get("take.mp4", { "if-none-match": same.etag });
+  assert.deepEqual([r.status, r.first], [200, 3]);
 });
 
-test("ranges are cached like the whole file, and If-Range resumes only the same version", async () => {
-  write("resume.mp4", Buffer.alloc(100, 1));
+test("ranges are cached like the whole file, and If-Range resumes only the same ETag", async () => {
   const first = await get("resume.mp4");
   const part = await get("resume.mp4", { range: "bytes=50-", "if-range": first.etag });
   assert.deepEqual([part.status, part.bytes, part.range, part.cache, part.etag], [206, 50, "bytes 50-99/100", "no-cache", first.etag]);
-  assert.equal((await get("resume.mp4", { range: "bytes=50-", "if-range": first.modified })).status, 206);
-  write("resume.mp4", Buffer.alloc(150, 2), new Date(+past + 5000)); // rendered again a few seconds later
+  const byDate = await get("resume.mp4", { range: "bytes=50-", "if-range": first.modified }); // a date can't prove it
+  assert.deepEqual([byDate.status, byDate.bytes, byDate.range], [200, 100, null]);
+  write("resume.mp4", Buffer.alloc(150, 2), past + 5);
   const stale = await get("resume.mp4", { range: "bytes=50-", "if-range": first.etag });
   assert.deepEqual([stale.status, stale.bytes, stale.range], [200, 150, null]);
-  assert.equal((await get("resume.mp4", { range: "bytes=50-", "if-range": first.modified })).status, 200);
 });
 
 test("a range past the end is never cached", async () => {

@@ -42,22 +42,22 @@ function stream(res, p, range) {
   file.on("error", () => res.destroy());
   file.pipe(res);
 }
-// Every file says which version it is: a strong ETag from its inode, size and modification time, and Last-Modified once
-// it has been still for a second (a file still being written has no date to trust). A revisit after the hour asks
-// "still this one?" and gets a 304 with no body instead of the whole file again. A range is cached like the whole file,
-// and If-Range resumes it only from the same version: a file rendered over in place is sent whole, never stitched.
+// Every file says which version it is, so a revisit after the hour asks "still this one?" and gets a 304 with no body
+// instead of the whole file again. The ETag is strong: inode, size, and mtime and ctime to the nanosecond. ctime moves on
+// every write and every utimes, so an edit in place that keeps the size and puts the mtime back still changes the tag.
+// Last-Modified is the later of the two, to the second. A file changed in the last second has no validators at all: a
+// coarse filesystem clock could give two quick edits the same times. A range is cached like the whole file, and If-Range
+// resumes it only for the same ETag; a date can't tell two versions within a second apart, so it gets the whole file.
 function validate(req, res, st, cache) {
-  const tag = `"${st.ino.toString(36)}-${st.size.toString(36)}-${Math.floor(st.mtimeMs).toString(36)}"`;
-  const modified = Date.now() - st.mtimeMs > 1000 ? st.mtime.toUTCString() : null;
   res.setHeader("cache-control", cache);
-  res.setHeader("etag", tag);
-  if (modified) res.setHeader("last-modified", modified);
-  const ifRange = req.headers["if-range"];
-  if (ifRange && ifRange !== tag && !(modified && ifRange === modified)) delete req.headers.range;
-  if (req.method !== "GET" && req.method !== "HEAD") return false;
+  const changed = st.ctimeNs > st.mtimeNs ? st.ctimeNs : st.mtimeNs, settled = Date.now() - Number(changed / 1000000n) > 1000;
+  const tag = settled && `"${[st.ino, st.size, st.mtimeNs, st.ctimeNs].map((n) => n.toString(36)).join("-")}"`;
+  const second = Number(changed / 1000000000n) * 1000;
+  if (tag) { res.setHeader("etag", tag); res.setHeader("last-modified", new Date(second).toUTCString()); }
+  if (req.headers["if-range"] && req.headers["if-range"] !== tag) delete req.headers.range;
+  if (!tag || (req.method !== "GET" && req.method !== "HEAD")) return false;
   const match = req.headers["if-none-match"], since = Date.parse(req.headers["if-modified-since"] || "");
-  const fresh = match ? match.split(",").some((t) => t.trim() === "*" || t.trim().replace(/^W\//, "") === tag)
-    : !!modified && since >= Math.floor(st.mtimeMs / 1000) * 1000;
+  const fresh = match ? match.split(",").some((t) => t.trim() === "*" || t.trim().replace(/^W\//, "") === tag) : since >= second;
   if (!fresh) return false;
   res.writeHead(304);
   res.end();
@@ -65,7 +65,7 @@ function validate(req, res, st, cache) {
 }
 function sendFile(req, res, p, cache = "max-age=3600") {
   if (!p || !existsSync(p)) { res.writeHead(404); return res.end(); }
-  const st = statSync(p), size = st.size, type = MIME[extname(p).toLowerCase()] || "application/octet-stream";
+  const st = statSync(p, { bigint: true }), size = Number(st.size), type = MIME[extname(p).toLowerCase()] || "application/octet-stream";
   if (validate(req, res, st, cache)) return;
   const m = /bytes=(\d*)-(\d*)/.exec(req.headers.range || "");
   if (m && (m[1] || m[2])) {
