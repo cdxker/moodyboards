@@ -184,7 +184,9 @@ export async function scan({ board, thread }, file, origin) {
   const saved = db.prepare("SELECT * FROM capture_offsets WHERE board=? AND file=?").get(board, file);
   let pos = saved?.inode === String(ino) && saved.pos <= size ? saved.pos : 0;
   if (size === pos) return;
-  let tail = "";
+  // The unfinished line so far, in pieces: a base64 image can be one line of many chunks, and joining it again on every
+  // chunk would copy it over and over.
+  let tail = [];
   for await (const chunk of createReadStream(file, {
     start: pos,
     end: size - 1,
@@ -192,8 +194,13 @@ export async function scan({ board, thread }, file, origin) {
     highWaterMark: 512 * 1024,
   })) {
     if (connection(board)?.thread !== thread) return;
-    const lines = (tail + chunk).split("\n");
-    tail = lines.pop();
+    const lines = chunk.split("\n");
+    if (lines.length === 1) {
+      tail.push(chunk);
+      continue;
+    }
+    lines[0] = tail.join("") + lines[0];
+    tail = [lines.pop()];
     for (const line of lines) {
       pos += Buffer.byteLength(line) + 1;
       if (!line.includes("base64")) continue;
