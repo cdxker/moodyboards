@@ -5,7 +5,7 @@ import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { randomUUID } from "node:crypto";
-const dir = mkdtempSync(join(tmpdir(), "moody-mcp-"));
+const dir = mkdtempSync(join(tmpdir(), "moody-mcp-stop-"));
 process.env.MOODY_DATA = dir;
 const D = await import("./db.mjs");
 const { handleMcp, addItem } = await import("./mcp.mjs");
