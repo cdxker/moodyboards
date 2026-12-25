@@ -3,8 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "tsc -b && vite build",
+    "dev": "RAYON_NUM_THREADS=${RAYON_NUM_THREADS:-2} TOKIO_WORKER_THREADS=${TOKIO_WORKER_THREADS:-2} vite",
+    "build": "tsc -b && RAYON_NUM_THREADS=${RAYON_NUM_THREADS:-2} TOKIO_WORKER_THREADS=${TOKIO_WORKER_THREADS:-2} vite build",
     "typecheck": "tsc -b",
     "preview": "vite preview"
   },
