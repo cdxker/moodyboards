@@ -89,6 +89,19 @@ if (!boardCols.includes("kind")) db.exec("ALTER TABLE boards ADD COLUMN kind TEX
 const panelCols = db.prepare("PRAGMA table_info(board_items)").all().map((c) => c.name);
 for (const [c, t] of [["panel", "TEXT NOT NULL DEFAULT ''"], ["act", "TEXT NOT NULL DEFAULT ''"], ["seconds", "REAL"]]) if (!panelCols.includes(c)) db.exec(`ALTER TABLE board_items ADD COLUMN ${c} ${t}`);
 
+// Run fn as one transaction: a single commit (one disk sync) instead of one per row, and all or nothing.
+// Called inside an open transaction, fn simply joins it. depth also covers Node versions whose node:sqlite has no
+// isTransaction (before 22.16).
+let depth = 0;
+export function inTransaction(fn) {
+  if (depth || db.isTransaction) return fn();
+  db.exec("BEGIN");
+  depth++;
+  try { const out = fn(); db.exec("COMMIT"); return out; }
+  catch (e) { try { db.exec("ROLLBACK"); } catch {} throw e; } // SQLite may have rolled it back already
+  finally { depth--; }
+}
+
 // A mistake in the request (400), not a server fault.
 const bad = (msg) => Object.assign(new Error(msg), { status: 400 });
 
@@ -290,7 +303,8 @@ export function createBoard(name, description = "", parent = null) {
   return findBoard(id);
 }
 // Put a board inside another (or at the top level with parent null). position = index among the new siblings.
-export function moveBoard(id, parent, position) {
+export function moveBoard(id, parent, position) { return inTransaction(() => moveBoardNow(id, parent, position)); }
+function moveBoardNow(id, parent, position) {
   const b = findBoard(id); if (!b) throw bad("no such board");
   const p = parent ? findBoard(parent) : null;
   if (parent && !p) throw bad("no such parent board");
@@ -315,7 +329,8 @@ export function updateBoard(id, patch) {
   return findBoard(b.id);
 }
 // Deleting a board keeps the boards inside it: they move up to its parent.
-export function deleteBoard(id) {
+export function deleteBoard(id) { inTransaction(() => deleteBoardNow(id)); }
+function deleteBoardNow(id) {
   const b = findBoard(id); if (!b) return;
   // its sections take its place among its siblings, in their own order
   const at = db.prepare("SELECT id FROM boards WHERE parent_id IS ? ORDER BY position, created_at").all(b.parent_id ?? null).findIndex((x) => x.id === b.id);
@@ -331,19 +346,23 @@ export function addToBoard(boardId, itemIds, caption = "") {
   const max = db.prepare("SELECT coalesce(max(position), 0) m FROM board_items WHERE board_id = ?").get(boardId).m;
   const ins = db.prepare("INSERT OR IGNORE INTO board_items (board_id, item_id, position, caption, added_at) VALUES (?, ?, ?, ?, ?)");
   const promote = db.prepare("UPDATE items SET source='saved-review' WHERE id=? AND source='review'");
-  let n = 0;
-  itemIds.forEach((iid, i) => { if (getItem(iid)) { promote.run(iid); n += Number(ins.run(boardId, iid, max + i + 1, caption, Date.now()).changes); } });
-  db.prepare("UPDATE boards SET updated_at = ? WHERE id = ?").run(Date.now(), boardId);
-  return n;
+  return inTransaction(() => {
+    let n = 0;
+    itemIds.forEach((iid, i) => { if (getItem(iid)) { promote.run(iid); n += Number(ins.run(boardId, iid, max + i + 1, caption, Date.now()).changes); } });
+    db.prepare("UPDATE boards SET updated_at = ? WHERE id = ?").run(Date.now(), boardId);
+    return n;
+  });
 }
 export function removeFromBoard(boardId, itemIds) {
   const del = db.prepare("DELETE FROM board_items WHERE board_id = ? AND item_id = ?");
-  itemIds.forEach((iid) => del.run(boardId, iid));
-  db.prepare("UPDATE boards SET updated_at = ? WHERE id = ?").run(Date.now(), boardId);
+  inTransaction(() => {
+    itemIds.forEach((iid) => del.run(boardId, iid));
+    db.prepare("UPDATE boards SET updated_at = ? WHERE id = ?").run(Date.now(), boardId);
+  });
 }
 export function reorderBoard(boardId, itemIds) {
   const up = db.prepare("UPDATE board_items SET position = ? WHERE board_id = ? AND item_id = ?");
-  itemIds.forEach((iid, i) => up.run(i + 1, boardId, iid));
+  inTransaction(() => itemIds.forEach((iid, i) => up.run(i + 1, boardId, iid)));
 }
 export function setCaption(boardId, itemId, caption) {
   db.prepare("UPDATE board_items SET caption = ? WHERE board_id = ? AND item_id = ?").run(caption, boardId, itemId);
@@ -411,5 +430,5 @@ export function storyboardInfo(boardId) {
 }
 
 export function removeFromSubtree(boardId, itemIds) {
-  for (const b of subtree(boardId)) removeFromBoard(b.id, itemIds);
+  inTransaction(() => { for (const b of subtree(boardId)) removeFromBoard(b.id, itemIds); });
 }

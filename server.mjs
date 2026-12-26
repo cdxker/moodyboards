@@ -164,7 +164,7 @@ async function api(req, res, url) {
   if (a === "shorts") return json(res, 200, await shortsRoute(req, parts.slice(1), q, body, addItem));
   if (a === "items" && !b && req.method === "GET") return json(res, 200, D.searchItems(q));
   if (a === "items" && b === "seen" && req.method === "POST") { // mark a batch as seen (Inbox)
-    const up = D.db.prepare("UPDATE items SET seen = 1 WHERE id = ?"); (body.ids || []).forEach((id) => up.run(id));
+    const up = D.db.prepare("UPDATE items SET seen = 1 WHERE id = ?"); D.inTransaction(() => (body.ids || []).forEach((id) => up.run(id)));
     return json(res, 200, { ok: true });
   }
   // Comments belong to the asset: /api/items/<id>/comments lists one asset's, /api/comments counts them all and takes new ones.
