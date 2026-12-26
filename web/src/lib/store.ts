@@ -617,7 +617,11 @@ export function moveFocus(d: number) {
   let i = from ? keys.indexOf(from) : -1;
   i = i < 0 ? 0 : Math.max(0, Math.min(keys.length - 1, i + d));
   set({ focus: keys[i] });
-  document.querySelector(`[data-key="${CSS.escape(keys[i])}"]`)?.scrollIntoView({ block: "nearest" });
+  // The gallery draws only tiles near the view, so the one the arrows reach may appear only on the next frame.
+  const tile = () => document.querySelector(`[data-key="${CSS.escape(keys[i])}"]`);
+  const now = tile();
+  if (now) now.scrollIntoView({ block: "nearest" });
+  else requestAnimationFrame(() => tile()?.scrollIntoView({ block: "nearest" }));
 }
 
 // ---------- edits ----------
