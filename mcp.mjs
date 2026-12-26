@@ -21,8 +21,11 @@ const slim = (it, port) => ({
   excerpt: it.body ? it.body.slice(0, 160) : undefined,
 });
 
+// An empty answer repeats the stop rule, because that is when an agent decides whether to poll again.
+const NOTHING_NEW = "Nothing new. If you are only waiting, this check counts, and so did your first: after three in a row with nothing new, stop checking, start no watcher, say you have stopped and end your turn. Pass this after on any later check.";
+
 const TOOLS = [
-  { name: "watch_board", description: "Read Denzell's new comments on a MoodyBoard: on its drafts, and on any item the board holds, wherever he wrote them. Each comes with its files, and a spoken one with its recording. Pass the returned after cursor on each poll. Optionally wait up to 25 seconds. Poll between edits while you have work to do. Once you are only waiting, stop after three polls in a row with no new comments: no more polling, no background watcher, end your turn. Supply your own local T3 thread UUID only to enable automatic capture of tool media into History.",
+  { name: "watch_board", description: "Read Denzell's new comments on a MoodyBoard: on its drafts, and on any item the board holds, wherever he wrote them. Each comes with its files, and a spoken one with its recording. Pass the returned after cursor on each poll. Optionally wait up to 25 seconds. Poll between edits while you have work to do. Once you are only waiting, stop after three polls in a row with no new comments, counting your first: no more polling, no background watcher, end your turn. Supply your own local T3 thread UUID only to enable automatic capture of tool media into History.",
     inputSchema: { type: "object", required: ["board"], properties: { board:{type:"string"}, after:{type:"integer",minimum:0}, waitSeconds:{type:"integer",minimum:0,maximum:25}, thread:{type:"string"} } } },
   { name: "publish_result", description: "Publish a playable draft or final to a board, keeping earlier versions. Pass a local media item ID from add_item. For a new take describe changes. For another export set sameTake to the latest take number. addresses: ids of Denzell's critiques (from watch_board or get_review) that this version answers; they are recorded as your claim, which he can confirm or change.",
     inputSchema: { type: "object", required: ["board","id"], properties: { board:{type:"string"}, id:{type:"string"}, stage:{type:"string",enum:["Draft","Final"]},changes:{type:"string"},sameTake:{type:"integer"},
@@ -42,7 +45,7 @@ const TOOLS = [
       agent: { type: "string", description: "Your name, the same every time, e.g. Grok or Claude" }, title: { type: "string" }, project: { type: "string" },
       description: { type: "string", description: "Required. One or two plain sentences he reads under the clip: what it is, and in a new take what changed" },
       thread: { type: "string", description: "Link to the agent thread that produced it" }, revises: { type: "integer", description: "The short this is a new take of" } } } },
-  { name: "shorts_feedback", description: "How Denzell reacted to submitted shorts: a one-line verdict, like or slop, the second he left, share seen, plays to the end, and his comments on that take, each with the second it is pinned to (at_second). A comment he spoke also has the recording, and said: each sentence with the second of the clip it was said over. Treat comments as creative direction and look at the clip at that second first. Filter by short, agent, project or thread. Pass the returned after cursor next time to get only what is new; a short returns again if he comments on it or watches it again. still_waiting lists what he has not got to. He watches when he has time: if nothing new has come after three checks, stop, start no background watcher, and end your turn. Feedback stays here until you read it.",
+  { name: "shorts_feedback", description: "How Denzell reacted to submitted shorts: a one-line verdict, like or slop, the second he left, share seen, plays to the end, and his comments on that take, each with the second it is pinned to (at_second). A comment he spoke also has the recording, and said: each sentence with the second of the clip it was said over. Treat comments as creative direction and look at the clip at that second first. Filter by short, agent, project or thread. Pass the returned after cursor next time to get only what is new; a short returns again if he comments on it or watches it again. still_waiting lists what he has not got to. He watches when he has time: if nothing new has come after three checks in a row, counting your first, stop, start no background watcher, and end your turn. Feedback stays here until you read it.",
     inputSchema: { type: "object", properties: { short: { type: "integer" }, agent: { type: "string" }, project: { type: "string" }, thread: { type: "string" },
       after: { type: "integer", minimum: 0 }, waitSeconds: { type: "integer", minimum: 0, maximum: 25 } } } },
   { name: "search_items", description: "Search Denzell's library of creations (song clips, videos, images, poems, audio, and the emails his agents sent him with their work). All filters optional. Returns newest first unless sort is given.",
@@ -129,7 +132,8 @@ async function callTool(name, a = {}, ctx) {
     case "watch_board": {
       const board = D.findBoard(a.board);
       if (!board) throw new Error("Board not found");
-      return watchBoard(board.id, a);
+      const out = await watchBoard(board.id, a);
+      return out.comments.length ? out : { ...out, next: NOTHING_NEW };
     }
     case "publish_result": {
       const board = D.findBoard(a.board);
@@ -171,7 +175,7 @@ async function callTool(name, a = {}, ctx) {
       return compare(x, y);
     }
     case "submit_short": { const { note: _, description: __, ...file } = a; return submitShort(a.id || addItem(file).id, a); }
-    case "shorts_feedback": return shortsFeedback(a);
+    case "shorts_feedback": { const out = await shortsFeedback(a); return out.feedback.length ? out : { ...out, next: NOTHING_NEW }; }
     case "search_items": {
       const r = D.searchItems({ query: a.query, kind: a.kind, project: a.project, tag: a.tag, min_rating: a.min_rating,
         flag: a.picks_only ? 1 : undefined, unseen: a.unseen_only, board: a.board ? D.findBoard(a.board)?.id || "none" : undefined,

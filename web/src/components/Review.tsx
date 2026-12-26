@@ -63,7 +63,7 @@ function AgentLink({
       (!link
         ? "Include your own local T3 thread UUID as thread on each call to capture media in History and identify your comment pickups. "
         : "If you are the linked thread, include your own thread UUID as thread on each call to identify comment pickups. ") +
-      "Keep the returned after cursor. Check for new comments between edits and before expensive renders. When the work is done and you are only waiting, check at most three times with waitSeconds 20. After three checks in a row with no new comments, stop: no more polling, no background watcher, no timer. Say you have stopped watching and end your turn. He will message you when he has notes.",
+      "Keep the returned after cursor. Check for new comments between edits and before expensive renders. When the work is done and you are only waiting, check at most three times with waitSeconds 20. After three checks in a row with no new comments, counting the first, stop: no more polling, no background watcher, no timer. Say you have stopped watching and end your turn. He will message you when he has notes.",
     "If MCP is unavailable, poll " +
       host +
       "/api/boards/" +
