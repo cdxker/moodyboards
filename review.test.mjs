@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync, appendFileSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 const dir = mkdtempSync(join(tmpdir(), "moody-review-"));
 process.env.MOODY_DATA = dir;
 const D = await import("./db.mjs");
@@ -69,6 +69,21 @@ test("capture only tool media, dedupe, follow appends and survive incomplete lin
   assert.deepEqual(media({ ...fable, type: "api-request-blob" }), []);
   assert.deepEqual(media({ ...codex, type: "event_msg" }), []);
   assert.deepEqual(media({ type: "user", message: { content: fable.message.content[0].content } }), []);
+});
+test("a picture on one line of many chunks, and an unfinished one after it, are each read whole", async () => {
+  const b = setup(),
+    link = connection(b.id),
+    f = join(dir, "long-log");
+  const line = (bytes) =>
+    JSON.stringify({ ...codex, payload: { ...codex.payload, output: [{ type: "input_image", image_url: "data:image/png;base64," + bytes.toString("base64") }] } });
+  const one = randomBytes(1_500_000), two = randomBytes(1_200_000), second = line(two);
+  writeFileSync(f, line(one) + "\n" + second.slice(0, 1_100_000)); // reads in 512 KB chunks: both lines span several
+  await scan(link, f, "Codex");
+  const saved = () => history(b.id).map((r) => readFileSync(D.getItem(r.id).path));
+  assert.deepEqual(saved(), [one]);
+  appendFileSync(f, second.slice(1_100_000) + "\n");
+  await scan(link, f, "Codex");
+  assert.deepEqual(saved().sort(Buffer.compare), [one, two].sort(Buffer.compare));
 });
 test("a render preserves a take, a new direction needs a description, and references keep their order", async () => {
   const b = setup(),
