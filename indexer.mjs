@@ -30,11 +30,18 @@ function* walk(dir, depth = 0) {
   let ents;
   try { ents = readdirSync(dir, { withFileTypes: true }); } catch { return; }
   for (const e of ents) {
-    const p = join(dir, e.name);
+    // Below the top, dir is a path this walk already normalized, so plain concatenation gives exactly what join()
+    // would, without normalizing each of the hundreds of thousands of paths again.
+    const p = depth ? dir + "/" + e.name : join(dir, e.name);
     if (e.isDirectory()) { if (!e.name.startsWith(".") && !SKIP_DIRS.has(e.name) && depth < 8) yield* walk(p, depth + 1); }
     else if (e.isFile()) yield p;
   }
 }
+
+// During reindex() the scanners only read the disk: what they find is kept here and written in one go at the end. A
+// scanner called on its own writes each row as it goes.
+let pending = null;
+const put = (it) => { if (!pending) return upsertItem(it); pending.push(it); return it.id; };
 
 const mjTitle = (s) => s.replace(/^https?s?\.mj\.run[\w-]{6,12}_/, "").replace(/_[0-9a-f]{8}-[0-9a-f-]{27}_\d$/, "");
 const pretty = (s) => mjTitle(s).replace(/[-_]+/g, " ").replace(/\s+/g, " ").trim();
@@ -63,9 +70,19 @@ export function scanMusicLab(log = console.log) {
   const audioByClip = new Map();
   const vidKeys = new Set();
   const finals = []; // standalone audio mixes (extend chains, masters) that aren't a single Suno clip
+  // The walk meets hundreds of thousands of files in a few thousand folders, so what depends only on the folder (its
+  // name, project, and whether it is a project's top) is worked out once per folder. A file at the very top of
+  // music-lab is its own "project", so those are still worked out one by one.
+  let at = null, top = false, dir, project, isRoot;
   for (const p of walk(MUSIC_LAB)) {
-    const ext = extname(p).toLowerCase(), dir = basename(dirname(p)), project = projectOf(p, MUSIC_LAB);
+    const parent = dirname(p);
+    if (parent !== at) {
+      at = parent; dir = basename(parent); top = relative(MUSIC_LAB, parent) === "";
+      if (!top) { project = projectOf(p, MUSIC_LAB); isRoot = parent === join(MUSIC_LAB, project); }
+    }
+    if (top) { project = projectOf(p, MUSIC_LAB); isRoot = parent === join(MUSIC_LAB, project); }
     if (skipProject(project)) continue;
+    const ext = extname(p).toLowerCase();
     if (AUDIO_EXT.has(ext)) {
       const m = basename(p).match(/([0-9a-f]{8})(?:-[0-9a-f]{4})?/);
       if (m && !/stem|preview|vocal|instrumental/i.test(p)) {
@@ -75,22 +92,25 @@ export function scanMusicLab(log = console.log) {
       if (AUDIO_DIRS.has(dir) && !/stem|preview|vocals?\b|instrumental|acapella|beat-only/i.test(basename(p))) finals.push(p);
       continue;
     }
+    // Most files the walk meets are frame dumps and sources; only a possible video or image is worth a stat.
+    const maybeVideo = VIDEO_EXT.has(ext) && (VIDEO_DIRS.has(dir) || isRoot);
+    const maybeImage = IMAGE_EXT.has(ext) && (IMAGE_DIRS.has(dir) || isRoot) && !FRAME_NAME.test(basename(p));
+    if (!maybeVideo && !maybeImage) continue;
     let st; try { st = statSync(p); } catch { continue; }
-    const isRoot = dirname(p) === join(MUSIC_LAB, project);
-    if (VIDEO_EXT.has(ext) && (VIDEO_DIRS.has(dir) || isRoot) && st.size > 150_000) {
+    if (maybeVideo && st.size > 150_000) {
       const key = basename(p) + ":" + st.size;
       if (vidKeys.has(key)) continue; // same render copied into email/ and delivery/
       vidKeys.add(key);
       if (ext === ".webm" && !hasVideoStream(p, st.mtimeMs)) { // voice recording: index as audio
-        const id = upsertItem({ id: hid("file:" + p), kind: "audio", title: pretty(basename(p, ext)), path: p, audio: p, project, source: "music-lab",
+        const id = put({ id: hid("file:" + p), kind: "audio", title: pretty(basename(p, ext)), path: p, audio: p, project, source: "music-lab",
           created_at: st.mtimeMs, meta: { bytes: st.size, dir: relative(MUSIC_LAB, dirname(p)) } });
         seen.add(id); webmAudio++; continue;
       }
-      const id = upsertItem({ id: hid("file:" + p), kind: "video", title: pretty(basename(p, ext)), path: p, project, source: "music-lab",
+      const id = put({ id: hid("file:" + p), kind: "video", title: pretty(basename(p, ext)), path: p, project, source: "music-lab",
         created_at: st.mtimeMs, meta: { bytes: st.size, dir: relative(MUSIC_LAB, dirname(p)) } });
       seen.add(id); videos++;
-    } else if (IMAGE_EXT.has(ext) && (IMAGE_DIRS.has(dir) || isRoot) && !FRAME_NAME.test(basename(p)) && st.size > 40_000) {
-      const id = upsertItem({ id: hid("file:" + p), kind: "image", title: pretty(basename(p, ext)), path: p, project, source: "music-lab",
+    } else if (maybeImage && st.size > 40_000) {
+      const id = put({ id: hid("file:" + p), kind: "image", title: pretty(basename(p, ext)), path: p, project, source: "music-lab",
         created_at: st.mtimeMs, meta: { bytes: st.size, dir: relative(MUSIC_LAB, dirname(p)) } });
       seen.add(id); images++;
     }
@@ -106,7 +126,7 @@ export function scanMusicLab(log = console.log) {
       if (g.draft) { try { lyrics = readFileSync(join(MUSIC_LAB, project, g.draft), "utf8"); } catch {} }
       const draftV = g.draft ? (basename(g.draft).match(/v\d+[a-z]?/i) || [""])[0] : "";
       (g.clips || []).forEach((clip, i) => {
-        const id = upsertItem({
+        const id = put({
           id: hid("suno:" + clip), kind: "song",
           title: `${pretty(g.song || project)}${draftV ? " · " + draftV : ""}${(g.clips.length > 1) ? " · " + String.fromCharCode(97 + i) : ""}`,
           url: `https://suno.com/song/${clip}`, thumb_url: `https://cdn2.suno.ai/image_${clip}.jpeg`,
@@ -133,7 +153,7 @@ export function scanMusicLab(log = console.log) {
   for (const { p, st } of byName.values()) {
     const project = projectOf(p, MUSIC_LAB);
     if (skipProject(project)) continue;
-    const id = upsertItem({ id: hid("file:" + p), kind: "audio", title: pretty(basename(p, extname(p))), path: p, audio: p, project, source: "music-lab",
+    const id = put({ id: hid("file:" + p), kind: "audio", title: pretty(basename(p, extname(p))), path: p, audio: p, project, source: "music-lab",
       created_at: st.mtimeMs, meta: { bytes: st.size, dir: relative(MUSIC_LAB, dirname(p)) } });
     seen.add(id); audio++;
   }
@@ -148,7 +168,7 @@ export function scanPictures(log = console.log) {
       const ext = extname(p).toLowerCase();
       if (!IMAGE_EXT.has(ext) && !VIDEO_EXT.has(ext)) continue;
       const st = statSync(p);
-      const id = upsertItem({ id: hid("file:" + p), kind: VIDEO_EXT.has(ext) ? "video" : "image", title: pretty(basename(p, ext)), path: p,
+      const id = put({ id: hid("file:" + p), kind: VIDEO_EXT.has(ext) ? "video" : "image", title: pretty(basename(p, ext)), path: p,
         project: basename(root), source: "pictures", created_at: st.mtimeMs, meta: { bytes: st.size } });
       seen.add(id); n++;
     }
@@ -183,7 +203,7 @@ export function scanPoetry(log = console.log) {
       kept++; log(`poetry: kept ${r.is_version ? "version" : "duplicate"} ${r.id} (${itemId}) because it has ratings, notes, tags or boards`);
     }
     const firstLine = r.body.split("\n").find((l) => l.trim()) || "";
-    const id = upsertItem({ id: itemId, kind: "poem", title: r.title || firstLine.slice(0, 60), body: r.body,
+    const id = put({ id: itemId, kind: "poem", title: r.title || firstLine.slice(0, 60), body: r.body,
       url: `http://poetry.localhost/?open=${r.id}`, project: titles.get(r.parent_id) || "Poetry Studio", source: "poetry",
       created_at: r.created_at, meta: { entry: r.id, kind: r.kind, updated_at: r.updated_at } });
     seen.add(id);
@@ -217,22 +237,29 @@ export async function measureVideos() {
 export function reindex(log = console.log) {
   const t = Date.now();
   const first = db.prepare("SELECT count(*) n FROM items").get().n === 0;
-  const seen = new Set([...scanMusicLab(log), ...scanPictures(log), ...scanPoetry(log)]);
-  // Anything a scanner used to find but no longer does is marked missing (moved or deleted), never dropped.
-  // Email items are synced incrementally (only new mail is fetched), so they are never swept here.
-  const scanned = db.prepare("SELECT id FROM items WHERE source NOT IN ('manual', 'email', 'review', 'saved-review') AND missing = 0").all();
-  const mark = db.prepare("UPDATE items SET missing = 1 WHERE id = ?");
-  let missing = 0;
-  for (const { id } of scanned) if (!seen.has(id)) { mark.run(id); missing++; }
+  // The walk, stats and ffprobe run first, holding no lock; then everything found is written in one transaction.
+  // Committing each refreshed row on its own cost a disk sync apiece (seconds per rescan), and writing at the end keeps
+  // the database locked only for the writes (tens of ms), so another process opening the library (`node indexer.mjs`
+  // while the service runs) does not shut out the service's own writes for the whole scan. A scan that fails part way
+  // still writes what it found before the failure, as it did when every row committed on its own. Called inside a
+  // transaction that is already open, the scan joins it and leaves the commit to its caller.
+  pending = [];
+  let seen, failed = null;
+  try { seen = new Set([...scanMusicLab(log), ...scanPictures(log), ...scanPoetry(log)]); } catch (e) { failed = e; }
+  const found = pending;
+  pending = null;
   // Manual items and saved email attachments: check their file still exists.
-  for (const r of db.prepare("SELECT id, path FROM items WHERE source IN ('manual', 'email', 'review', 'saved-review') AND path IS NOT NULL").all()) {
-    db.prepare("UPDATE items SET missing = ? WHERE id = ?").run(existsSync(r.path) ? 0 : 1, r.id);
-  }
-  if (first) {
-    // On the very first import, only the last two weeks land in the Inbox; the rest is the archive to rediscover.
-    db.prepare("UPDATE items SET seen = 1 WHERE created_at < ?").run(Date.now() - 14 * 864e5);
-  }
-  const res = { found: seen.size, missing, ms: Date.now() - t, mail: "syncing in the background" };
+  const saved = failed ? [] : db.prepare("SELECT id, path FROM items WHERE source IN ('manual', 'email', 'review', 'saved-review') AND path IS NOT NULL")
+    .all().map((r) => [r.id, existsSync(r.path) ? 0 : 1]);
+  const own = begin();
+  let res;
+  try {
+    for (const it of found) upsertItem(it);
+    if (!failed) res = sweep(seen, saved, first);
+  } catch (e) { failed ??= e; }
+  if (own) commit(failed);
+  if (failed) throw failed;
+  res.ms = Date.now() - t;
   log(`reindex: ${JSON.stringify(res)}`);
   // Mail runs in a child process after the file scan; a failure is logged and never breaks the rescan.
   syncMail(log);
@@ -240,4 +267,41 @@ export function reindex(log = console.log) {
   return res;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) reindex();
+// Whether a transaction is open is read from SQLite itself rather than db.isTransaction, which node:sqlite lacks
+// before 22.16. begin() is false when the caller already has one open, and the scan then joins it.
+function begin() {
+  try { db.exec("BEGIN IMMEDIATE"); return true; }
+  catch (e) { if (/within a transaction/i.test(e.message)) return false; throw e; }
+}
+// SQLite may already have rolled back on its own (disk full, I/O error, a ROLLBACK from a trigger); then there is
+// nothing to commit, and the scan's own error is the one worth reporting. Either way no transaction is left open.
+function commit(failed) {
+  try { db.exec("COMMIT"); } catch (e) {
+    if (/no transaction is active/i.test(e.message)) return;
+    try { db.exec("ROLLBACK"); } catch {}
+    if (!failed) throw e;
+  }
+}
+
+function sweep(seen, saved, first) {
+  // Anything a scanner used to find but no longer does is marked missing (moved or deleted), never dropped.
+  // Email items are synced incrementally (only new mail is fetched), so they are never swept here.
+  const scanned = db.prepare("SELECT id FROM items WHERE source NOT IN ('manual', 'email', 'review', 'saved-review') AND missing = 0").all();
+  const mark = db.prepare("UPDATE items SET missing = 1 WHERE id = ?");
+  let missing = 0;
+  for (const { id } of scanned) if (!seen.has(id)) { mark.run(id); missing++; }
+  const setMissing = db.prepare("UPDATE items SET missing = ? WHERE id = ? AND missing != ?");
+  for (const [id, m] of saved) setMissing.run(m, id, m);
+  if (first) {
+    // On the very first import, only the last two weeks land in the Inbox; the rest is the archive to rediscover.
+    db.prepare("UPDATE items SET seen = 1 WHERE created_at < ?").run(Date.now() - 14 * 864e5);
+  }
+  return { found: seen.size, missing, ms: 0, mail: "syncing in the background" };
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  // Run by hand beside the service: wait for its brief writes rather than fail on them. This connection only; the
+  // service's own connection is unchanged.
+  db.exec("PRAGMA busy_timeout = 5000");
+  reindex();
+}
