@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowRight } from "lucide-react";
 import { api, thumbUrl } from "@/lib/api";
+import { readLocation } from "@/lib/routes";
 import { prefs } from "@/lib/store";
 
 interface Entry {
@@ -16,6 +17,36 @@ interface Entry {
   total: number;
 }
 
+const entryKey = (entry: Entry) => entry.board + ":" + (entry.version ?? entry.item);
+
+/** The last journal loaded, so Back draws the whole page at once instead of an empty one with nowhere to scroll. */
+let lastEntries: Entry[] | null = null;
+
+/** The row at the top of the window and how far it sits from the edge. A row holds its place when newer work lands
+ *  above it; `top` is for when that row has gone. */
+interface Place { key: string; offset: number; top: number }
+
+const rowsIn = (main: HTMLElement) => [...main.querySelectorAll<HTMLElement>("[data-entry]")];
+
+function restorePlace(main: HTMLElement, place: Place) {
+  // At the very top, stay there, so newer work shows.
+  const row = place.top > 0 && rowsIn(main).find((el) => el.dataset.entry === place.key);
+  main.scrollTop = row
+    ? main.scrollTop + row.getBoundingClientRect().top - main.getBoundingClientRect().top - place.offset
+    : place.top;
+}
+
+/** Keep the reader's place on this visit's history entry. Back, Forward and reload return to it; a link to the
+ *  journal makes a new entry, which starts at the top. */
+function savePlace(main: HTMLElement) {
+  if (readLocation(location).page.name !== "journal") return; // already left: this entry is another page's
+  const edge = main.getBoundingClientRect().top;
+  const row = rowsIn(main).find((el) => el.getBoundingClientRect().bottom > edge);
+  if (!row) return;
+  const place: Place = { key: row.dataset.entry!, offset: row.getBoundingClientRect().top - edge, top: main.scrollTop };
+  history.replaceState({ ...history.state, journal: place }, "");
+}
+
 function JournalRow({ entry }: { entry: Entry }) {
   const { board, name, item, kind, stage, total, version, changes, title } = entry;
   const href = "#board/" + board;
@@ -28,7 +59,7 @@ function JournalRow({ entry }: { entry: Entry }) {
     : changes || (stage === "Final" ? "Final version published." : "A new draft is ready to review.");
   const date = new Date(entry.time);
   return (
-    <article className="grid items-start gap-3 @lg:grid-cols-[38%_1fr] @lg:gap-x-5 @3xl:grid-cols-[68px_36%_1fr] @3xl:gap-x-8">
+    <article data-entry={entryKey(entry)} className="grid items-start gap-3 @lg:grid-cols-[38%_1fr] @lg:gap-x-5 @3xl:grid-cols-[68px_36%_1fr] @3xl:gap-x-8">
       <time className="text-xs text-muted-foreground tabular-nums @lg:col-span-2 @3xl:col-span-1" dateTime={date.toISOString()}>
         {date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
       </time>
@@ -55,9 +86,33 @@ function JournalRow({ entry }: { entry: Entry }) {
 }
 
 export function Journal() {
-  const [entries, setEntries] = useState<Entry[] | null>(null);
+  const [entries, setEntries] = useState(lastEntries);
   const [failed, setFailed] = useState(false);
   const [retry, setRetry] = useState(0);
+  const root = useRef<HTMLDivElement>(null);
+  const ready = !!entries?.length;
+
+  // Before the first paint with rows in it, so the page never shows its top on the way back.
+  useLayoutEffect(() => {
+    const main = root.current?.closest<HTMLElement>("#main");
+    if (!ready || !main) return;
+    const place: Place | undefined = history.state?.journal;
+    if (place) restorePlace(main, place);
+
+    let timer = 0;
+    const save = () => { window.clearTimeout(timer); savePlace(main); };
+    const onScroll = () => { window.clearTimeout(timer); timer = window.setTimeout(save, 150); };
+    main.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("click", save, true); // a link can be clicked before the scroll has settled
+    window.addEventListener("pagehide", save);
+    return () => {
+      window.clearTimeout(timer);
+      main.removeEventListener("scroll", onScroll);
+      window.removeEventListener("click", save, true);
+      window.removeEventListener("pagehide", save);
+    };
+  }, [ready]);
+
   useEffect(() => {
     let disposed = false, loading = false;
     async function load() {
@@ -65,6 +120,7 @@ export function Journal() {
       loading = true;
       try {
         const data = await api<Entry[]>("/journal");
+        lastEntries = data;
         if (!disposed) { setEntries(data); setFailed(false); }
       } catch {
         if (!disposed) setFailed(true);
@@ -93,7 +149,7 @@ export function Journal() {
     groups.get(day)!.push(entry);
   }
   return (
-    <div className="@container mx-auto max-w-[1080px] pb-16 md:px-6 md:pt-4">
+    <div ref={root} className="@container mx-auto max-w-[1080px] pb-16 md:px-6 md:pt-4">
       <h1 className="mb-10 text-4xl tracking-tighter md:text-[43px]">Studio journal</h1>
       {failed && <p role="alert">Couldn’t refresh the journal. <button className="underline" onClick={() => setRetry(n => n + 1)}>Try again</button></p>}
       {!entries && !failed && <p role="status">Loading journal…</p>}
@@ -105,7 +161,7 @@ export function Journal() {
           <h2 className="mb-5 flex items-center gap-3 font-medium after:h-px after:flex-1 after:bg-border">
             {label}<span className="text-xs font-normal text-muted-foreground">{date.toLocaleDateString([], { month: "short", day: "numeric", year: date.getFullYear() !== today.getFullYear() ? "numeric" : undefined })}</span>
           </h2>
-          <div className="space-y-7">{rows.map(entry => <JournalRow key={entry.board + ":" + (entry.version ?? entry.item)} entry={entry} />)}</div>
+          <div className="space-y-7">{rows.map(entry => <JournalRow key={entryKey(entry)} entry={entry} />)}</div>
         </section>;
       })}
     </div>

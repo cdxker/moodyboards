@@ -445,7 +445,7 @@ export async function route() {
       detail: null, detailItem: null, sbPlaying: false,
       ...(page.section ? { bsort: "board" } : {}),
     });
-    scrollTop();
+    if (changed) scrollTop(); // not on first load, when the journal may already be back at its saved place
     await render();
     if (seq !== routeSeq) return;
     pageReady = true;
