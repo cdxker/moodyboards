@@ -28,19 +28,17 @@ Level match and the changed sections come from **Signal**, a separate, optional 
 
 **Which take addresses a critique.** Under the comments, **Earlier critiques** lists every timed comment on an earlier take, and every agent note on one. Click a time to check the same moment in the current take. Each note shows whether a later take addresses it. **Addressed here** marks the take on screen. The menu beside it picks any later take, or **Open** to clear it. A comment's line also says **Addressed in Take 3** wherever it is listed. An agent can only claim that a take addresses a critique. The claim reads *Claude says Take 3 addresses this* until you **Confirm** it or choose another take. An agent cannot change a decision you have made.
 
-**Approving the master.** **Approve master** beside the version's name approves this exact published file. The approval records the frozen file's sha256 and replaces any earlier approval on the board. The board then shows **Approved master** with the start of the fingerprint. A warning appears if the file goes missing or its size or modification time changes. **Withdraw approval** takes it back. Only this page can approve. Agents can read the approval, but no tool can give it or change it.
-
-**Agent notes.** Agents post timestamped review notes over MCP with `post_review_comment`. Each note names its agent and is listed under **Agent notes**, apart from your comments. Agent notes never reach `watch_board`, comment counts or Shorts, and they cannot approve anything.
+**Agent notes.** Agents post timestamped review notes over MCP with `post_review_comment`. Each note names its agent and is listed under **Agent notes**, apart from your comments. Agent notes never reach `watch_board`, comment counts or Shorts.
 
 ### For agents
 
-- `get_review {board}` returns the versions and their frozen paths, Denzell's timed critiques with `addressedBy` (`by: "human"` for his decision, `by: "agent"` for a claim), agent notes, the approved master (`version`, `sha256`, `intact`) and whether Signal is installed.
+- `get_review {board}` returns the versions and their frozen paths, Denzell's timed critiques with `addressedBy` (`by: "human"` for his decision, `by: "agent"` for a claim), agent notes and whether Signal is installed.
 - `post_review_comment {board, text, agent, version?, at?, end?, thread?, id?}` posts a note on the latest version unless `version` is given. Pass a 32-hex `id` so a retry is safe.
 - `mark_addressed {board, comment, version, agent}` claims that a later version addresses a critique. Pass `version: null` to withdraw your own claim. A comment's `id` comes from `watch_board` or `get_review`.
 - `publish_result` also takes `addresses: [comment ids]` with `agent`, which claims those critiques for the new version.
 - `compare_versions {board, a, b}` returns the comparison for two version numbers, with `source` set to `signal` or `estimate`.
 
-Without MCP, `GET /api/boards/<board>/review` includes `agentNotes`, `links`, `approval` and `signal`. `GET /api/items/<id>/waveform` and `GET /api/compare?a=<item>&b=<item>` serve the player. Approving and linking are page-only `POST /api/boards/<board>/review` actions (`approve`, `revoke`, `address`) under the same local-origin check as comments.
+Without MCP, `GET /api/boards/<board>/review` includes `agentNotes`, `links` and `signal`. `GET /api/items/<id>/waveform` and `GET /api/compare?a=<item>&b=<item>` serve the player. Linking is a page-only `POST /api/boards/<board>/review` action (`address`) under the same local-origin check as comments.
 
 ## Following a board
 

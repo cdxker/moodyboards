@@ -15,7 +15,6 @@ export type Version = Pick<Item, "id" | "kind"> & {
 export type AgentNote = { id: string; version: number; at?: number; end?: number; text: string; agent: string; thread?: string; time: number; author: "agent" };
 /** The later version that addresses a critique: decided by Denzell ("human"), or claimed by an agent. */
 export type Link = { version: number; by: "human" | "agent"; agent?: string; time: number };
-export type Approval = { version: number; take: number; stage: string; item: string; sha256: string; size: number; note?: string; time: number; by: "human"; intact: boolean };
 export type Wave = { duration: number; peaks: number[]; window: number; levels: number[]; loudness: number };
 export type Comparison = {
   a: string; b: string;

@@ -1,12 +1,12 @@
 // Audio review on a board's published versions: a waveform for each take, a comparison between two takes (from the
 // optional `signal` command, or an estimate made here when it is missing), which later version addresses each
-// critique, Denzell's approval of one exact master, and review notes agents write, kept apart from his comments.
+// critique, and review notes agents write, kept apart from his comments.
 //
 // Signal is a separate, optional program. MoodyBoards runs `signal compare --json -- <A> <B>` with execFile (no
 // shell), reads JSON from stdout and falls back to its own estimate whenever the command is absent or unusable.
 import { spawn, execFile } from "node:child_process";
-import { createHash, randomUUID } from "node:crypto";
-import { accessSync, constants, createReadStream, statSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { accessSync, constants, statSync } from "node:fs";
 import { delimiter, isAbsolute, join } from "node:path";
 import * as D from "./db.mjs";
 import { invalid } from "./capture.mjs";
@@ -23,11 +23,6 @@ db.exec(`
  CREATE TABLE IF NOT EXISTS critique_links (
    note TEXT PRIMARY KEY, board TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
    version INTEGER NOT NULL, by TEXT NOT NULL, agent TEXT, time INTEGER NOT NULL
- );
- CREATE TABLE IF NOT EXISTS approvals (
-   seq INTEGER PRIMARY KEY AUTOINCREMENT, board TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
-   version INTEGER NOT NULL, item TEXT NOT NULL, sha256 TEXT NOT NULL, size INTEGER NOT NULL, mtime REAL NOT NULL,
-   note TEXT, time INTEGER NOT NULL, revoked_at INTEGER
  );
  CREATE TABLE IF NOT EXISTS waveforms (item TEXT PRIMARY KEY, stamp TEXT NOT NULL, data TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS comparisons (a TEXT NOT NULL, b TEXT NOT NULL, stamp TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY(a,b));
@@ -234,7 +229,7 @@ export async function compare(aId, bId, { env = process.env } = {}) {
 // ---------- Agent review notes ----------
 
 /** A timestamped review note from an agent on one published version. It is never one of Denzell's comments: it
- *  does not reach watch_board, comment counts or Shorts, and it cannot approve anything. */
+ *  does not reach watch_board, comment counts or Shorts. */
 export function postAgentNote(board, { id, version, at, end, text, agent, thread } = {}) {
   const v = version == null
     ? db.prepare("SELECT version FROM results WHERE board=? ORDER BY version DESC").get(board)?.version
@@ -303,84 +298,36 @@ export const links = (board) =>
   Object.fromEntries(db.prepare("SELECT * FROM critique_links WHERE board=?").all(board)
     .map((r) => [r.note, { version: r.version, by: r.by, agent: r.agent ?? undefined, time: r.time }]));
 
-// ---------- Approving one exact master ----------
-
-function sha256(path) {
-  return new Promise((ok, bad) => {
-    const h = createHash("sha256");
-    createReadStream(path).on("error", bad).on("data", (c) => h.update(c)).on("end", () => ok(h.digest("hex")));
-  });
-}
-/** Denzell approves one published version as the master. Only the page can call this (see boardReviewRoute); no
- *  agent tool reaches it. The approval names the frozen file and its sha256, and replaces any earlier approval. */
-export async function approve(board, version, note = "") {
-  const v = versionRow(board, version);
-  if (!v) throw invalid("Choose a published version of this board.");
-  if (typeof note !== "string" || note.length > 500) throw invalid("Use a short note.");
-  let s;
-  try { s = statSync(v.path); } catch { throw invalid("The published file is missing."); }
-  const hash = await sha256(v.path);
-  const now = Date.now();
-  db.exec("BEGIN");
-  try {
-    db.prepare("UPDATE approvals SET revoked_at=? WHERE board=? AND revoked_at IS NULL").run(now, board);
-    db.prepare("INSERT INTO approvals(board,version,item,sha256,size,mtime,note,time) VALUES (?,?,?,?,?,?,?,?)")
-      .run(board, v.version, v.item, hash, s.size, s.mtimeMs, note.trim() || null, now);
-    db.exec("COMMIT");
-  } catch (e) {
-    db.exec("ROLLBACK");
-    throw e;
-  }
-  return approval(board);
-}
-export function revoke(board, version) {
-  const r = db.prepare("UPDATE approvals SET revoked_at=? WHERE board=? AND version=? AND revoked_at IS NULL").run(Date.now(), board, version);
-  if (!r.changes) throw invalid("That version is not the approved master.");
-  return approval(board);
-}
-/** The approved master, if any, and whether its file is still the one that was approved (same size and time). */
-export function approval(board) {
-  const r = db.prepare("SELECT a.*,r.take,r.stage FROM approvals a JOIN results r ON r.board=a.board AND r.version=a.version WHERE a.board=? AND a.revoked_at IS NULL ORDER BY a.seq DESC").get(board);
-  if (!r) return null;
-  let intact = false;
-  try { const path = D.getItem(r.item)?.path; const s = statSync(path); intact = s.size === r.size && s.mtimeMs === r.mtime; } catch {}
-  return { version: r.version, take: r.take, stage: r.stage, item: r.item, sha256: r.sha256, size: r.size, note: r.note ?? undefined, time: r.time, by: "human", intact };
-}
-
 // ---------- What the page and agents see ----------
 
 /** The review extras for a board, added to review(board). */
 export function reviewExtras(board) {
-  return { agentNotes: agentNotes(board), links: links(board), approval: approval(board), signal: { available: !!signalCommand() } };
+  return { agentNotes: agentNotes(board), links: links(board), signal: { available: !!signalCommand() } };
 }
 export const fullReview = (board) => ({ ...review(board), ...reviewExtras(board) });
 
-/** The whole review state for an agent: versions, his critiques and what addresses them, agent notes, the approval. */
+/** The whole review state for an agent: versions, his critiques and what addresses them, agent notes. */
 export function reviewState(board) {
   const r = fullReview(board);
   const kept = db.prepare("SELECT version,item FROM results WHERE board=?").all(board);
   const paths = new Map(kept.map((k) => [k.version, D.getItem(k.item)?.path]));
   return {
     board,
-    versions: r.versions.map((v) => ({ version: v.version, take: v.take, stage: v.stage, kind: v.kind, changes: v.changes || undefined, time: new Date(v.time).toISOString(), path: paths.get(v.version), approved: r.approval?.version === v.version || undefined })),
-    approval: r.approval,
+    versions: r.versions.map((v) => ({ version: v.version, take: v.take, stage: v.stage, kind: v.kind, changes: v.changes || undefined, time: new Date(v.time).toISOString(), path: paths.get(v.version) })),
     critiques: r.notes.filter((n) => n.version != null).map((n) => ({ id: n.id, version: n.version, at: n.at, text: n.text, time: new Date(n.time).toISOString(), author: "human", addressedBy: r.links[n.id] })),
     agentNotes: r.agentNotes.map((n) => ({ ...n, time: new Date(n.time).toISOString(), addressedBy: r.links[n.id] })),
     signal: r.signal,
   };
 }
 
-/** The board's review route with the audio review actions. Approving and changing links need the page itself. */
+/** The board's review route with the audio review actions. Changing links needs the page itself. */
 export async function boardReviewRoute(req, board, body) {
-  const actions = { approve: 1, revoke: 1, address: 1 };
   if (req.method === "GET") return fullReview(board.id);
-  if (!Object.hasOwn(actions, body.action)) {
+  if (body.action !== "address") {
     await reviewRoute(req, board, body);
     return fullReview(board.id);
   }
   local(req);
-  if (body.action === "approve") await approve(board.id, body.version, body.note ?? "");
-  else if (body.action === "revoke") revoke(board.id, body.version);
-  else address(board.id, body.note, body.version ?? null, { by: "human" });
+  address(board.id, body.note, body.version ?? null, { by: "human" });
   return fullReview(board.id);
 }

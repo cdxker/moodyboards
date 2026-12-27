@@ -1,87 +1,18 @@
-// What the board review adds around a published version: the approval of one exact master (Denzell's alone), the
-// critiques from earlier takes with the later version that addresses each, and agents' review notes, kept apart
-// from his comments.
+// What the board review adds around a published version: the critiques from earlier takes with the later
+// version that addresses each, and agents' review notes, kept apart from Denzell's comments.
 import { useState } from "react";
-import { Bot, Check, ShieldCheck, TriangleAlert } from "lucide-react";
+import { Bot, Check } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "./ui/button";
-import {
-  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
-} from "./ui/alert-dialog";
-import { Textarea } from "./ui/textarea";
 import type { Note } from "./Comments";
 import { ago, playbackClock as clock } from "@/lib/format";
 import { hint } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
-import { label, reviewAction, type AgentNote, type Approval, type Link, type Version } from "@/lib/review";
+import { label, reviewAction, type AgentNote, type Link, type Version } from "@/lib/review";
 
 const word = { variant: "word", size: "word" } as const;
-const date = (ms: number) => new Date(ms).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
-export type ReviewState = { versions: Version[]; notes: Note[]; agentNotes: AgentNote[]; links: Record<string, Link>; approval: Approval | null };
-
-/** The approved master, and approving or revoking the version on screen. Only this page can approve: agents have no tool for it. */
-export function ApprovalStrip({ board, current, approval, onData }: {
-  board: string; current: Version; approval: Approval | null; onData: (d: Partial<ReviewState>) => void;
-}) {
-  const [asking, ask] = useState(false);
-  const [note, setNote] = useState("");
-  const [busy, setBusy] = useState(false);
-  const here = approval?.version === current.version;
-  async function act(action: "approve" | "revoke") {
-    setBusy(true);
-    try {
-      const d = await reviewAction<ReviewState>(board, { action, version: current.version, note: action === "approve" ? note : undefined });
-      onData(d);
-      toast.success(action === "approve" ? label(current) + " approved as the master" : "Approval withdrawn");
-      ask(false);
-      setNote("");
-    } catch (e) {
-      toast.error((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }
-  return (
-    <div className="flex min-w-0 flex-wrap items-center justify-end gap-x-3 gap-y-1 text-xs">
-      {approval && (
-        <span className={cn("inline-flex min-w-0 items-center gap-1.5", here ? "text-ink" : "text-muted-foreground")}
-          {...hint("Approved " + date(approval.time) + " · sha256 " + approval.sha256)}>
-          {approval.intact ? <ShieldCheck aria-hidden className="size-3.5 flex-none" /> : <TriangleAlert aria-hidden className="size-3.5 flex-none" />}
-          <span className="truncate">
-            {here ? "Approved master" : "Master: " + label(approval)}
-            <span className="font-mono text-muted-foreground"> · {approval.sha256.slice(0, 8)}</span>
-            {!approval.intact && " · file changed since approval"}
-          </span>
-        </span>
-      )}
-      {here ? (
-        <Button {...word} className="text-xs" disabled={busy} onClick={() => act("revoke")}>Withdraw approval</Button>
-      ) : (
-        <Button variant="outline" size="xs" disabled={busy} onClick={() => ask(true)} {...hint("Approve this exact file as the master")}>
-          <Check /> Approve {current.stage === "Final" ? "master" : "as master"}
-        </Button>
-      )}
-      <AlertDialog open={asking} onOpenChange={ask}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle className="text-lg font-medium text-ink">Approve {label(current)} as the master?</AlertDialogTitle>
-            <AlertDialogDescription>
-              This records the exact file published {date(current.time)} with its sha256 fingerprint.
-              {current.stage !== "Final" && " It is a draft, not a final."}
-              {approval && " It replaces the approval of " + label(approval) + "."} Agents can see the approval but cannot give or change it.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <Textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} placeholder="Note (optional)" aria-label="Approval note" className="min-h-16" />
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
-            <AlertDialogAction disabled={busy} onClick={(e) => { e.preventDefault(); void act("approve"); }}>Approve</AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-    </div>
-  );
-}
+export type ReviewState = { versions: Version[]; notes: Note[]; agentNotes: AgentNote[]; links: Record<string, Link> };
 
 /** "Addressed in Take 3", for a comment's line. An agent's claim says so until Denzell confirms it. */
 export function AddressedBadge({ link, versions }: { link?: Link; versions: Version[] }) {

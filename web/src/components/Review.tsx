@@ -3,7 +3,7 @@ import { ArrowLeftRight, ChevronDown, ChevronUp, Copy, History, Link2 } from "lu
 import { toast } from "sonner";
 import { VideoPlayer } from "./VideoPlayer";
 import { AudioReview } from "./AudioReview";
-import { AddressedBadge, AgentNotes, ApprovalStrip, Critiques, type ReviewState } from "./ReviewExtras";
+import { AddressedBadge, AgentNotes, Critiques, type ReviewState } from "./ReviewExtras";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
 import { Textarea } from "./ui/textarea";
@@ -11,7 +11,7 @@ import { Comments, LinkedThread, useComments, withPending, type AgentLinkData, t
 import { ago } from "@/lib/format";
 import { hint } from "@/lib/shortcuts";
 import { api, fileUrl, thumbUrl } from "@/lib/api";
-import { label, type AgentNote, type Approval, type Link, type Version } from "@/lib/review";
+import { label, type AgentNote, type Link, type Version } from "@/lib/review";
 import { useMoody, showHistory, renderBoard, openDetail, positionKey } from "@/lib/store";
 import type { Item } from "@/lib/types";
 
@@ -23,7 +23,6 @@ type Data = {
   lastPoll: number | null;
   agentNotes: AgentNote[];
   links: Record<string, Link>;
-  approval: Approval | null;
   signal?: { available: boolean };
 };
 const word = { variant: "word", size: "word" } as const;
@@ -184,7 +183,7 @@ function Player({ board, current, prior, data, onData }: {
   const agentNotes = data.agentNotes.filter((n) => n.version === current.version);
   const key = positionKey(board, current.version);
   const onSide = useCallback((side: "A" | "B", v?: Version) => setHearing(side === "B" ? v : undefined), []);
-  const state: ReviewState = { versions: data.versions, notes: data.notes, agentNotes: data.agentNotes, links: data.links, approval: data.approval };
+  const state: ReviewState = { versions: data.versions, notes: data.notes, agentNotes: data.agentNotes, links: data.links };
   function inspect() {
     player.current?.pause();
     remember();
@@ -228,7 +227,6 @@ function Player({ board, current, prior, data, onData }: {
             <span className="font-medium">{label(current)}</span>
             {current.changes && <span className="text-muted-foreground"> · {current.changes}</span>}
           </p>
-          <ApprovalStrip board={board} current={current} approval={data.approval} onData={onData} />
         </div>
       )}
       <div className="min-w-0">
@@ -299,7 +297,6 @@ export function Review({ board }: { board: string }) {
     lastPoll: null,
     agentNotes: [],
     links: {},
-    approval: null,
   });
   const [chosen, choose] = useState<number>();
   const [compareId, compare] = useState<number>();
