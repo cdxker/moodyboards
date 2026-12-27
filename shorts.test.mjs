@@ -124,6 +124,11 @@ test("a voice note is a comment, each sentence with the second it was said over,
   await assert.rejects(post({ id: next, sound: new Blob(["no"]) }), /would not open/);
   await assert.rejects(post({ id: next, sound: "no" }), /not a voice note/);
   await assert.rejects(post({ id: next }, { origin: "http://elsewhere" }), /locally/);
+  // Refused once written down (a still has no playback position): no recording is left behind for it.
+  writeFileSync(join(dir, "still.png"), "png");
+  const still = addItem({ path: join(dir, "still.png") }).id;
+  await assert.rejects(post({ id: next, item: still }), /playback position/);
+  assert.ok(!existsSync(voicePath(next)));
   for (const result of ["null", '[[0,"  "]]', "broken", JSON.stringify([[0, "x".repeat(20001)]])]) {
     const id = randomUUID().replaceAll("-", "");
     writeFileSync(join(dir, "heard.json"), result);

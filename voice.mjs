@@ -68,7 +68,13 @@ async function save(id, { item, board, version }, at, track, sound) {
       if (track.length) moments = said.map(([t, words]) => ({ at: clipAt(track, t), text: words }));
     }
   } catch (e) { console.error("voice note not written down:", e.message); }
-  comment(board, { id, ids: board ? [] : [item], version, at, text }, { seconds, said: moments });
+  try {
+    comment(board, { id, ids: board ? [] : [item], version, at, text }, { seconds, said: moments });
+  } catch (e) {
+    // Refused (say the draft or item went while it was written down): don't keep a recording no comment points at.
+    await unlink(file).catch(() => {});
+    throw e;
+  }
 }
 
 /** POST /api/comments/voice, a form with the sound, the item, and where the clip was. With a board and version it is on
