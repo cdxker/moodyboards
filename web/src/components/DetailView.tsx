@@ -1,5 +1,5 @@
 // One item, large: the picture, video, poem, email or song on plain paper, with its comments underneath;
-// details and saving on the right; a filmstrip of its neighbours to step through. Arrows, J/K step; Esc or G go back.
+// details and saving on the right; a filmstrip of its neighbours to step through. Scrolling, arrows and J/K step; Esc or G go back.
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { ArrowUpRight, ChevronDown, Download, ExternalLink, Heart, ThumbsDown, X } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
@@ -13,9 +13,10 @@ import { api, fileUrl, thumbUrl } from "@/lib/api";
 import { ago, kindName } from "@/lib/format";
 import { itemHref } from "@/lib/routes";
 import type { ItemDetail } from "@/lib/types";
+import { wheelSteps } from "@/lib/wheel-steps";
 import { hint } from "@/lib/shortcuts";
 import {
-  currentBoard, addTag, boardName, closeDetail, goProject, isStoryboard, keyOf, loadBoards, openDetail, openPicker, positionKey, quickSave, refreshDetail, removeTag, setFlag, useMoody, useRating, visibleItems,
+  currentBoard, addTag, boardName, closeDetail, goProject, isStoryboard, keyOf, loadBoards, openDetail, openPicker, positionKey, quickSave, refreshDetail, removeTag, setFlag, stepDetail, useMoody, useRating, visibleItems,
 } from "@/lib/store";
 import { PanelBar } from "./storyboard/Storyboard";
 import { ZoomImage } from "./ZoomImage";
@@ -23,6 +24,37 @@ import { MiniThumb, SoundArt } from "@/components/media";
 
 type MediaRef = RefObject<HTMLAudioElement & HTMLVideoElement | null>;
 const NO_NOTES: Note[] = [];
+
+/** Whether anything from the pointer up to the viewer can still scroll this way: long poems, comments, an email. */
+function scrollsInside(from: Element, viewer: Element, down: boolean) {
+  for (let el: Element | null = from; el; el = el === viewer ? null : el.parentElement) {
+    const box: Element | null | undefined = el instanceof HTMLIFrameElement ? el.contentDocument?.scrollingElement : el;
+    if (!box || (box === el && !/auto|scroll/.test(getComputedStyle(el).overflowY))) continue;
+    if (box.scrollHeight - box.clientHeight < 24) continue; // a stray margin is nothing to read
+    if (down ? box.scrollTop + box.clientHeight < box.scrollHeight - 1 : box.scrollTop > 0) return true;
+  }
+  return false;
+}
+
+/** Scroll down for the next item and up for the previous one, once whatever is under the pointer has reached its end. */
+function useWheelSteps(viewer: RefObject<HTMLDivElement | null>, open: boolean) {
+  useEffect(() => {
+    const el = viewer.current;
+    if (!open || !el) return;
+    const step = wheelSteps();
+    const onWheel = (e: WheelEvent) => {
+      // Ctrl or Cmd zooms (so does a pinch), sideways is not a step, and the filmstrip scrolls by itself.
+      if (e.ctrlKey || e.metaKey || Math.abs(e.deltaX) > Math.abs(e.deltaY) || document.fullscreenElement) return;
+      const target = e.target as Element;
+      if (target.closest("[data-filmstrip]")) return;
+      const dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? el.clientHeight : 1);
+      const d = step({ dy, at: performance.now(), inside: scrollsInside(target, el, dy > 0) });
+      if (d) stepDetail(d);
+    };
+    el.addEventListener("wheel", onWheel, { passive: true });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [viewer, open]);
+}
 
 function Stage({ it, media, position, marks, draftAt, lower }: {
   it: ItemDetail; media: MediaRef; position?: string; marks?: Note[]; draftAt?: number; /** leave room under it for a storyboard's timeline */ lower?: boolean;
@@ -38,12 +70,15 @@ function Stage({ it, media, position, marks, draftAt, lower }: {
     };
   }, [media, position, it.id]);
   const frame = useRef<HTMLIFrameElement>(null);
-  // Keys pressed inside the email frame still close and step the detail view.
+  // Keys pressed and scrolling inside the email frame still close and step the detail view.
   const onFrameLoad = () => {
     try {
       frame.current?.contentWindow?.addEventListener("keydown", (ev) => {
         if (["Escape", "ArrowLeft", "ArrowRight"].includes(ev.key)) document.dispatchEvent(new KeyboardEvent("keydown", { key: ev.key }));
       });
+      frame.current?.contentWindow?.addEventListener("wheel", ({ deltaX, deltaY, deltaMode, ctrlKey, metaKey }) => {
+        frame.current?.dispatchEvent(new WheelEvent("wheel", { deltaX, deltaY, deltaMode, ctrlKey, metaKey, bubbles: true }));
+      }, { passive: true });
     } catch { /* cross-origin */ }
   };
   // Sizes here are in cqh, the height of this frame, so the work fits whether or not comments sit under it.
@@ -173,7 +208,7 @@ function Filmstrip() {
   const near = items.slice(Math.max(0, idx - 12), idx + 13);
   useEffect(() => { ref.current?.querySelector("[data-on=true]")?.scrollIntoView({ block: "center" }); }, [key]);
   return (
-    <div ref={ref} className="flex flex-col items-center gap-2 overflow-y-auto border-l px-2 py-3 [scrollbar-width:none] max-md:hidden">
+    <div ref={ref} data-filmstrip className="flex flex-col items-center gap-2 overflow-y-auto border-l px-2 py-3 [scrollbar-width:none] max-md:hidden">
       {near.map((n) => {
         const on = keyOf(n) === key;
         return (
@@ -203,6 +238,7 @@ export function DetailView() {
   useLayoutEffect(() => {
     viewer.current?.focus({ preventScroll: true });
   }, [detail?.key]);
+  useWheelSteps(viewer, !!detail);
   const [pin, setPin] = useState<number>(); // where the comment being written sits on the video's timeline
   // A draft's comments belong to its board. Anything else carries its own, wherever it is opened from.
   const version = detail?.version, asset = detail && version == null ? detail.id : null;

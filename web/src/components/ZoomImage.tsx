@@ -19,6 +19,8 @@ export function ZoomImage({ src, alt }: { src: string; alt: string }) {
   const pointers = useRef(new Map<number, Point>());
   const tap = useRef<Point | null>(null);
   const [view, setView] = useState(fit);
+  const zoomed = useRef(false);
+  useEffect(() => { zoomed.current = view.scale > 1; }, [view.scale]);
 
   // Keep the same image point under the midpoint of a pinch.
   // A wheel or button zoom has a stationary anchor, a drag has factor 1.
@@ -44,10 +46,17 @@ export function ZoomImage({ src, alt }: { src: string; alt: string }) {
 
   useEffect(() => {
     const frame = viewport.current!;
+    // Ctrl or Cmd zooms, and a trackpad pinch arrives as Ctrl. A plain scroll moves around a zoomed picture; over a
+    // whole one it is left to the viewer, which steps to the next item.
     function wheel(e: WheelEvent) {
+      const zoom = e.ctrlKey || e.metaKey;
+      if (!zoom && !zoomed.current) return;
       e.preventDefault();
-      const pixels = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? frame.clientHeight : 1);
-      move(Math.exp(-pixels * (e.ctrlKey ? 0.01 : 0.002)), { x: e.clientX, y: e.clientY });
+      e.stopPropagation();
+      const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? frame.clientHeight : 1;
+      const at = { x: e.clientX, y: e.clientY };
+      if (zoom) move(Math.exp(clamp(-e.deltaY * unit * 0.01, 0.25)), at); // a mouse notch is far bigger than a pinch
+      else move(1, at, { x: at.x - e.deltaX * unit, y: at.y - e.deltaY * unit });
     }
     frame.addEventListener("wheel", wheel, { passive: false });
     const observer = new ResizeObserver(() => move(1));
