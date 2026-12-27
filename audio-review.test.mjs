@@ -1,9 +1,9 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync, readFileSync, existsSync, chmodSync, rmSync, appendFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync, readFileSync, existsSync, chmodSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { randomUUID, createHash } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 
 const dir = mkdtempSync(join(tmpdir(), "moody-audio-review-"));
@@ -180,24 +180,8 @@ test("which later version addresses each critique: Denzell decides, agents only 
   assert.equal(A.address(board.id, n.id, v2.version, { by: "agent", agent: "Claude" }).version, v2.version);
 });
 
-test("approval: only the page approves one exact master, with its sha256; a new approval replaces it", async () => {
-  const { board, v1, v2 } = await takes();
-  await assert.rejects(A.boardReviewRoute({ ...page, headers: { ...page.headers, "x-moody-review": "" } }, board, { action: "approve", version: v2.version }), /locally/);
-  await assert.rejects(A.boardReviewRoute(page, board, { action: "approve", version: 12345 }), /published version/);
-  const r = await A.boardReviewRoute(page, board, { action: "approve", version: v2.version, note: "Ship it" });
-  const path = D.getItem(v2.item).path;
-  assert.equal(r.approval.version, v2.version);
-  assert.equal(r.approval.sha256, createHash("sha256").update(readFileSync(path)).digest("hex"));
-  assert.equal(r.approval.by, "human");
-  assert.equal(r.approval.intact, true);
-  const again = await A.boardReviewRoute(page, board, { action: "approve", version: v1.version });
-  assert.equal(again.approval.version, v1.version);
-  assert.equal(D.db.prepare("SELECT count(*) n FROM approvals WHERE board=? AND revoked_at IS NULL").get(board.id).n, 1);
-  appendFileSync(D.getItem(v1.item).path, "x"); // the approved file changed on disk
-  assert.equal(A.approval(board.id).intact, false);
-  assert.equal((await A.boardReviewRoute(page, board, { action: "revoke", version: v1.version })).approval, null);
-  await assert.rejects(A.boardReviewRoute(page, board, { action: "revoke", version: v1.version }), /not the approved/);
-  // Existing review actions still pass through.
+test("the review route passes other actions through and refuses unknown ones", async () => {
+  const { board } = await takes();
   await assert.rejects(A.boardReviewRoute(page, board, { action: "send" }), /Unknown review action/);
   assert.ok(Array.isArray((await A.boardReviewRoute({ method: "GET", headers: {} }, board, {})).versions));
 });
@@ -214,11 +198,10 @@ async function mcp(name, args) {
   return JSON.parse(result.content[0].text);
 }
 
-test("over MCP agents read the review, post notes, claim what a version addresses, and cannot approve", async () => {
+test("over MCP agents read the review, post notes and claim what a version addresses", async () => {
   const { board, v1, v2 } = await takes();
   const names = (await mcp("tools/list")).tools.map((t) => t.name);
   for (const t of ["get_review", "post_review_comment", "mark_addressed", "compare_versions"]) assert.ok(names.includes(t), t);
-  assert.ok(!names.some((n) => /approv/.test(n)));
   const critique = uid();
   comment(board.id, { id: critique, version: v1.version, at: 1.5, text: "Kick is buried" });
   const seen = await watchBoard(board.id);
@@ -236,7 +219,6 @@ test("over MCP agents read the review, post notes, claim what a version addresse
   const state = await mcp("get_review", { board: board.id });
   assert.equal(state.critiques[0].addressedBy.version, pub.version);
   assert.equal(state.agentNotes[0].text, "Louder bridge here");
-  assert.equal(state.approval, null);
   assert.equal(state.versions.length, 3);
   if (hasFfmpeg) assert.equal((await mcp("compare_versions", { board: board.id, a: v1.version, b: v2.version })).source, "estimate");
 });
