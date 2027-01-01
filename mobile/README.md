@@ -2,6 +2,14 @@
 
 This Capacitor app uses the same library as the desktop app. Browse or search media, open nested boards, play video and audio, read poems and plain text email, and save work to a new or existing board. The app needs a network connection. Likes and saves update the live library.
 
+<p>
+  <a href="../docs/screenshots/mobile-library.webp"><img src="../docs/screenshots/mobile-library.webp" width="32%" alt="Library with search and media filters"></a>
+  <a href="../docs/screenshots/mobile-board.webp"><img src="../docs/screenshots/mobile-board.webp" width="32%" alt="Light trails board in dark mode"></a>
+  <a href="../docs/screenshots/mobile-save.webp"><img src="../docs/screenshots/mobile-save.webp" width="32%" alt="Save to board sheet with nested sections"></a>
+</p>
+
+These screenshots show the mobile web interface in a 390 × 844 browser viewport with a sample library.
+
 ## Run on a Mac
 
 Install Node 22 or later, Python 3, Xcode and an iPhone simulator runtime. From the repository root, run

@@ -1,14 +1,51 @@
 # MoodyBoards
 
-http://moody.localhost is one place to see, like and gather everything made in music-lab, Poetry Studio and Pictures: Suno clips, videos, Midjourney plates, mixes, poems and agent delivery emails. You cull like in Lightroom and gather like on Pinterest or in Midjourney moodboards. Agents reach it over MCP, and boards print to the reMarkable.
+MoodyBoards is a local library for images, videos, music, poems and delivery emails. Collect references on boards, arrange shots into storyboards and compare drafts with timed comments.
 
-The server is Node's standard library only. The page is a React app in `web/` (Vite, Tailwind, shadcn/ui), built once into `web/dist`. The design system is live at http://moody.localhost/design.html, with a public snapshot at https://moodyboards-design.pages.dev (rebuilt by `design-site.sh`).
+[Using it](#using-it) · [Run locally](#run) · [Reviews](REVIEW.md) · [iPhone](mobile/README.md)
 
-For iPhone setup, the simulator and mobile browser tests, see [MoodyBoards for iPhone](mobile/README.md).
+## Screenshots
+
+These January 2027 screenshots show a sample library with *Out of This Skin* artwork from the [design system](https://moodyboards-design.pages.dev). Select an image to enlarge it.
+
+[![Organize in dark mode with nine red and teal stills, a board list, search and layout controls](docs/screenshots/organize.webp)](docs/screenshots/organize.webp)
+
+**Studio journal** groups drafts and saves by day. **Moodboards** shows each board as a collage.
+
+<p>
+  <a href="docs/screenshots/journal.webp"><img src="docs/screenshots/journal.webp" width="49%" alt="Studio journal with a draft ready for review, three saved items and a final take"></a>
+  <a href="docs/screenshots/moodboards.webp"><img src="docs/screenshots/moodboards.webp" width="49%" alt="Six moodboards with cover collages, item counts and section counts"></a>
+</p>
+
+The **storyboard** marks new panels and shows each shot’s duration. Open a panel to see it on the timeline.
+
+<p>
+  <a href="docs/screenshots/storyboard.webp"><img src="docs/screenshots/storyboard.webp" width="49%" alt="Eight numbered storyboard panels with shot notes, durations and two new frames"></a>
+  <a href="docs/screenshots/panel-viewer.webp"><img src="docs/screenshots/panel-viewer.webp" width="49%" alt="Panel seven, Two ribbons, with a playback timeline, tags and filmstrip"></a>
+</p>
+
+In **audio review**, jump to a comment on the waveform. In **History**, compare two visual takes side by side.
+
+<p>
+  <a href="docs/screenshots/audio-review.webp"><img src="docs/screenshots/audio-review.webp" width="49%" alt="Audio player comparing two takes with three changed sections and a comment at 32 seconds"></a>
+  <a href="docs/screenshots/compare-takes.webp"><img src="docs/screenshots/compare-takes.webp" width="49%" alt="Takes 3 and 2 side by side in History with a comment on Take 3"></a>
+</p>
+
+### Mobile
+
+The [iPhone client](mobile/README.md) uses the same library. Browse the grid, open a board or save a frame to a section.
+
+<p>
+  <a href="docs/screenshots/mobile-library.webp"><img src="docs/screenshots/mobile-library.webp" width="32%" alt="Mobile library with search, media filters and a two-column grid"></a>
+  <a href="docs/screenshots/mobile-board.webp"><img src="docs/screenshots/mobile-board.webp" width="32%" alt="Light trails board in dark mode with four images"></a>
+  <a href="docs/screenshots/mobile-save.webp"><img src="docs/screenshots/mobile-save.webp" width="32%" alt="Save to board sheet listing boards and nested storyboard sections"></a>
+</p>
 
 ## Using it
 
-**Journal** is the homepage. It shows the latest published draft or final for each board and groups saves by project and day, up to 100 entries. Mark as seen applies to that draft in this browser. Back, Forward and reload return to the row you were reading; a link to the journal starts at the top. **Organize** opens the library and **Moodboards** shows every board as a card. **Shorts** plays what agents have submitted, one clip at a time (see below). Use `G` then `J`, `S`, `O` or `M` to switch between them. The sidebar lists Organize, Journal, Shorts and Moodboards above the top-level boards. `[` toggles the sidebar and `T` switches light and dark. Organize and every board use the same gallery, top strip (search, Liked, Filter, Sort, layout) and selection bar. A board has no header of its own: it opens straight into the work.
+Open [MoodyBoards](http://moody.localhost) to browse work from music-lab, Poetry Studio and Pictures, including Suno clips, Midjourney plates, mixes and agent deliveries. You cull like in Lightroom and gather like on Pinterest or in Midjourney moodboards. Agents reach it over MCP, and boards print to the reMarkable.
+
+**Journal** is the homepage. It shows the latest published draft or final for each board and groups saves by project and day, up to 100 entries. Mark as seen applies to that draft in this browser. Back, Forward and reload return to the row you were reading; a link to the journal starts at the top. **Organize** opens the library and **Moodboards** shows every board as a card. **Shorts** plays what agents have submitted, one clip at a time (see below). Use `G` then `J`, `S`, `O` or `M` to switch between them. The sidebar lists Organize, Journal, Shorts and Moodboards above the top-level boards. `[` toggles the sidebar and `T` switches light and dark. Organize and every board use the same gallery, top strip (search, Liked, Filter, Sort, layout) and selection bar. A board shows its name above the gallery. If a draft is available, you can review it there or open **History** to compare takes.
 
 - **Like or dislike.** That's the only rating. The heart on a tile likes it, `L` likes, `D` dislikes and `U` clears. **Liked** in the toolbar, or `Shift+L`, shows only liked work. Agents never like or dislike anything.
 - **Layout and size.** The buttons at the top right, or `1`, `2` and `3`, switch between **Staggered** (Pinterest columns), **Square** (an even grid of square crops) and **Full** (even rows, every picture whole at one height per row). The chevron menu also sets the size: Tiny, Small, Medium or Large. Your choice is remembered.
@@ -47,6 +84,8 @@ Agents submit clips, and you scroll through them when you have a minute. The que
 - **Agents** use `submit_short` and `shorts_feedback` over MCP. Without MCP: `POST /api/shorts` with `{"path","agent","title","description","project","thread","revises"}`, and `GET /api/shorts/feedback?agent=<name>&after=<cursor>`. A new take of something you have not seen yet replaces it. Each submission plays a frozen copy, so feedback always belongs to the version you saw. Only the page can record a reaction or a viewing.
 
 ## Run
+
+The server is Node's standard library only. The page is a React app in `web/` (Vite, Tailwind, shadcn/ui), built once into `web/dist`. The design system is live at http://moody.localhost/design.html, with a public snapshot at https://moodyboards-design.pages.dev (rebuilt by `design-site.sh`).
 
 ```sh
 set -a; source ~/.env >/dev/null 2>&1; set +a; node --no-warnings server.mjs     # 127.0.0.1:5230; PORT, MUSIC_LAB, MOODY_DATA override

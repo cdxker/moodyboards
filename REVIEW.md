@@ -10,6 +10,8 @@ In **Board order**, click a section heading to fold it. Right-click or long-pres
 
 **History** opens to media returned by tools to the agent and its helpers. It also holds the draft selector and **Compare takes** when there are multiple versions. Comparison follows elapsed time, so different edits can drift apart narratively. The left player controls both and owns the sound and the comment line.
 
+![Compare takes in a sample board with the current draft on the left and the previous draft on the right](docs/screenshots/compare-takes.webp)
+
 Open an item anywhere to comment, see its comments, or save it to any board. The comment line sits under the picture or player, with the item's comments listed below it. Select several items and choose **Comment** to post one remark on all of them. `C` puts the caret in the comment line for the open item, opens the line for the selection, or opens the card on the tile under the pointer. `Esc` leaves it.
 
 A comment belongs to the item it is about, not to the place you wrote it. The same item can appear in Organize and on many boards, and its comments and its comment count show in all of them. Only a comment on a board's draft, written in the line under the board player, belongs to that board. Ratings are separate from the comment feed.
@@ -19,6 +21,8 @@ A comment belongs to the item it is about, not to the place you wrote it. The sa
 Publishing a local song saves a copy of its audio, keeping the original song and artwork in the library. A published audio version opens in the board player as a waveform. Click or drag along it to move, and use the arrow keys with it focused (Shift for five seconds). Your timed comments hang under it as filled marks. An agent's review note is a hollow diamond, and a note that covers a stretch also shows that stretch on the waveform with dotted edges. Hover over a mark to read it and click it to go there. The comment you are writing shows as a hollow square.
 
 **A/B.** When the board has another audio take, the player loads it as **B**, starting with the take before this one. Choose another take, or **No comparison**, from the B menu. **A** and **B** in the player switch which take you hear. Both takes play together and only one is heard, so a switch keeps the exact moment, playing or paused. The waveform shows the take you hear, with the other faint behind it. Speed and volume apply to both takes. Comments stay on A, the version on screen. While B is heard, the comment line says so.
+
+![Sample audio comparison showing three changed sections, a timed comment and an agent note](docs/screenshots/audio-review.webp)
 
 **Level match** turns the louder take down so both play at the same level. It never turns a take up. The button shows how much B needs to match A. Your choice is remembered.
 
