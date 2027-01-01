@@ -5,7 +5,7 @@ import { Play, Square } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { playbackClock as clock } from "@/lib/format";
 import { hint } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
@@ -66,11 +66,23 @@ export async function sendVoice(note: OutgoingVoice, stored = false): Promise<bo
     toast.success("Voice note sent", { id, duration: 3000, action: undefined, description: undefined });
     return true;
   } catch (e) {
+    // A 400 is MoodyBoards refusing this note (its draft or item is gone, the recording won't open): a retry gets the
+    // same answer, so offer to let it go too, or it comes back on every page open.
+    const permanent = e instanceof ApiError && e.status === 400;
+    const discard = async () => {
+      if (stored && !(await removeVoice(id).then(() => true, () => false))) {
+        toast.warning("The browser couldn’t clear the local copy.");
+        return;
+      }
+      release();
+      toast.dismiss(id);
+    };
     toast.error(stored ? "Voice note saved locally. Send failed." : "Send failed. Keep this tab open.", {
       id, duration: Infinity, dismissible: false, description: (e as Error).message,
       action: <div className="flex gap-2 underline">
         <button onClick={() => void sendVoice(note, stored)}>Retry</button>
         <button onClick={() => download(note)}>Download</button>
+        {permanent && <button onClick={() => void discard()}>Discard</button>}
       </div>,
     });
     return false;
