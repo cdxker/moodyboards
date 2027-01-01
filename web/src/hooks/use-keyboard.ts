@@ -9,6 +9,7 @@ import {
   playStoryboard, quickSave, selectAll, setHovered, setView, stepDetail, targetIds, toggleLiked, toggleSel, toggleTheme, useMoody, zoomStoryboard, type MoodyState,
 } from "@/lib/store";
 import { shortsKeys } from "@/lib/shorts";
+import { playerOwns } from "@/lib/player-keys";
 import { SHORTCUTS, type ShortcutId } from "@/lib/shortcuts";
 
 interface Press {
@@ -162,7 +163,9 @@ export function useKeyboard() {
       const el = e.target as HTMLElement | null;
       if (["Shift", "Control", "Alt", "Meta"].includes(e.key)) return;
       if (e.defaultPrevented) return; // Esc that just closed a card must not close what is under it too
-      if (document.querySelector("[data-slot=dialog-content]") || el?.closest?.("video,audio,input,textarea,select,[contenteditable=true]")) return;
+      if (document.querySelector("[data-slot=dialog-content]") || el?.closest?.("input,textarea,select,[contenteditable=true]")) return;
+      // A clicked player keeps its own keys. The rest still work there: Esc closes, L likes. (Keys toPlayer() sends it stop here.)
+      if (el?.closest?.("video,audio") && (playerOwns(e.key) || !e.isTrusted)) return;
       if (s.picker || s.dialog || s.keysOpen || document.querySelector("[role=menu]")) return;
       const key = pressed(e);
       // Route both presses through the microphone's shortcut, even when the recording card has focus.
